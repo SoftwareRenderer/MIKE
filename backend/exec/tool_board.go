@@ -111,6 +111,9 @@ func (r *toolRunner) handleCreateTask(args map[string]any, parent *types.Task, s
 
 	r.appStreamMgr.BroadcastTaskUpdated(parent.ProjectID, newTask)
 
+	// The model gave this task its board title itself, so only the branch half of the answer is used.
+	r.nameTask(newTask.ProjectID, newTaskID)
+
 	if actualParentID != "" {
 		logging.For(logging.Tools).With(logging.TaskID, parent.ID).Infof("created subtask %s (parent=%s): %q", newTaskID, actualParentID, title)
 	} else {

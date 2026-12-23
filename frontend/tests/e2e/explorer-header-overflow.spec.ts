@@ -11,12 +11,14 @@ import {
 // carry the same markup, so both are measured, and the selection bar is measured here for the same reason:
 // a fold is a line break, and no unit lane can see one.
 
-// The title route answers with the selected fixture, so this is the one whose text is long enough to fill the
-// branch-name budget. The spec reads the branch back from the task row, so the fixture owns the words.
-const TITLE_FIXTURE = 'title_long';
-// generateBranchName (backend/exec/merge.go) cuts task/<slug>-<random6>, and the slug keeps what is left of
-// types.MaxBranchName (50). An ID-named branch is 27 characters, so it is never this.
-const MAXIMAL_TASK_BRANCH = /^task\/.{38}-[a-z0-9]{6}$/;
+// The one naming request answers both names, so this fixture owns both: the title long enough to fill the
+// header, and the five words whose slug is the whole budget a model's words may fill.
+const NAMING_FIXTURE = 'title_branch_long';
+// exec takes the model's words verbatim into task/<slug> (backend/exec/merge.go), and types.BranchNameSlug
+// refuses a slug that cannot still carry the collision tail inside types.MaxBranchName (50) — so 38 is as
+// long as a name a model chose gets. An ID-named branch is 43 characters of a different shape, too short to
+// be this one.
+const MODEL_BRANCH_SLUG = 'reconcile-dependency-cache-boards-sync';
 const PROJECT_BRANCH = 'feature/reconcile-dependency-cache-across-workspaces-and-reg'.slice(0, 50);
 // Widths run narrowest first, so the first failure is the worst one. 280 is below any phone viewport, and it
 // is where the project path squeezes the branch trigger hardest.
@@ -219,24 +221,25 @@ test.describe.serial('Explorer header with a long branch name', () => {
 
     test('task explorer keeps its buttons on screen at every width', async ({ page }) => {
         const projectId = ownProjectId();
-        // Only a model-written title produces a long branch name. generateBranchName slugs the title only when a model
-        // wrote it, and an ID-named branch is too short to overflow, so the task is created titleless with the
-        // long-title fixture pinned. Backlog status keeps the executor out of this spec.
+        // The name comes from the naming request, not from the person's prompt, so the fixture that answers it
+        // is what makes the branch long enough to overflow. Backlog status keeps the executor out of this spec.
         const created = await csrfFetch(page, `/api/projects/${projectId}/tasks`, {
             method: 'POST',
-            body: { prompt: `reconcile the cache probe with the board llm-fixture:${TITLE_FIXTURE}`, status: 'backlog' },
+            body: { prompt: `reconcile the cache probe with the board llm-fixture:${NAMING_FIXTURE}`, status: 'backlog' },
         });
         expect(created.ok, `create task: ${JSON.stringify(created.data)}`).toBe(true);
         const taskId = created.data.id;
 
-        // A worktree initialized before the title lands keeps the ID-based name for good, so the title is
-        // awaited before the view that initializes the worktree is mounted.
+        // The name is taken when the worktree is made, so the naming answer is awaited before the view that
+        // makes it is mounted — a worktree created first would carry the ID name until some later safe point.
         await waitForTaskState(page, projectId, taskId, t => !!t.title && !t.title_generating);
         await gotoProject(page, `/?project=${projectId}&task=${taskId}&view=task-explorer`);
         await waitForTaskState(page, projectId, taskId, t => !!t.branch);
         const branch = String((await getTaskData(page, projectId, taskId)).branch);
-        expect(branch, `branch ${JSON.stringify(branch)} is not a maximal task branch`)
-            .toMatch(MAXIMAL_TASK_BRANCH);
+        expect(MODEL_BRANCH_SLUG.length, 'the fixture fills the budget a model\'s words may fill')
+            .toBe(38);
+        expect(branch, `branch ${JSON.stringify(branch)} is not the name the fixture chose`)
+            .toBe(`task/${MODEL_BRANCH_SLUG}`);
 
         for (const width of WIDTHS) {
             await page.setViewportSize({ width, height: 800 });

@@ -3,7 +3,7 @@
     "choices": [
       {
         "delta": {
-          "content": "Add support"
+          "content": "Add support for nested workspace scoped dependency caches across providers\n"
         },
         "finish_reason": null
       }
@@ -13,37 +13,7 @@
     "choices": [
       {
         "delta": {
-          "content": " for nested"
-        },
-        "finish_reason": null
-      }
-    ]
-  },
-  {
-    "choices": [
-      {
-        "delta": {
-          "content": " workspace scoped"
-        },
-        "finish_reason": null
-      }
-    ]
-  },
-  {
-    "choices": [
-      {
-        "delta": {
-          "content": " dependency caches"
-        },
-        "finish_reason": null
-      }
-    ]
-  },
-  {
-    "choices": [
-      {
-        "delta": {
-          "content": " across providers"
+          "content": "reconcile dependency cache boards sync"
         },
         "finish_reason": null
       }
@@ -70,9 +40,9 @@
       "prompt_ms": 320,
       "predicted_ms": 180,
       "prompt_per_token_ms": 0,
+      "predicted_per_second": 0,
       "predicted_per_token_ms": 0,
-      "prompt_per_second": 0,
-      "predicted_per_second": 0
+      "prompt_per_second": 0
     }
   }
 ]

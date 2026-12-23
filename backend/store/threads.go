@@ -214,6 +214,12 @@ func (s *Store) AllThreadIDs() ([]string, error) {
 	return s.queryColumn(`SELECT id FROM task_threads`)
 }
 
+// AllThreadBranches returns every branch name a thread row carries. A task's Main branch stays named here
+// after a fork takes the active slot, which is why the branch sweep reads it too.
+func (s *Store) AllThreadBranches() ([]string, error) {
+	return s.queryColumn(`SELECT DISTINCT git_branch FROM task_threads WHERE git_branch != ''`)
+}
+
 // UpdateThreadWorktreeStashHash saves the worktree stash hash for a thread.
 func (s *Store) UpdateThreadWorktreeStashHash(threadID, hash string) error {
 	s.mu.Lock()

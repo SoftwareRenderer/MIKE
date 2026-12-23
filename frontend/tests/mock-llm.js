@@ -30,7 +30,7 @@ function loadFixture(name) {
 
 const textResponse = loadFixture('text_response');
 const textResponseLong = loadFixture('text_response_long');
-const titleLong = loadFixture('title_long');
+const titleBranchLong = loadFixture('title_branch_long');
 const textResponseSlow = loadFixture('text_response_slow');
 const toolCallResponse = loadFixture('tool_call_response');
 const toolCallFail = loadFixture('tool_call_fail');
@@ -193,9 +193,9 @@ const FIXTURES_BY_NAME = {
     // reasoning chunks are done before a spec's locator round trip returns, and a stop issued then stops a
     // turn that had nothing left to reason about.
     text_response_reasoning_very_slow: [textResponseReasoning, 900],
-    // Title routing streams the selected fixture's content, so a spec that needs a long title, and so a long
-    // branch name, pins this one instead of hoping the keyword route answers something long.
-    title_long: [titleLong, 1],
+    // The one naming request answers both names, so a spec that needs a long title AND the longest branch a
+    // model may choose pins this: line 1 is the title, line 2 the five words whose slug is the whole budget.
+    title_branch_long: [titleBranchLong, 1],
     // The tool-call-header-overflow probe: arguments long enough to be truncated AND a call that runs
     // long enough for the elapsed counter to appear. No existing fixture is both.
     tool_call_long_args_sleep: [toolCallLongArgsSleep, 1],
@@ -520,7 +520,7 @@ const server = http.createServer((req, res) => {
                                     chunks === toolCallReadFile ? 'tool_call_read_file' :
                                     chunks === textResponseSlow ? 'text_slow' :
                                     chunks === textResponseLong ? 'text_long' :
-                                    chunks === titleLong ? 'title_long' : 'text';
+                                    chunks === titleBranchLong ? 'title_branch_long' : 'text';
                 const msgs = parsed.messages || [];
                 const lastUser = msgs.filter(m => m.role === 'user').pop();
                 console.error(`[mock-llm] request #${requestCount}: routing to ${fixtureName} (delay=${chunkDelay}ms) stream=${parsed.stream} last_user="${(lastUser?.content || '').slice(0, 80)}..."`);

@@ -143,6 +143,11 @@ func (te *TaskExecutor) finishIdleTask(setup *taskExecSetup) {
 	setup.task.ExecutionState = types.ExecStateIdle
 	te.persistTask(setup)
 	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+	// The turn that just ended is the safe point a branch name was waiting for. The run's copy takes the new
+	// name too, or its next whole-row write would put the old one back.
+	if renamed, ok := te.merge.tryApplyBranchName(setup.projectID, setup.task.ID); ok {
+		setup.task.Branch = renamed
+	}
 }
 
 // startGateQueuePoller reports queue position and wait estimate once a second.

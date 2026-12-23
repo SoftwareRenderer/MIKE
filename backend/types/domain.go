@@ -10,13 +10,18 @@ import (
 
 // Task represents a card on the Kanban board.
 type Task struct {
-	ID                        string         `json:"id"`
-	ProjectID                 string         `json:"project_id"`
-	Title                     string         `json:"title"`
-	Prompt                    string         `json:"prompt"`
-	Status                    Status         `json:"status"`
-	SessionID                 string         `json:"session_id"`
-	Branch                    string         `json:"branch"`
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Title     string `json:"title"`
+	Prompt    string `json:"prompt"`
+	Status    Status `json:"status"`
+	SessionID string `json:"session_id"`
+	Branch    string `json:"branch"`
+	// BranchName is the branch name a model chose for this task, already judged by BranchNameSlug. It is what
+	// the branch is renamed to the next time that is safe; empty means no name was accepted, so the
+	// ID-named branch stands. Only Store.SetTaskBranchName writes it, so a task copy older than the model's
+	// answer cannot undo it.
+	BranchName                string         `json:"branch_name"`
 	BaseRef                   string         `json:"base_ref,omitempty"`
 	BaseCommit                string         `json:"base_commit,omitempty"` // the commit base_ref named when the executor started this row's own turn
 	BranchTip                 string         `json:"branch_tip,omitempty"`  // commit hash at time of commit-and-done

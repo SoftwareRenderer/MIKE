@@ -482,7 +482,7 @@ func (s *Server) checkoutThreadBranch(projectID, taskID string, task *types.Task
 		if task == nil {
 			return ""
 		}
-		branch = s.executor.WorktreeMgr().ResolveMainBranch(projectID, taskID, task.Title, fmt.Sprintf("task/%s", taskID))
+		branch = s.executor.WorktreeMgr().ResolveMainBranch(projectID, task, fmt.Sprintf("task/%s", taskID))
 	}
 	// Forced: the worktree holds the state of the thread being deleted, and a restored checkpoint counts
 	// as uncommitted changes, which is what makes a plain checkout refuse. Callers restore the surviving

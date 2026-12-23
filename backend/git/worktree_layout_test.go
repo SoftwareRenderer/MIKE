@@ -373,6 +373,88 @@ func TestGarbageCollect_KeepsTitledTaskSlugMainBranch(t *testing.T) {
 	}
 }
 
+// A task's Main branch outlives the column that named it: a fork can take the active slot, and what is left
+// naming the Main branch is the name the model chose. A sweep that reads only tasks.branch deletes the work
+// of a live task, so both sweeps — the startup one and the one the task-deletion route runs — keep it.
+func TestBranchSweepsKeepModelNamedMainBranch(t *testing.T) {
+	const modelSlug = "fix-login-bug"
+
+	sweeps := []struct {
+		name string
+		run  func(t *testing.T, wm *WorktreeManager, projectID string)
+	}{
+		{"startup", func(t *testing.T, wm *WorktreeManager, projectID string) {
+			if _, err := wm.GarbageCollect(false); err != nil {
+				t.Fatalf("GarbageCollect: %v", err)
+			}
+		}},
+		{"task deletion", func(t *testing.T, wm *WorktreeManager, projectID string) {
+			wm.PruneOrphanedBranches(projectID)
+		}},
+	}
+
+	cases := []struct {
+		name      string
+		branch    string // the branch git holds for the task's Main work
+		modelSlug string // what branch_name holds; the title is "Test task", so it never matches these
+		threadRow bool   // whether a live thread row also names the branch
+	}{
+		{"name kept by the model's words", "task/" + modelSlug, modelSlug, false},
+		{"collision tail kept by the model's words", "task/" + modelSlug + "-zimxpq", modelSlug, false},
+		{"name only a thread row carries", "task/ship-readme", modelSlug, true},
+	}
+
+	for _, sweep := range sweeps {
+		for _, tc := range cases {
+			t.Run(sweep.name+"/"+tc.name, func(t *testing.T) {
+				repoDir, taskID, s, _, wm := setupTestRepo(t)
+
+				task, err := s.Task("test-project", taskID)
+				if err != nil {
+					t.Fatalf("get task: %v", err)
+				}
+				task.Branch = "thread/some-fork" // a fork holds the active branch
+				if err := s.UpdateTask(task); err != nil {
+					t.Fatalf("move the task onto its fork: %v", err)
+				}
+				if err := s.SetTaskBranchName("test-project", taskID, tc.modelSlug); err != nil {
+					t.Fatalf("record the model's name: %v", err)
+				}
+				if tc.threadRow {
+					if err := s.CreateThread(&types.TaskThread{
+						ID: "main-thread-xyz", TaskID: taskID, Name: "Main", IsActive: false,
+						GitBranch: tc.branch, CreatedAt: time.Now().UTC(),
+					}); err != nil {
+						t.Fatalf("create the Main thread row: %v", err)
+					}
+				} else {
+					// The premise: nothing but branch_name names this branch any more.
+					branches, err := s.AllThreadBranches()
+					if err != nil {
+						t.Fatalf("read thread branches: %v", err)
+					}
+					if slices.Contains(branches, tc.branch) {
+						t.Fatalf("fixture: no row should name %s for this case", tc.branch)
+					}
+				}
+
+				runGit(t, repoDir, "branch", tc.branch)
+				runGit(t, repoDir, "branch", "task/orphan-one-branch")
+
+				sweep.run(t, wm, "test-project")
+
+				branches := getBranches(t, repoDir)
+				if !slices.Contains(branches, tc.branch) {
+					t.Errorf("the %s sweep deleted %s, the Main branch of a live task", sweep.name, tc.branch)
+				}
+				if slices.Contains(branches, "task/orphan-one-branch") {
+					t.Errorf("the %s sweep kept an orphaned branch beside it", sweep.name)
+				}
+			})
+		}
+	}
+}
+
 // A stash entry labelled for a task that no longer exists is work nobody will restore; one labelled for
 // a task that does is that task's own.
 func TestGarbageCollect_DropsStaleSyncMergeAndAutoMergeStashes(t *testing.T) {

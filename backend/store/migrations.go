@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS tasks (
     status                       TEXT NOT NULL DEFAULT 'backlog',
     session_id                   TEXT NOT NULL DEFAULT '',
     branch                       TEXT NOT NULL DEFAULT '',
+    -- The branch name the model chose; the branch column above is what git holds. SetTaskBranchName() is
+    -- the only writer, so UpdateTask() cannot clear this with a task copy older than the model's answer.
+    branch_name                  TEXT NOT NULL DEFAULT '',
     base_ref                     TEXT DEFAULT NULL,
     base_commit                  TEXT DEFAULT NULL,
     branch_tip                   TEXT DEFAULT NULL,

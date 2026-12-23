@@ -16,20 +16,21 @@ import (
 
 // taskBranchAndWorktree settles the branch a task runs on and makes its worktree. A child branches from
 // its parent, which also gives the parent a branch and a worktree when it has none, so the parent's is
-// part of what starting a child can fail on.
-func (te *TaskExecutor) taskBranchAndWorktree(projectID string, task *types.Task, branchName string) (worktreePath, baseRef string, err error) {
+// part of what starting a child can fail on. It reports the branch git made, which is the name the row has
+// to hold.
+func (te *TaskExecutor) taskBranchAndWorktree(projectID string, task *types.Task, branchName string) (worktreePath, baseRef, branch string, err error) {
 	// One home for the note: the parent's worktree can be what git refused, and the row that waits on it
 	// is the one passed in.
 	defer func() { te.noteWorktreeRefusal(task.ID, err) }()
 	sourceBranch, err := te.merge.branchChildFrom(projectID, task)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
-	worktreePath, baseRef, err = te.worktreeMgr.CreateWorktree(projectID, task.ID, branchName, sourceBranch)
+	worktreePath, baseRef, branch, err = te.worktreeMgr.CreateTaskWorktree(projectID, task.ID, branchName, sourceBranch)
 	if err != nil {
-		return "", "", fmt.Errorf("create worktree: %w", err)
+		return "", "", "", fmt.Errorf("create worktree: %w", err)
 	}
-	return worktreePath, baseRef, nil
+	return worktreePath, baseRef, branch, nil
 }
 
 // releasePrepared gives back a task prepared for execution that will never run: the context is
@@ -175,14 +176,14 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 
 	branchName := task.Branch
 	if branchName == "" {
-		branchName = te.merge.generateBranchName(task, projectID)
+		branchName = te.merge.generateBranchName(task)
 	}
-	worktreePath, baseRef, err := te.taskBranchAndWorktree(projectID, task, branchName)
+	worktreePath, baseRef, branch, err := te.taskBranchAndWorktree(projectID, task, branchName)
 	if err != nil {
 		return nil, err
 	}
 
-	task.Branch = branchName
+	task.Branch = branch
 	// BaseRef is the merge target and the diff baseline, so it is set on first start and kept after:
 	// CreateWorktree returns the same value either way.
 	if task.BaseRef == "" {
@@ -192,7 +193,7 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 
 	if task.CurrentThreadID != "" {
 		thread, terr := te.store.Thread(task.CurrentThreadID)
-		if terr == nil && thread.GitBranch != "" && thread.GitBranch != branchName {
+		if terr == nil && thread.GitBranch != "" && thread.GitBranch != branch {
 			_ = te.worktreeMgr.GitRunInWorktree(taskID, "checkout", "-B", thread.GitBranch)
 			task.Branch = thread.GitBranch
 		}

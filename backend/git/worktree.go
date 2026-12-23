@@ -142,41 +142,78 @@ func WorktreeHolder(repoPath, branch string) string {
 	return ""
 }
 
-// CreateWorktree creates the task's worktree and its branch, and returns the worktree path, the branch
-// to merge back into, and an error. A worktree starts from a committed ref: an uncommitted edit in the
-// project checkout is not carried into it.
+// CreateWorktree creates the task's worktree and its branch on the name it is given, and returns the worktree
+// path, the branch to merge back into, and an error. A caller that will name the task's branch in its row
+// afterwards wants CreateTaskWorktree, which answers with the name it made.
 func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceBranch string) (string, string, error) {
+	path, baseRef, _, err := wm.createWorktree(projectID, taskID, branchName, sourceBranch, dontRename)
+	return path, baseRef, err
+}
+
+// CreateTaskWorktree makes a task's worktree and its branch from baseName, and reports the worktree path, the
+// branch to merge back into, and the branch it actually made — which is not always baseName.
+//
+// A name is safe to take only when no other task holds it, and git will not say so: the branch is made with
+// checkout -B, which resets a branch it finds instead of refusing it. So a name another task's row holds is
+// given a random tail here, before the branch is made. The decision and the creation share the project's
+// worktree lock, so the second task whose model chose the same words sees the first one's claim.
+func (wm *WorktreeManager) CreateTaskWorktree(projectID, taskID, baseName, sourceBranch string) (worktreePath, baseRef, branch string, err error) {
+	return wm.createWorktree(projectID, taskID, baseName, sourceBranch, takeFreeName)
+}
+
+// namePolicy tells createWorktree whether it chooses the branch name or takes the one it was handed.
+type namePolicy bool
+
+const (
+	// takeFreeName lets createWorktree choose a name no other task holds.
+	takeFreeName namePolicy = true
+	// dontRename makes the branch the name it was handed.
+	dontRename namePolicy = false
+)
+
+// createWorktree makes the worktree and its branch from baseName. A worktree starts from a committed ref: an
+// uncommitted edit in the project checkout is not carried into it.
+func (wm *WorktreeManager) createWorktree(projectID, taskID, baseName, sourceBranch string, policy namePolicy) (worktreePath, baseRef, branch string, err error) {
 	// A 40-hex branch name is ambiguous with a commit SHA, so such a name is never used.
-	if branchName == "" || (len(branchName) == 40 && branchName == hexRe.FindString(branchName)) {
-		branchName = "task/" + taskID
+	if baseName == "" || (len(baseName) == 40 && baseName == hexRe.FindString(baseName)) {
+		baseName = types.TaskBranchPrefix + taskID
 	}
 
 	project, err := wm.store.Project(projectID)
 	if err != nil {
-		return "", "", fmt.Errorf("get project: %w", err)
+		return "", "", "", fmt.Errorf("get project: %w", err)
 	}
 
 	projectDir := wm.projectWorktreesDir(projectID)
-	worktreePath := wm.taskWorktreePath(projectID, taskID)
+	worktreePath = wm.taskWorktreePath(projectID, taskID)
 
 	unlockWorktree, locked := wm.tryLockProjectWorktree(projectID, worktreeLockTimeout)
 	if !locked {
-		return "", "", fmt.Errorf("timeout waiting for worktree lock (another task is initializing)")
+		return "", "", "", fmt.Errorf("timeout waiting for worktree lock (another task is initializing)")
 	}
 	defer unlockWorktree()
+
+	if policy == takeFreeName {
+		branch, err = wm.freeBranchName(projectID, taskID, baseName)
+		if err != nil {
+			return "", "", "", err
+		}
+	} else {
+		branch = baseName
+	}
 
 	// Keep worktree content out of the project's git state when the worktrees
 	// dir lives inside the project directory.
 	wm.ensureWorktreesExcluded(project, wm.worktreesRoot())
 
 	if err := os.MkdirAll(projectDir, 0o755); err != nil {
-		return "", "", fmt.Errorf("create worktrees dir: %w", err)
+		return "", "", "", fmt.Errorf("create worktrees dir: %w", err)
 	}
 
 	originalBranch, _ := wm.gitCurrentBranch(project.Path)
 
 	if _, err := os.Stat(worktreePath); err == nil {
-		return worktreePath, originalBranch, nil
+		return worktreePath, originalBranch, branch, nil
 	}
 
 	if originalBranch != "" {
@@ -196,36 +233,62 @@ func (wm *WorktreeManager) CreateWorktree(projectID, taskID, branchName, sourceB
 
 	cmd := Command(project.Path, "worktree", "add", "--detach", worktreePath, sourceRef)
 	if out, err := cmd.CombinedOutput(); err != nil {
-		return "", "", newWorktreeCreateError(project.Path, "create the task's worktree", branchName, string(out), err)
+		return "", "", "", newWorktreeCreateError(project.Path, "create the task's worktree", branch, string(out), err)
 	}
 
 	// A branch ensureParentBranch already made for a parent whose subtask started first is checked out
 	// rather than recreated: -B would move it off the commit that branch holds.
-	checkout := []string{"checkout", "-B", branchName}
-	if wm.branchExistsInRepo(project.Path, branchName) {
-		checkout = []string{"checkout", branchName}
+	checkout := []string{"checkout", "-B", branch}
+	if wm.branchExistsInRepo(project.Path, branch) {
+		checkout = []string{"checkout", branch}
 	}
 	if out, err := Run(worktreePath, checkout...); err != nil {
-		logging.For(logging.Git).With(logging.TaskID, taskID).Debugf("checkout of %s refused (%s); pruning dead registrations and trying once", branchName, gitMessage(out, err))
+		logging.For(logging.Git).With(logging.TaskID, taskID).Debugf("checkout of %s refused (%s); pruning dead registrations and trying once", branch, gitMessage(out, err))
 		// `worktree prune` drops only registrations whose directory is missing, so the worktree of a
 		// running task is never swept. One retry, then report.
 		_ = wm.gitRun(project.Path, "worktree", "prune")
 		out, retryErr := Run(worktreePath, checkout...)
 		if retryErr != nil {
-			logging.For(logging.Git).With(logging.TaskID, taskID).Warnf("checkout of %s refused: %s", branchName, gitMessage(out, retryErr))
+			logging.For(logging.Git).With(logging.TaskID, taskID).Warnf("checkout of %s refused: %s", branch, gitMessage(out, retryErr))
 			wm.gitRun(project.Path, "worktree", "remove", "--force", worktreePath)
-			return "", "", newWorktreeCreateError(project.Path, "check out the task's branch", branchName, out, retryErr)
+			return "", "", "", newWorktreeCreateError(project.Path, "check out the task's branch", branch, out, retryErr)
 		}
 	}
 
 	// The returned ref is the merge target and diff baseline: the parent's branch for a child task,
 	// otherwise the branch the project checkout stood on.
-	baseRef := sourceBranch
+	baseRef = sourceBranch
 	if baseRef == "" {
 		baseRef = originalBranch
 	}
 
-	return worktreePath, baseRef, nil
+	return worktreePath, baseRef, branch, nil
+}
+
+// freeBranchName answers with baseName when no other task of the project holds it, and with baseName plus a
+// random tail when one does. A branch that exists with no row behind it is not a collision: that is a
+// recovered Main branch, a parent's branch made before its own turn, or a name the person gave the task, and
+// each of those is meant to be taken up rather than sidestepped. The caller holds the project's worktree lock,
+// so no other creation can claim a name between this reading and the checkout that makes it real.
+func (wm *WorktreeManager) freeBranchName(projectID, taskID, baseName string) (string, error) {
+	holder, held, err := wm.store.TaskHoldingBranch(projectID, baseName, taskID)
+	if err != nil {
+		return "", err
+	}
+	if !held {
+		return baseName, nil
+	}
+	if len(baseName)+1+types.TaskBranchSuffixLen > types.MaxBranchName {
+		return "", fmt.Errorf("branch %s belongs to task %s and leaves no room for a tail inside %d characters", baseName, holder, types.MaxBranchName)
+	}
+	tailored := baseName + "-" + types.RandomTaskBranchSuffix()
+	if other, also, err := wm.store.TaskHoldingBranch(projectID, tailored, taskID); err != nil {
+		return "", err
+	} else if also {
+		return "", fmt.Errorf("branch %s belongs to task %s, and so does %s", baseName, holder, other)
+	}
+	logging.For(logging.Git).With(logging.TaskID, taskID).Infof("branch %s belongs to task %s; this task takes %s", baseName, holder, tailored)
+	return tailored, nil
 }
 
 // RemoveWorktree removes a task's worktree directory, its registration and its branch. The directory is

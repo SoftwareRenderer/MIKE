@@ -776,6 +776,8 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	if err := store.ClearStaleTitleGenerating(); err != nil {
 		logging.For(logging.Generate).Warnf("startup: failed to clear stale flags: %v", err)
 	}
+	// The rename a crash cut short, for the same reason the two flags around it are cleared here.
+	s.executor.SweepBranchNames()
 	if err := store.ClearStaleSummarizing(); err != nil {
 		logging.For(logging.Summarize).Warnf("startup: failed to clear stale flags: %v", err)
 	}

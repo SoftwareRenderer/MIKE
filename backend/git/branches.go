@@ -9,47 +9,54 @@ import (
 )
 
 // ResolveMainBranch returns the branch a task's Main thread uses. When the canonical branch is missing it
-// recovers a slug-named branch (task/<slug>-<random6>) and otherwise names the canonical branch.
-func (wm *WorktreeManager) ResolveMainBranch(projectID, taskID, title, canonicalBranch string) string {
+// recovers the branch the task's own names describe — the words its model chose, then the slug of a title a
+// model wrote — and otherwise names the canonical branch.
+func (wm *WorktreeManager) ResolveMainBranch(projectID string, task *types.Task, canonicalBranch string) string {
+	if task == nil {
+		return canonicalBranch
+	}
 	if canonicalBranch == "" {
-		canonicalBranch = types.TaskBranchPrefix + taskID
+		canonicalBranch = types.TaskBranchPrefix + task.ID
 	}
 	if wm.branchExistsInProject(projectID, canonicalBranch) {
 		return canonicalBranch
 	}
-	slug := types.SlugifyBranchName(title)
-	if slug == "" {
-		return canonicalBranch
-	}
-	prefix := types.TaskBranchPrefix + slug + "-"
-	all, err := wm.ListProjectBranches(projectID, prefix)
-	if err != nil {
-		return canonicalBranch
-	}
-	var matches []string
-	for _, b := range all {
-		if b != canonicalBranch {
-			matches = append(matches, b)
+	// The model's name is tried first: no title predicts it. Each name is asked for with and without the
+	// collision tail, which a task only gets when its name was already taken.
+	for _, name := range []string{task.BranchName, types.SlugifyBranchName(task.Title)} {
+		if name == "" {
+			continue
+		}
+		exact := types.TaskBranchPrefix + name
+		if wm.branchExistsInProject(projectID, exact) {
+			return exact
+		}
+		if best, ok := wm.newestBranchUnder(projectID, exact+"-"); ok {
+			return best
 		}
 	}
-	if len(matches) == 0 {
-		return canonicalBranch
+	return canonicalBranch
+}
+
+// newestBranchUnder returns the branch under prefix with the newest commit. Several matches mean
+// re-created tasks, and the one worked on last is the one that holds the work.
+func (wm *WorktreeManager) newestBranchUnder(projectID, prefix string) (string, bool) {
+	all, err := wm.ListProjectBranches(projectID, prefix)
+	if err != nil || len(all) == 0 {
+		return "", false
 	}
-	// Several slug matches mean re-created tasks; the branch with the newest commit wins.
-	best := matches[0]
-	var bestTS int64 = -1
-	for _, b := range matches {
+	best, bestTS := all[0], int64(-1)
+	for _, b := range all {
 		tsOut, err := wm.GitRunInProjectOutput(projectID, "log", "-1", "--format=%ct", b)
 		if err != nil {
 			continue
 		}
 		var ts int64
 		if _, err := fmt.Sscanf(strings.TrimSpace(tsOut), "%d", &ts); err == nil && ts > bestTS {
-			bestTS = ts
-			best = b
+			bestTS, best = ts, b
 		}
 	}
-	return best
+	return best, true
 }
 
 // ListProjectBranches lists the branch names in one project that match the prefix.
@@ -126,6 +133,68 @@ func (wm *WorktreeManager) gitCurrentBranch(dir string) (string, error) {
 		return "", fmt.Errorf("current branch %q cannot be passed back to git as an argument", name)
 	}
 	return name, nil
+}
+
+// RenameBranch moves a task's branch from one name to the other, and refuses when the two names are not a
+// legal, unclaimed, existing rename:
+//
+//   - from and to are the same, or either is empty — the rename would be a no-op its caller reports as done;
+//   - to is not a ref git accepts (types.ValidateBranchName) or is a whole object id, which git reads as a
+//     commit — the same reason CreateWorktree refuses one;
+//   - from is not there; recoverMissingBranch() is the answer to that state, not this;
+//   - to is already a branch, or another task's row already claims it — or from belongs to another task.
+//
+// The check and the rename run under the project's worktree lock, the one that also guards a worktree creation
+// and a prune, so no other operation can claim the name between them. Renaming a branch its own worktree has
+// checked out moves that worktree's HEAD with it. The task rows still name the old branch when this returns:
+// the caller moves them, with Store.RenameTaskBranch, under the same lock.
+func (wm *WorktreeManager) RenameBranch(projectID, taskID, from, to string) error {
+	if from == "" || to == "" {
+		return fmt.Errorf("rename a task branch: both names are needed (from %q to %q)", from, to)
+	}
+	if from == to {
+		return fmt.Errorf("rename a task branch: %s already carries that name", from)
+	}
+	if err := types.ValidateBranchName(to); err != nil {
+		return fmt.Errorf("rename a task branch to %q: %w", to, err)
+	}
+	if hexRe.MatchString(to) {
+		return fmt.Errorf("rename a task branch to %q: the name is a whole object id, which git reads as a commit", to)
+	}
+
+	project, err := wm.store.Project(projectID)
+	if err != nil {
+		return fmt.Errorf("get project: %w", err)
+	}
+
+	unlockWorktree, locked := wm.tryLockProjectWorktree(projectID, worktreeLockTimeout)
+	if !locked {
+		return fmt.Errorf("rename %s to %s: another worktree operation is running", from, to)
+	}
+	defer unlockWorktree()
+
+	if !wm.branchExistsInRepo(project.Path, from) {
+		return fmt.Errorf("rename %s: no such branch", from)
+	}
+	if wm.branchExistsInRepo(project.Path, to) {
+		return fmt.Errorf("rename %s to %s: the branch already exists", from, to)
+	}
+	if holder, held, err := wm.store.TaskHoldingBranch(projectID, to, taskID); err != nil {
+		return err
+	} else if held {
+		return fmt.Errorf("rename %s to %s: task %s holds that branch", from, to, holder)
+	}
+	if holder, held, err := wm.store.TaskHoldingBranch(projectID, from, taskID); err != nil {
+		return err
+	} else if held {
+		return fmt.Errorf("rename %s to %s: that branch belongs to task %s", from, to, holder)
+	}
+
+	if out, err := Run(project.Path, "branch", "-m", from, to); err != nil {
+		return fmt.Errorf("rename %s to %s: %s", from, to, gitMessage(out, err))
+	}
+	logging.For(logging.Worktree).With(logging.TaskID, taskID).Infof("renamed branch %s to %s", from, to)
+	return nil
 }
 
 // IsMergedInto reports whether taskBranch has been merged into targetBranch.

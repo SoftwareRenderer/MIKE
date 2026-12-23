@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ func marshalAssignedPorts(ports []types.AssignedPort) string {
 // (and for CreateTask's INSERT). The mapping is positional, so a column added to
 // the schema but not to this list — or listed in a different order than scanTask
 // expects — breaks at scan time rather than at compile time.
-const taskColumns = `id, project_id, title, prompt, status, session_id, branch, base_ref, base_commit, branch_tip, committed_at, output, execution_state, has_merge_conflict, llama_server_url, model_name, reasoning_effort, max_consecutive_failed_turns, auto_commit, auto_merge, subtasks_auto_merge, operating_mode, parent_task_id, autostarted, title_generating, title_llm, summarizing, current_thread_id, created_at, updated_at, moved_at, assigned_ports, session_cost, sandbox_memory_peak_mb, sandbox_oom_kills, sandbox_net_rx_total, sandbox_net_tx_total, memory_supervisor_paused, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`
+const taskColumns = `id, project_id, title, prompt, status, session_id, branch, branch_name, base_ref, base_commit, branch_tip, committed_at, output, execution_state, has_merge_conflict, llama_server_url, model_name, reasoning_effort, max_consecutive_failed_turns, auto_commit, auto_merge, subtasks_auto_merge, operating_mode, parent_task_id, autostarted, title_generating, title_llm, summarizing, current_thread_id, created_at, updated_at, moved_at, assigned_ports, session_cost, sandbox_memory_peak_mb, sandbox_oom_kills, sandbox_net_rx_total, sandbox_net_tx_total, memory_supervisor_paused, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`
 
 // aliasedTaskColumns is taskColumns with every name qualified by the JOIN's `t` alias, so the one
 // query that needs it qualified does not carry a second column list.
@@ -48,7 +49,7 @@ func scanTask(s scanner, t *types.Task) error {
 	var createdAt, updatedAt, movedAt string
 	var parentTaskID, currentThreadID, reasoningEffort, baseRef, baseCommit, branchTip, committedAt, assignedPortsJSON sql.NullString
 	err := s.Scan(&t.ID, &t.ProjectID, &t.Title, &t.Prompt, &t.Status,
-		&t.SessionID, &t.Branch, &baseRef, &baseCommit, &branchTip, &committedAt, &t.Output, &t.ExecutionState, &hasMergeConflict,
+		&t.SessionID, &t.Branch, &t.BranchName, &baseRef, &baseCommit, &branchTip, &committedAt, &t.Output, &t.ExecutionState, &hasMergeConflict,
 		&t.LlamaServerURL, &t.ModelName, &reasoningEffort, &t.MaxConsecutiveFailedTurns,
 		&autoCommit, &autoMerge, &subtasksAutoMerge, &t.OperatingMode, &parentTaskID, &autostarted, &titleGenerating, &titleLLM, &summarizing, &currentThreadID, &createdAt, &updatedAt, &movedAt, &assignedPortsJSON, &t.SessionCost, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &netRx, &netTx, &memSupPaused,
 		&memAlertAcked, &ackPeakMB, &ackOOMKills, &ackLimitMB)
@@ -106,14 +107,14 @@ func (s *Store) CreateTask(t *types.Task) error {
 		movedAt = t.CreatedAt
 	}
 	args := []any{
-		t.ID, t.ProjectID, t.Title, t.Prompt, t.Status, t.SessionID, t.Branch, ptrStr(t.BaseRef), ptrStr(t.BaseCommit), ptrStr(t.BranchTip), ptrMessageTime(t.CommittedAt), t.Output, t.ExecutionState, B2I(t.HasMergeConflict),
+		t.ID, t.ProjectID, t.Title, t.Prompt, t.Status, t.SessionID, t.Branch, t.BranchName, ptrStr(t.BaseRef), ptrStr(t.BaseCommit), ptrStr(t.BranchTip), ptrMessageTime(t.CommittedAt), t.Output, t.ExecutionState, B2I(t.HasMergeConflict),
 		t.LlamaServerURL, t.ModelName, ptrStr(t.ReasoningEffort), t.MaxConsecutiveFailedTurns, B2I(t.AutoCommit), B2I(t.AutoMerge), B2I(t.SubtasksAutoMerge), t.OperatingMode,
 		ptrStr(t.ParentTaskID), B2I(t.Autostarted), B2I(t.TitleGenerating), B2I(t.TitleLLM), B2I(t.Summarizing), ptrStr(t.CurrentThreadID), t.CreatedAt.Format(time.RFC3339), t.UpdatedAt.Format(time.RFC3339), movedAt.UTC().Format(time.RFC3339), assignedPortsJSON, t.SessionCost, t.SandboxMemoryPeakMB, t.SandboxOOMKills, int64(0), int64(0), B2I(t.MemorySupervisorPaused),
 	}
 	args = append(args, ackValues(t.MemoryAlertAck)...)
 	_, err := s.db.Exec(
 		`INSERT INTO tasks (`+taskColumns+`)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		args...,
 	)
 	return err
@@ -483,6 +484,85 @@ func (s *Store) ClearTaskBranch(taskID, projectID string) error {
 // replace a stale branch reference.
 func (s *Store) SetTaskBranch(taskID, projectID, branch string) error {
 	return s.updateTaskColumn(taskID, projectID, "branch", branch)
+}
+
+// SetTaskBranchName records the branch name the model chose, already judged by types.BranchNameSlug — a
+// line that failed that judge leaves the column empty, which is what keeps the ID-named branch. One
+// targeted statement, for the reason SetTaskTitle() states.
+func (s *Store) SetTaskBranchName(projectID, taskID, slug string) error {
+	return s.updateTaskColumn(taskID, projectID, "branch_name", slug)
+}
+
+// TasksNeedingRename lists the tasks holding a branch name their branch does not carry — the rows
+// TaskExecutor.SweepBranchNames asks about at startup.
+func (s *Store) TasksNeedingRename() ([]types.Task, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rows, err := s.db.Query(
+		`SELECT ` + taskColumns + ` FROM tasks
+		 WHERE branch_name <> '' AND branch <> '' AND branch <> '` + string(types.TaskBranchPrefix) + `' || branch_name
+		 ORDER BY project_id, created_at`)
+	if err != nil {
+		return nil, fmt.Errorf("list tasks holding a branch name: %w", err)
+	}
+	defer rows.Close()
+	var out []types.Task
+	for rows.Next() {
+		var t types.Task
+		if err := scanTask(rows, &t); err != nil {
+			return nil, fmt.Errorf("read task holding a branch name: %w", err)
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// TaskHoldingBranch reports which other task of the project already holds branch, and whether any does.
+// exceptTaskID is never the answer: a task comes back for the branch its own row names when it restarts, and
+// that is not a collision. The row is the claim on a name, so this is what CreateTaskWorktree asks before it
+// takes one.
+func (s *Store) TaskHoldingBranch(projectID, branch, exceptTaskID string) (string, bool, error) {
+	if branch == "" {
+		return "", false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var holder string
+	err := s.db.QueryRow(
+		`SELECT id FROM tasks WHERE project_id = ? AND branch = ? AND id <> ? LIMIT 1`,
+		projectID, branch, exceptTaskID).Scan(&holder)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("find the task holding branch %s: %w", branch, err)
+	}
+	return holder, true, nil
+}
+
+// RenameTaskBranch moves a task and its Main thread onto a new branch name in one transaction. Both rows
+// hold the name, and the sweep keeps the branches the rows name, so a pair that landed half-way is a live
+// branch it deletes.
+//
+// The old name is a condition of both statements. A second rename that got there first moves nothing and
+// reports false, and the caller leaves git alone rather than renaming what it no longer owns. The thread
+// statement moves every row carrying the name; in practice that is Main's alone, because a fork's branch is
+// named by its thread ID.
+func (s *Store) RenameTaskBranch(projectID, taskID, from, to string) (bool, error) {
+	return txValue(s, func(tx *sql.Tx) (bool, error) {
+		res, err := tx.Exec(`UPDATE tasks SET branch = ?, updated_at = ? WHERE id = ? AND project_id = ? AND branch = ?`,
+			to, time.Now().UTC().Format(time.RFC3339), taskID, projectID, from)
+		if err != nil {
+			return false, fmt.Errorf("rename task branch: %w", err)
+		}
+		if rowsAffected(res) == 0 {
+			return false, nil
+		}
+		if _, err := tx.Exec(`UPDATE task_threads SET git_branch = ? WHERE task_id = ? AND git_branch = ?`, to, taskID, from); err != nil {
+			return false, fmt.Errorf("rename thread branch: %w", err)
+		}
+		return true, nil
+	})
 }
 
 // SetTaskMergeConflict sets or clears the merge conflict flag on a task.

@@ -352,6 +352,10 @@ type taskWorktreeLocks struct{ keylock.Table }
 // the intended behaviour, so only a wait that reaches minutes is worth reporting.
 const taskLockSlowWait = 60 * time.Second
 
+// worktreeTryLockWait bounds a TryLockWorktree wait — a moment to take a lock nobody holds, and no more.
+// See TaskExecutor.TryLockWorktree for why it is not zero.
+const worktreeTryLockWait = 10 * time.Millisecond
+
 // LockWorktree acquires the per-task worktree lock and returns the function that releases it. The lock
 // itself never leaves the package: a returned *sync.Mutex can be stored, copied and handed on, and a
 // caller holding a copy of it serializes against nobody who holds the original.
@@ -363,6 +367,16 @@ func (te *TaskExecutor) LockWorktree(taskID string) func() {
 // see keylock.Table.LockWatchedCtx for what its two results mean.
 func (te *TaskExecutor) LockWorktreeWatched(ctx context.Context, taskID string, every time.Duration, notice keylock.WaitNotice) (func(), bool) {
 	return te.worktreeMu.LockWatchedCtx(ctx, taskID, every, notice)
+}
+
+// TryLockWorktree takes the per-task worktree lock if nobody holds it, and reports whether it did. A caller
+// whose work can be retried at a later safe point wants this; LockWorktree is for the caller that must wait,
+// because a wait here queues behind a tool call that can run for minutes. The branch rename is that caller.
+//
+// The wait is a hair rather than zero: keylock.Table.TryLock arms its timer and selects against the same
+// semaphore, so a zero timeout leaves both cases ready and the runtime picks either.
+func (te *TaskExecutor) TryLockWorktree(taskID string) (func(), bool) {
+	return te.worktreeMu.TryLock(taskID, worktreeTryLockWait)
 }
 
 // WorktreeHeld reports whether someone holds this task's worktree lock right now. Only the worktree
@@ -562,7 +576,7 @@ func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) 
 		return task, nil
 	}
 
-	branchName := te.merge.generateBranchName(task, projectID)
+	branchName := te.merge.generateBranchName(task)
 
 	// The atomic set keeps concurrent callers from creating two worktrees for one task.
 	set, err := te.store.SetTaskBranchIfEmpty(taskID, projectID, branchName)
@@ -583,7 +597,7 @@ func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) 
 		return nil, fmt.Errorf("branch was not set by concurrent caller")
 	}
 
-	_, baseRef, err := te.taskBranchAndWorktree(projectID, task, branchName)
+	_, baseRef, branch, err := te.taskBranchAndWorktree(projectID, task, branchName)
 	if err != nil {
 		// This path persists the branch name before the worktree exists, so the name is rolled back:
 		// a stale one later reads as "not a valid commit, skipping merge".
@@ -591,7 +605,9 @@ func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) 
 		return nil, err
 	}
 
-	task.Branch = branchName
+	// The name git made, not the one it was asked for: a row naming a branch that does not exist reads as
+	// "not a valid commit, skipping merge".
+	task.Branch = branch
 	task.BaseRef = baseRef
 	te.pinBaselineAndWatch(projectID, task)
 
@@ -600,7 +616,7 @@ func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) 
 		return nil, fmt.Errorf("update task: %w", err)
 	}
 
-	logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("created worktree with branch %s", branchName)
+	logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("created worktree with branch %s", branch)
 	return task, nil
 }
 

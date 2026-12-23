@@ -297,8 +297,9 @@ func TestIsMergedInto(t *testing.T) {
 	})
 }
 
-// The task row names task/<taskID>, and only a model-written title names the slug branch. A GC or a
-// recovery that parses a different shape than the executor writes deletes, or loses, a live branch.
+// The task row names task/<taskID>; a branch is named by the words its model chose, and only for a task that
+// never got them by the slug of a model-written title. A recovery that parses a different shape than the
+// executor writes loses a live task's work.
 func TestResolveMainBranch(t *testing.T) {
 	t.Run("recovers the slug branch when the canonical one is gone", func(t *testing.T) {
 		repoDir, taskID, s, _, wm := setupTestRepo(t)
@@ -315,24 +316,65 @@ func TestResolveMainBranch(t *testing.T) {
 		// The real Main branch is slug-named; task/<taskID> does not exist.
 		runGit(t, repoDir, "branch", "task/hey-zimxpq")
 
-		got := wm.ResolveMainBranch("test-project", taskID, task.Title, "task/"+taskID)
+		got := wm.ResolveMainBranch("test-project", task, "task/"+taskID)
 		if got != "task/hey-zimxpq" {
 			t.Fatalf("expected recovered slug branch task/hey-zimxpq, got %q", got)
 		}
 
 		// If the canonical branch exists, it takes precedence.
 		runGit(t, repoDir, "branch", "task/"+taskID)
-		got = wm.ResolveMainBranch("test-project", taskID, task.Title, "task/"+taskID)
+		got = wm.ResolveMainBranch("test-project", task, "task/"+taskID)
 		if got != "task/"+taskID {
 			t.Fatalf("expected canonical task/%s when it exists, got %q", taskID, got)
 		}
 	})
 
+	t.Run("recovers the name the model chose, which no title predicts", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			branch string
+		}{
+			{"tail-less", "task/fix-login-bug"},
+			{"given a tail by a collision", "task/fix-login-bug-zimxpq"},
+		} {
+			repoDir, taskID, s, _, wm := setupTestRepo(t)
+			task, err := s.Task("test-project", taskID)
+			if err != nil {
+				t.Fatalf("get task: %v", err)
+			}
+			task.Title = "Hey" // slugs to "hey", which names nothing here
+			if err := s.UpdateTask(task); err != nil {
+				t.Fatalf("title the task: %v", err)
+			}
+			if err := s.SetTaskBranchName("test-project", taskID, "fix-login-bug"); err != nil {
+				t.Fatalf("record the model's name: %v", err)
+			}
+			runGit(t, repoDir, "branch", tc.branch)
+
+			stored, err := s.Task("test-project", taskID)
+			if err != nil {
+				t.Fatalf("read the task back: %v", err)
+			}
+			got := wm.ResolveMainBranch("test-project", stored, "task/"+taskID)
+			if got != tc.branch {
+				t.Errorf("%s: ResolveMainBranch = %q, want %q", tc.name, got, tc.branch)
+			}
+		}
+	})
+
 	t.Run("falls back to the canonical name when no slug matches", func(t *testing.T) {
-		repoDir, taskID, _, _, wm := setupTestRepo(t)
+		repoDir, taskID, s, _, wm := setupTestRepo(t)
 		// No task/<taskID> branch and a title that produces no matching branch.
 		runGit(t, repoDir, "branch", "task/other-zzz")
-		got := wm.ResolveMainBranch("test-project", taskID, "No Match", "task/"+taskID)
+		task, err := s.Task("test-project", taskID)
+		if err != nil {
+			t.Fatalf("get task: %v", err)
+		}
+		task.Title = "No Match"
+		if err := s.UpdateTask(task); err != nil {
+			t.Fatalf("rename the task: %v", err)
+		}
+		got := wm.ResolveMainBranch("test-project", task, "task/"+taskID)
 		if got != "task/"+taskID {
 			t.Fatalf("expected fallback task/%s, got %q", taskID, got)
 		}

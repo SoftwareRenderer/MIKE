@@ -404,58 +404,37 @@ func TestCommitAndMerge_SerializesPerProject(t *testing.T) {
 	}
 }
 
-// TestGenerateBranchName pins the naming rule for a task branch: the model's title names it only when a
-// person did not ask for an auto-merge (which needs the task id back to find the branch again), an
-// unsluggable title falls back to the id, and whatever the pieces are the name stays within the cap.
+// TestGenerateBranchName pins the name a task's branch is asked for: the words the model chose when it gave
+// any, and otherwise the task's own three-word ID. Never a random tail — that belongs to
+// WorktreeManager.CreateTaskWorktree, the one place that can tell a free name from a taken one, so a name
+// nobody else holds reads in git log as the words it was given. A title is not a name: only the column a
+// model's answer reached through SetTaskBranchName can name a branch.
 func TestGenerateBranchName(t *testing.T) {
 	t.Parallel()
 	const taskID = "frost-amber-quartz"
-	// A title long enough that its slug runs past types.MaxBranchName, the cap `SlugifyBranchName`
-	// applies.
-	longTitle := "Fix a very long bug description that exceeds the maximum allowed branch name length limit"
 
 	for _, tc := range []struct {
 		name       string
+		branchName string
 		title      string
 		titleLLM   bool
 		autoMerge  bool
-		wantPrefix string
-		wantLen    int
-		maxLen     int
+		want       string
 	}{
-		{
-			name: "the model's title names the branch", title: "Fix login", titleLLM: true,
-			wantPrefix: "task/fix-login-", wantLen: len("task/fix-login") + 1 + randomSuffixLen,
-		},
-		{
-			name: "an auto-merge task keeps its id in the name", title: "Fix login", titleLLM: true, autoMerge: true,
-			wantPrefix: "task/" + taskID + "-",
-		},
-		{
-			name: "a title nobody asked the model for keeps the id", title: "Fix login",
-			wantPrefix: "task/" + taskID + "-", wantLen: len("task/"+taskID) + 1 + randomSuffixLen,
-		},
-		{
-			name: "a title that slugs to nothing keeps the id", title: "###", titleLLM: true,
-			wantPrefix: "task/" + taskID + "-", wantLen: len("task/"+taskID) + 1 + randomSuffixLen,
-		},
-		{
-			name: "a long title is cut to the cap", title: longTitle, titleLLM: true,
-			maxLen: types.MaxBranchName,
-		},
+		{name: "the model's words name it", branchName: "fix-login-bug", want: "task/fix-login-bug"},
+		{name: "no answer from the model keeps the id", want: "task/" + taskID},
+		{name: "a title a person typed is not a name", title: "Fix login", want: "task/" + taskID},
+		{name: "a model-written title is not a name either", title: "Fix login", titleLLM: true, want: "task/" + taskID},
+		{name: "an auto-merge task is named like every other", branchName: "fix-login-bug", titleLLM: true, autoMerge: true, want: "task/fix-login-bug"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			te, _, projectID, _ := setupExecutorWithGit(t)
-			task := &types.Task{ID: taskID, ProjectID: projectID, Title: tc.title, TitleLLM: tc.titleLLM, AutoMerge: tc.autoMerge}
-			branchName := te.merge.generateBranchName(task, projectID)
-			if !strings.HasPrefix(branchName, tc.wantPrefix) {
-				t.Errorf("branch name = %q, want prefix %q", branchName, tc.wantPrefix)
+			m := &mergeOrchestrator{}
+			task := &types.Task{
+				ID: taskID, ProjectID: "proj-1", Title: tc.title,
+				TitleLLM: tc.titleLLM, AutoMerge: tc.autoMerge, BranchName: tc.branchName,
 			}
-			if tc.wantLen != 0 && len(branchName) != tc.wantLen {
-				t.Errorf("branch name len = %d (%q), want %d", len(branchName), branchName, tc.wantLen)
-			}
-			if tc.maxLen != 0 && len(branchName) > tc.maxLen {
-				t.Errorf("branch name len = %d (%q), want <= %d", len(branchName), branchName, tc.maxLen)
+			if got := m.generateBranchName(task); got != tc.want {
+				t.Errorf("generateBranchName = %q, want %q", got, tc.want)
 			}
 		})
 	}

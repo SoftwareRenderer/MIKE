@@ -40,6 +40,8 @@ type toolRunner struct {
 	lspMgr func() lspManager
 	// A func value: storing a task belongs to the executor, not to the dispatcher.
 	storeTask func(*types.Task, string) error
+	// A func value for the same reason: the naming request is the executor's to make.
+	nameTask func(projectID, taskID string)
 	// A func value: the executor owns the registry, so a copy here could fall behind it.
 	extTools func() *extensions.ToolRegistry
 	// A func value for the same reason: the tool call must see the registry the offer sees.
@@ -67,6 +69,7 @@ func (te *TaskExecutor) newToolRunner() *toolRunner {
 		appStreamMgr: te.appStreamMgr,
 		lspMgr:       func() lspManager { return te.lspMgr },
 		storeTask:    te.storeTask,
+		nameTask:     te.NameTaskAsync,
 		extTools:     func() *extensions.ToolRegistry { return te.extTools },
 		mcpTools:     func() *mcp.Registry { return te.mcpReg },
 		serverInput:  &te.mcpInput,

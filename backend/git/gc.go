@@ -22,13 +22,19 @@ func setOf(names []string) map[string]bool {
 	return set
 }
 
-// liveBranchAndThreadRefs returns the branch and thread references GC must preserve.
+// liveBranchAndThreadRefs returns the branch and thread references GC must preserve. Both rows that carry a
+// branch are read: tasks.branch, and a thread's git_branch, which still names a task's Main branch after a
+// fork takes the active slot.
 func (wm *WorktreeManager) liveBranchAndThreadRefs() (branches, threads map[string]bool) {
 	activeBranches, err := wm.store.AllTaskBranches()
 	if err != nil {
 		logging.For(logging.Worktree).Warnf("error getting task branches: %v", err)
 	}
-	branches = setOf(activeBranches)
+	threadBranches, err := wm.store.AllThreadBranches()
+	if err != nil {
+		logging.For(logging.Worktree).Warnf("error getting thread branches: %v", err)
+	}
+	branches = setOf(append(activeBranches, threadBranches...))
 
 	activeThreadIDs, err := wm.store.AllThreadIDs()
 	if err != nil {
@@ -116,16 +122,14 @@ func (wm *WorktreeManager) GarbageCollect(dryRun bool) (int, error) {
 			logging.For(logging.Worktree).Infof("skipping project %s this round: a worktree operation holds the lock", p.Name)
 			continue
 		}
-		// A slug-named Main branch of an active titled task is kept: once a fork becomes the active branch,
-		// the slug branch leaves activeBranchSet and would otherwise be deleted.
-		slugPrefixes := taskSlugPrefixSet(wm.store, p.ID)
+		keepPrefixes := taskBranchKeepSet(wm.store, p.ID)
 		branches, err := wm.listBranchNames(p.Path, types.TaskBranchPrefix)
 		if err != nil {
 			continue
 		}
 		for _, branch := range branches {
 			taskID := strings.TrimPrefix(branch, types.TaskBranchPrefix)
-			if !activeSet[taskID] && !activeBranchSet[branch] && !slugPrefixes[types.TaskBranchSlugPrefix(branch)] {
+			if !activeSet[taskID] && !activeBranchSet[branch] && !keepPrefixes[types.TaskBranchSlugPrefix(branch)] {
 				if dryRun {
 					logging.For(logging.Worktree).Infof("would delete orphaned branch %s in project %s", branch, p.Name)
 				} else {
@@ -211,6 +215,7 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 	}
 	activeTaskSet := setOf(activeTaskIDs)
 	activeBranchSet, activeThreadSet := wm.liveBranchAndThreadRefs()
+	keepPrefixes := taskBranchKeepSet(wm.store, projectID)
 
 	// Prune before listing: a branch a registration still holds is one git refuses to delete
 	// (RemoveWorktree). The prune takes the lock CreateWorktree takes, as in GarbageCollect.
@@ -227,7 +232,7 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 	if branches, err := wm.listBranchNames(project.Path, types.TaskBranchPrefix); err == nil {
 		for _, branch := range branches {
 			taskID := strings.TrimPrefix(branch, types.TaskBranchPrefix)
-			if !activeTaskSet[taskID] && !activeBranchSet[branch] {
+			if !activeTaskSet[taskID] && !activeBranchSet[branch] && !keepPrefixes[types.TaskBranchSlugPrefix(branch)] {
 				logging.For(logging.Worktree).Infof("deleting orphaned branch %s in project %s", branch, project.Name)
 				if wm.deleteBranch(project.Path, branch) == nil {
 					removed++
@@ -255,14 +260,23 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 	return removed
 }
 
-// taskSlugPrefixSet returns the slug prefixes of a project's active titled tasks, which GC must keep.
-func taskSlugPrefixSet(store *store.Store, projectID string) map[string]bool {
+// taskBranchKeepSet returns the slug prefixes of the names a project's live tasks own, which both branch
+// sweeps must keep. A task's own branch and the name its model chose are the two a sweep can otherwise lose:
+// a fork that took the active slot leaves the Main branch in git with no row naming it, and a model's name is
+// not derivable from the title. The title slug stays because branches written before the branch_name column
+// carry that shape.
+func taskBranchKeepSet(store *store.Store, projectID string) map[string]bool {
 	set := make(map[string]bool)
 	tasks, err := store.TasksByProject(projectID)
 	if err != nil {
 		return set
 	}
 	for i := range tasks {
+		for _, name := range []string{tasks[i].Branch, types.TaskBranchPrefix + tasks[i].BranchName} {
+			if prefix := types.TaskBranchSlugPrefix(name); prefix != "" {
+				set[prefix] = true
+			}
+		}
 		if slug := types.SlugifyBranchName(tasks[i].Title); slug != "" {
 			set[types.TaskBranchPrefix+slug+"-"] = true
 		}

@@ -2,7 +2,6 @@ package exec
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -36,7 +35,9 @@ type mergeOrchestrator struct {
 	commitQueue  *CommitQueue
 	// A release func, not a mutex, so the lock cannot leave the package that owns it.
 	lockWorktree func(taskID string) func()
-	storeTask    func(*types.Task, string) error
+	// The same table, asked without waiting; branch_name.go is the only caller.
+	tryLockWorktree func(taskID string) (func(), bool)
+	storeTask       func(*types.Task, string) error
 	// Diff stats are the watcher's concern, not a merge's.
 	broadcastDiffStats func(projectID, taskID string)
 	// Injected so a commit message and a chat turn cannot disagree about which provider answers.
@@ -66,6 +67,7 @@ func (te *TaskExecutor) newMergeOrchestrator() *mergeOrchestrator {
 		appStreamMgr:       te.appStreamMgr,
 		commitQueue:        te.commitQueue,
 		lockWorktree:       te.LockWorktree,
+		tryLockWorktree:    te.TryLockWorktree,
 		storeTask:          te.storeTask,
 		broadcastDiffStats: te.broadcastParentDiffStats,
 		utilityTarget:      te.utilityTarget,
@@ -178,7 +180,7 @@ func (m *mergeOrchestrator) EnsureParentBranch(projectID string, parent *types.T
 		return nil
 	}
 
-	branchName := m.generateBranchName(parent, projectID)
+	branchName := m.generateBranchName(parent)
 
 	// The compare-and-set stops two callers creating a worktree for the same parent.
 	set, err := m.store.SetTaskBranchIfEmpty(parent.ID, projectID, branchName)
@@ -197,26 +199,23 @@ func (m *mergeOrchestrator) EnsureParentBranch(projectID string, parent *types.T
 		// Unreachable: a row with no branch after a successful set would break the single-statement write.
 	}
 
-	// CreateWorktree makes the branch and its directory; when the parent starts later it finds
-	// the directory and reuses it.
-	_, _, err = m.worktreeMgr.CreateWorktree(projectID, parent.ID, branchName, "")
+	// CreateTaskWorktree makes the branch and its directory. When the parent starts later it finds the
+	// directory and reuses it.
+	_, _, made, err := m.worktreeMgr.CreateTaskWorktree(projectID, parent.ID, branchName, "")
 	if err != nil {
 		return fmt.Errorf("create parent worktree: %w", err)
 	}
 
-	// Refresh updatedAt; adopt another caller's branch name if they won the race.
-	latest, _ := m.store.TaskByID(parent.ID)
-	if latest.Branch != "" && latest.Branch != branchName {
-		branchName = latest.Branch
-	}
-	parent.Branch = branchName
+	// The name git made is the one this row owns, and the caller that lost the compare-and-set above already
+	// returned with the winner's name.
+	parent.Branch = made
 	parent.UpdatedAt = time.Now().UTC()
 	if err := m.storeTask(parent, projectID); err != nil {
-		_ = m.worktreeMgr.RemoveWorktree(projectID, parent.ID, branchName)
+		_ = m.worktreeMgr.RemoveWorktree(projectID, parent.ID, made)
 		return fmt.Errorf("update parent task with branch: %w", err)
 	}
 
-	logging.For(logging.Merge).With(logging.TaskID, parent.ID).Infof("created worktree with branch %s for parent", branchName)
+	logging.For(logging.Merge).With(logging.TaskID, parent.ID).Infof("created worktree with branch %s for parent", made)
 	return nil
 }
 
@@ -279,46 +278,14 @@ func (m *mergeOrchestrator) recoverMissingBranch(projectID, taskID, missingBranc
 	return recovered
 }
 
-// randomSuffixLen is the random tail of a task branch name. types.TaskBranchSuffixLen is the
-// matching half of the branch-name parser.
-const randomSuffixLen = types.TaskBranchSuffixLen
-
-func randomSuffix(n int) string {
-	chars := "abcdefghijklmnopqrstuvwxyz0123456789"
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	for i := range b {
-		b[i] = chars[int(b[i])%len(chars)]
+// generateBranchName is the name a task's branch is asked for: the words the model chose for it when it gave
+// any, and otherwise the task's own ID, which is already three dictionary words from GenerateTaskID. No tail
+// is appended here — only CreateTaskWorktree can tell whether a name is free, and it appends the tail there.
+func (m *mergeOrchestrator) generateBranchName(task *types.Task) string {
+	if task.BranchName != "" {
+		return types.TaskBranchPrefix + task.BranchName
 	}
-	return string(b)
-}
-
-// generateBranchName builds the task's branch name: the title's slug when a model wrote that title, and
-// otherwise the task ID. The random tail keeps a new task off a deleted task's branch, and the name stays
-// within types.MaxBranchName.
-func (m *mergeOrchestrator) generateBranchName(task *types.Task, projectID string) string {
-	baseName := types.TaskBranchPrefix + task.ID
-	if task.TitleLLM && !task.AutoMerge {
-		if slug := types.SlugifyBranchName(task.Title); slug != "" {
-			baseName = types.TaskBranchPrefix + slug
-		}
-	}
-	suffixSpace := 1 + randomSuffixLen
-	if len(baseName)+suffixSpace > types.MaxBranchName {
-		baseName = baseName[:types.MaxBranchName-suffixSpace]
-	}
-	branchName := baseName + "-" + randomSuffix(randomSuffixLen)
-
-	wtPath, wtErr := m.worktreeMgr.WorktreePath(task.ID)
-	_, wtStatErr := os.Stat(wtPath)
-	wtExists := wtErr == nil && wtStatErr == nil
-	if !wtExists && m.branchExists(projectID, branchName) {
-		extra := "-" + task.ID[:8]
-		if len(branchName)+len(extra) <= types.MaxBranchName {
-			branchName += extra
-		}
-	}
-	return branchName
+	return types.TaskBranchPrefix + task.ID
 }
 
 // logSystemMessage adds a note about a merge to the task's thread. An empty severity renders as the default
@@ -664,9 +631,9 @@ func (m *mergeOrchestrator) mergeBranch(projectID, taskID string, task *types.Ta
 			logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("parent %s has no worktree, creating it now", parent.ID)
 			branchName := parent.Branch
 			if branchName == "" {
-				branchName = m.generateBranchName(parent, projectID)
+				branchName = m.generateBranchName(parent)
 			}
-			if _, _, err := m.worktreeMgr.CreateWorktree(projectID, parent.ID, branchName, ""); err != nil {
+			if _, _, _, err := m.worktreeMgr.CreateTaskWorktree(projectID, parent.ID, branchName, ""); err != nil {
 				logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("failed to create parent worktree: %v", err)
 			} else {
 				parentWorktreePath, _ = m.worktreeMgr.WorktreePath(parent.ID)

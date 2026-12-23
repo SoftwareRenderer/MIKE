@@ -4,7 +4,6 @@
 package api
 
 import (
-	"context"
 	"encoding/json/v2"
 	"fmt"
 	"io"
@@ -202,6 +201,8 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 		task.SandboxMemoryPeakMB = 0
 		task.SandboxOOMKills = 0
 		task.MemoryAlertAck = nil
+		// A model chose this name, through SetTaskBranchName's judge; a body cannot name a branch.
+		task.BranchName = ""
 		if task.Status == "" {
 			task.Status = types.StatusBacklog
 		}
@@ -238,11 +239,9 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		types.ClearSubtaskBaseBranch(&task)
-		if isShortTitle(task.Prompt) {
-			task.TitleGenerating = false
-		} else {
-			task.TitleGenerating = true
-		}
+		// The spinner means a model will name this task — not for a prompt that is its own title, and not
+		// with no executor to ask.
+		task.TitleGenerating = !isShortTitle(task.Prompt) && h.executor != nil
 		if err := h.store.CreateTask(&task); err != nil {
 			httputil.Fail(w, err, "create task", "project not found")
 			return
@@ -285,8 +284,9 @@ func (h *TaskHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 				logging.For(logging.HTTP).With(logging.TaskID, task.ID).Warnf("created task's prompt row went unwritten: %v", err)
 			}
 		}
-		if task.TitleGenerating {
-			h.startTitleGeneration(projectID, task.ID, task.Prompt)
+		// The naming request answers both names, so even a prompt that is its own title asks.
+		if h.executor != nil && (task.Prompt != "" || task.TitleGenerating) {
+			h.executor.NameTaskAsync(projectID, task.ID)
 		}
 		h.boardStreamMgr.Broadcast(projectID)
 		httputil.JSONResponse(w, http.StatusCreated, task)
@@ -1020,117 +1020,6 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 	h.refreshTaskPorts(task)
 	h.boardStreamMgr.BroadcastTaskUpdated(projectID, task)
 	httputil.JSONResponse(w, http.StatusOK, task)
-}
-
-// startTitleGeneration asks the model for a title in the background.
-//
-// The context is detached rather than the request's: the title belongs to the task, so the tab that
-// posted the create must be able to close while the model is still thinking. The timeout is what keeps a
-// provider that never answers from holding the goroutine.
-func (h *TaskHandler) startTitleGeneration(projectID, taskID, prompt string) {
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-
-		// A handler can exist without an executor, as guarded everywhere else in this file.
-		// finishTitleGeneration still has to run, or the task shows "title coming" forever.
-		if h.executor == nil {
-			logging.For(logging.Generate).With(logging.TaskID, taskID).Infof("skipping: no executor configured")
-			h.finishTitleGeneration(projectID, taskID)
-			return
-		}
-
-		// Resolve the LLM config for title generation through the configured
-		// Utility provider/model, falling back to the task's own values when
-		// Utility is unset (same routing as commit messages, checkpoint labels,
-		// and summarization).
-		task, err := h.store.Task(projectID, taskID)
-		if err != nil {
-			logging.For(logging.Generate).With(logging.TaskID, taskID).Infof("skipping: %v", err)
-			h.finishTitleGeneration(projectID, taskID)
-			return
-		}
-		serverURL, modelName := h.executor.ResolveUtilityTarget(task)
-		if serverURL == "" || modelName == "" {
-			logging.For(logging.Generate).With(logging.TaskID, taskID).Infof("skipping: no LLM config on task")
-			h.finishTitleGeneration(projectID, taskID)
-			return
-		}
-
-		messages := []types.ChatMessage{
-			{Role: "system", Content: "Generate a short, descriptive title (max 50 characters) from the user text. Return only the title, nothing else. No quotes, no explanation."},
-			{Role: "user", Content: prompt},
-		}
-
-		maxTokens := 50
-		usage, title, err := h.executor.ChatCompletion(ctx, serverURL, modelName, messages, &exec.ChatCompletionOpts{MaxTokens: &maxTokens, ReasoningEffort: "off"})
-		h.executor.PriceCall(taskID, serverURL, modelName, usage)
-		if err != nil {
-			logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("LLM call failed: %v", err)
-			h.finishTitleGeneration(projectID, taskID)
-			return
-		}
-
-		if title == "" {
-			logging.For(logging.Generate).With(logging.TaskID, taskID).Infof("empty title from LLM")
-			h.finishTitleGeneration(projectID, taskID)
-			return
-		}
-
-		// so it appears in project stats but not in the chat UI.
-		if usage != nil {
-			providerName := h.configStore.ProviderIDByURL(serverURL)
-			if err := h.store.CreateTaskMessage(&types.TaskMessage{
-				ID:              uuid.New().String(),
-				TaskID:          taskID,
-				ThreadID:        task.CurrentThreadID,
-				Role:            "title",
-				Content:         title,
-				ModelName:       modelName,
-				ProviderName:    providerName,
-				PromptTokens:    usage.PromptTokens,
-				PredictedTokens: usage.CompletionTokens,
-				CacheTokens:     usage.PromptTokensDetails.CachedTokens,
-				PromptMs:        int(usage.PromptMs),
-				PredictedMs:     int(usage.PredictedMs),
-				CreatedAt:       time.Now().UTC(),
-			}); err != nil {
-				logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("failed to store usage message: %v", err)
-			}
-		}
-
-		// Update only the title — a full-row UpdateTask would clobber
-		// concurrent changes made since the row was read at creation time
-		// (e.g. status: backlog → in_progress when the task was started
-		// while the title call was still queued on the provider gate).
-		if err := h.store.SetTaskTitle(projectID, taskID, title); err != nil {
-			logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("update failed: %v", err)
-			return
-		}
-
-		logging.For(logging.Generate).With(logging.TaskID, taskID).Infof("title updated to: %q", title)
-		if updated, err := h.store.Task(projectID, taskID); err == nil {
-			h.boardStreamMgr.BroadcastTaskUpdated(projectID, updated)
-		}
-	}()
-}
-
-// finishTitleGeneration sets title_generating to false.
-func (h *TaskHandler) finishTitleGeneration(projectID, taskID string) {
-	task, err := h.store.Task(projectID, taskID)
-	if err != nil {
-		return
-	}
-	if !task.TitleGenerating {
-		return // already finished
-	}
-	if err := h.store.ClearTitleGenerating(projectID, taskID); err != nil {
-		logging.For(logging.Generate).With(logging.TaskID, taskID).Warnf("finish update failed: %v", err)
-		return
-	}
-	if updated, err := h.store.Task(projectID, taskID); err == nil {
-		h.boardStreamMgr.BroadcastTaskUpdated(projectID, updated)
-	}
 }
 
 // HandleInit initializes worktree and branch for a task.

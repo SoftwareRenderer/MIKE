@@ -119,8 +119,10 @@ which reads `refs/heads/<prefix>*` with `for-each-ref`. `git branch --list` deco
 that output misses both, which is how the branches the refusal produced stayed invisible to the sweep
 meant to catch them. The glob is one path segment wide, the shape this repo writes (`task/<id>`,
 `task/<slug>-<random6>`, `thread/<id>`), so a nested branch a person made under the same namespace is never
-read as an orphan. Both task forms carry the same random tail, and the slug-named one appears only for a
-title a model wrote.
+read as an orphan. A task branch is `task/<taskID>` or the words its model chose, `task/<slug>`. The random
+tail appears only where that name was already taken, so the parser answers for both shapes. The GC keep-set
+(`taskBranchKeepSet`) keeps every name a live task's rows carry by that exact name — the parser cannot tell a
+final word of `TaskBranchSuffixLen` characters from a tail.
 
 **Tests:** `backend/git/worktree_layout_test.go` (the three-part removal, the decorated orphan, live
 branches kept), `backend/git/branches_test.go` (both markers, slug prefix, one segment),
@@ -498,19 +500,39 @@ reached git as an option. Tests: `backend/server/handler_message_commit_hash_tes
 
 ## One slugifier for every name derived from user text
 
-`types.Slugify` / `types.SlugifyBranchName` (`backend/types/slug.go`, `MaxBranchName` /
-`branchSlugMaxLen`) back task branch names, the branch GC and Main-thread recovery, and project IDs. The
-matching *parser* `types.TaskBranchSlugPrefix` (with `TaskBranchSuffixLen`, the random tail `exec`
-appends) lives beside them — a GC that parses a different shape than the executor writes deletes live
-branches. Never add a second copy of either. Non-ASCII letters are dropped, not transliterated.
-The slug reaches a task's branch name only when a model wrote the title: `exec.generateBranchName` reads
-`task.TitleLLM`, and otherwise names the branch `task/<taskID>-<random6>`. Two title writers are not the
-model's — a person typing it on the board, and `autoGenerateTitle`, the prompt's first line truncated. The
-model's own title arrives asynchronously, usually after the branch was named, so the branch keeps the name
-it was given; nothing renames it.
+`types.Slugify` (`backend/types/slug.go`, `MaxBranchName` / `branchSlugMaxLen`) backs every name MIKE builds
+from text. The functions beside it are judges and a parser, not copies of it, and none of them calls another
+for its cap:
+
+- **`types.BranchNameSlug` accepts a model's line for a task's branch or refuses it whole.** The line holds
+  1..`BranchNameMaxWords` words — counted on what the model wrote, so `CI/CD` is one word even though it
+  slugs to two — and what `Slugify` leaves is a ref that still has room for the collision tail. A line that
+  breaks any of it returns `""`, which the caller reads as *keep the name you have*. Five words of a
+  seven-word answer are a name the model did not choose, and git log would show it as if it had.
+- **`types.SlugifyBranchName` truncates, because what it recovers is history** — a branch written before
+  that budget existed. Cutting its tail there would drop the branch instead of the name.
+- **`types.TaskBranchSlugPrefix` (with `TaskBranchSuffixLen`) is the matching parser** for both shapes the
+  executor writes, `task/<slug>-<random6>` and `task/<slug>`. A GC that parses a different shape than the
+  executor writes deletes live branches.
+
+Non-ASCII letters are dropped, not transliterated. Never add a second copy of any of them.
+
+The words come from the model that names the task, not from its title: `exec.generateBranchName` prefers
+`task/<branch_name>` — the words `exec.TaskExecutor.NameTaskAsync` asked for and `BranchNameSlug` accepted —
+and otherwise names the branch `task/<taskID>`, which `GenerateTaskID` already makes of three dictionary
+words. A title never names a branch, whoever wrote it: the person's own typing, `autoGenerateTitle`'s first
+line of the prompt and the model's own title are all titles. Nothing appends a tail to a name that was free;
+`CreateTaskWorktree` appends one under the project's worktree lock, the one place that can tell a name is
+taken. The model's answer arrives asynchronously, usually after the branch was named. It waits in
+`tasks.branch_name`; `exec.tryApplyBranchName` puts it on the branch at the next safe moment — never while a
+turn holds the worktree, and never once the work is done, committed by a click, waiting on a conflict, or
+published to `origin`.
 Tests: `backend/types/slug_test.go`, `backend/server/handler_fs_test.go`,
 `backend/api/project_test.go`, `backend/extensions/registry_test.go`,
-`backend/exec/executor_test.go` (`TestGenerateBranchName_*`).
+`backend/exec/executor_test.go` (`TestGenerateBranchName`), `backend/exec/task_naming_test.go`,
+`backend/exec/branch_name_test.go`, `backend/git/worktree_branch_name_test.go`,
+`backend/git/worktree_layout_test.go` (`TestBranchSweepsKeepModelNamedMainBranch`),
+`backend/store/tasks_rename_test.go`.
 
 ## Publishing a task branch: `origin` only, never forced
 
