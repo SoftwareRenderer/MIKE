@@ -53,7 +53,9 @@ FROM ${RUNTIME_IMAGE} AS runtime
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=C.UTF-8
 
-# Install system dependencies: git and ssh for worktree operations; podman and its runtime components for sandboxing; networking tools for containers; fuse-overlayfs for storage; zstd for extracting the gVisor bundle.
+# Install system dependencies: git and ssh for worktree operations; podman and its runtime
+# components for sandboxing; networking tools for containers; fuse-overlayfs for storage; and zstd
+# for extracting the gVisor bundle.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \

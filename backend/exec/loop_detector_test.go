@@ -176,7 +176,8 @@ func TestExtractPathFromArgs(t *testing.T) {
 	}
 }
 
-// repeatPhrase sends the same phrase to the detector often enough to reach the repeat threshold, and reports whether it detected the loop.
+// repeatPhrase sends the same phrase often enough to reach the repeat threshold. It reports whether
+// the detector found a loop.
 func repeatPhrase(d *phraseDetector, phrase string) bool {
 	fired := false
 	for range maxPhraseRepeats {

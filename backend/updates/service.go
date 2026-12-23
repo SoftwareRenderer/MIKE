@@ -339,9 +339,10 @@ func (s *Service) Status(set Settings) Status {
 	}
 }
 
-// CheckAutomatic performs a once-daily update check on behalf of the browser. The day belongs to the install, not to whichever
-// browser asked first: the first one today gets the fetch, and every later one is answered from what that
-// fetch learned. A check that ran and failed spent the day like one that succeeded.
+// CheckAutomatic performs a once-daily update check on behalf of the browser. The day belongs to
+// the install, not to whichever browser asked first: the first one today gets the fetch, and every
+// later one is answered from what that fetch learned. A check that ran and failed spent the day like
+// one that succeeded.
 func (s *Service) CheckAutomatic(ctx context.Context, set Settings) (Status, error) {
 	// The refusal answers before the day is consulted, and no day is spent on a check that does not run: a
 	// person's later yes gets its first answer on the next boot rather than tomorrow.
@@ -468,7 +469,8 @@ func (s *Service) load() (string, error) {
 // refusal returns an error that the user can resolve; the message is passed to the browser unchanged.
 func refusal(format string, args ...any) error { return errs.Conflict(fmt.Sprintf(format, args...)) }
 
-// fault returns an error representing a server-side failure: the cause is logged and the operation name is returned to the browser.
+// fault returns an error representing a server-side failure: the cause is logged and the operation
+// name is returned to the browser.
 func fault(operation string, cause error) error { return errs.Operation(operation, cause) }
 
 // errDisabled returns an error indicating that update checks are off in Settings.

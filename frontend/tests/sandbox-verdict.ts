@@ -17,7 +17,8 @@ export function writeSandboxVerdict(verdict: SandboxVerdict): void {
     fs.writeFileSync(SANDBOX_VERDICT_FILE, JSON.stringify(verdict));
 }
 
-/** The verdict setup recorded. A missing file is an error, not a skip: that would let every container spec skip and the run look clean. */
+/** readSandboxVerdict returns the recorded verdict. A missing file is an error, not a skip. Treating
+ * it as a skip would let every container spec skip and the run look clean. */
 export function readSandboxVerdict(): SandboxVerdict {
     try {
         return JSON.parse(fs.readFileSync(SANDBOX_VERDICT_FILE, 'utf-8')) as SandboxVerdict;

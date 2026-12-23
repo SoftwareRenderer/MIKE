@@ -223,7 +223,8 @@ func removeFile(t *testing.T, repoPath, name string) {
 	}
 }
 
-// TestHandleProjectDiscardPaths_NoCommitsYet: with no commits there is nothing to revert to, so every listed entry is removed
+// TestHandleProjectDiscardPaths_NoCommitsYet removes every listed entry when there are no commits
+// and nothing to revert to.
 func TestHandleProjectDiscardPaths_NoCommitsYet(t *testing.T) {
 	h, s, _, _ := newTestGitHandler(t)
 	repoPath := testgit.EmptyRepo(t)
@@ -250,7 +251,8 @@ func TestHandleProjectDiscardPaths_NoCommitsYet(t *testing.T) {
 	}
 }
 
-// TestHandleProjectDiscardPaths_LeavesIgnoredFileAlone: the panel never lists an ignored file; a request naming one must not delete it.
+// TestHandleProjectDiscardPaths_LeavesIgnoredFileAlone leaves an ignored file alone. The panel does
+// not list ignored files, and a request must not delete one.
 func TestHandleProjectDiscardPaths_LeavesIgnoredFileAlone(t *testing.T) {
 	mux, repoPath := discardFixture(t)
 	testgit.WriteFile(t, repoPath, ".gitignore", "build/\n")
@@ -319,7 +321,8 @@ func TestHandleProjectDiscardPaths_RefusesAPathOutsideTheRepo(t *testing.T) {
 	}
 }
 
-// TestHandleProjectDiscardPaths_RejectsEmptyPathList: an empty list is a caller error naming its field, not a write of nothing.
+// TestHandleProjectDiscardPaths_RejectsEmptyPathList rejects an empty path list as a caller error
+// that names its field.
 func TestHandleProjectDiscardPaths_RejectsEmptyPathList(t *testing.T) {
 	mux, _ := discardFixture(t)
 

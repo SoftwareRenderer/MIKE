@@ -22,9 +22,10 @@ export function getStatusBadge(file: DiffFile): { letter: string; color: string 
 
 /**
  * A line at least this long is not word-diffed. `diffWordsWithSpace` costs far more than its input's
- * length — a pair of 2 000-char lines is ~26 ms, 20 000 is 1.6 s and 170 MB of RSS — and it runs on the
- * main thread as the diff renders. `git` bounds a diff by change-line *count* (`defaultMaxChangeLines`),
- * never by line length, so a minified bundle or a one-line JSON file arrives whole.
+ * length. A pair of 2 000-character lines takes ~26 ms; a pair of 20 000-character lines takes 1.6 s
+ * and 170 MB of RSS. The diff runs on the main thread while the panel renders. `git` bounds a diff by
+ * change-line *count* (`defaultMaxChangeLines`), never by line length, so a minified bundle or a
+ * one-line JSON file arrives whole.
  */
 const MAX_WORD_DIFF_CHARS = 2000;
 

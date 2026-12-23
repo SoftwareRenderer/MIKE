@@ -202,7 +202,8 @@ const PAGE3_FIXTURE = `<!DOCTYPE html>
 const TASK_FIXTURE = (tag: string) =>
     `<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><h1 id="title">TASK-PREVIEW-${tag}</h1></body></html>`;
 
-/** getWorktreeDir answers with a task's worktree host path, `<workspace_dir>/<projectId>/<taskId>`, read from the server config inside the page. */
+/** getWorktreeDir returns a task's worktree host path from the server config in the page. The path
+ * is `<workspace_dir>/<projectId>/<taskId>`. */
 async function getWorktreeDir(page: Page, projectId: string, taskId: string): Promise<string> {
     const config = await apiGetConfig(page);
     const workspaceDir = config?.workspace_dir || '';

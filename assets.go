@@ -8,13 +8,13 @@ import (
 	"os"
 )
 
-// The SPA compiled into this binary. `all:` is needed: the default pattern skips the dotfile that
-// keeps the directory in git, and a pattern matching nothing is a compile error.
+// The SPA compiled into this binary. The `all:` pattern includes the dotfile that keeps the
+// directory in git. A pattern that matches nothing is a compile error.
 //
 //go:embed all:frontend/dist
 var embeddedDist embed.FS
 
-// frontendAssets returns the SPA this process serves and the source to name in the log.
+// frontendAssets returns the SPA served by this process and the source name for logs.
 func frontendAssets(devDir string) (assets fs.FS, source string, err error) {
 	embedded, err := fs.Sub(embeddedDist, "frontend/dist")
 	if err != nil {
@@ -23,8 +23,8 @@ func frontendAssets(devDir string) (assets fs.FS, source string, err error) {
 	return chooseAssets(devDir, embedded)
 }
 
-// chooseAssets prefers the dev directory, so `npm run build` reaches a running server without a Go
-// rebuild, and falls back to the compiled-in copy when that directory holds no document.
+// chooseAssets prefers the development directory so `npm run build` reaches a running server without
+// a Go rebuild. It falls back to the compiled-in copy when that directory has no index.html.
 func chooseAssets(devDir string, embedded fs.FS) (fs.FS, string, error) {
 	if devDir != "" {
 		if dir := os.DirFS(devDir); hasDocument(dir) {

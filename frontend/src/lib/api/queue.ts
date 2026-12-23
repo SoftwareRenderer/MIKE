@@ -50,9 +50,9 @@ type ActionType =
     | 'updateConfig' | 'resetProjectStats'
 
 
-// declaredOffline is the pair of reasons a write waits on: what the socket says, and what this app's own requests say.
-// Each is released only by its own evidence, because an answered request says nothing about a socket
-// that is gone, and a socket that is up says nothing about a server that stopped answering HTTP.
+// declaredOffline records two reasons a write waits: the socket state and this app's own requests.
+// Each clears only on its own evidence. An answered request says nothing about the socket, and an
+// active socket says nothing about HTTP.
 let declaredOffline = false;
 let httpUnreachable = false;
 /** replaying says a replay is in flight: writes go out with it instead of queueing behind it, and a reason raised now wins. */
@@ -66,8 +66,9 @@ let replayWake: ReturnType<typeof setTimeout> | null = null;
 let actionQueue: QueuedAction[] = [];
 let flushPromise: Promise<void> | null = null;
 
-// windowId names this window: the record is one per browser profile, so one window replays it and the rest only read it — two senders would
-// send each write twice. utils/queue-ownership.ts holds the rule; storage.ts holds the record.
+// windowId names this window. The record is per browser profile, so one window replays it and the
+// others only read it. Two senders would send each write twice. utils/queue-ownership.ts holds the
+// rule; storage.ts holds the record.
 const windowId = generateId();
 let ownsReplay = false;
 
@@ -114,8 +115,9 @@ queueChannel?.addEventListener('message', (event: MessageEvent) => {
 });
 
 /**
- * rereading is the re-read flag — once for a burst of notices rather than once per notice: a replay that lands N actions posts N of them.
- * A notice arriving mid-read sets a second pass, so the last one always gets a read that started after it.
+ * rereading coalesces a burst of notices into one re-read instead of re-reading once per notice.
+ * A replay that applies N actions emits N notices. A notice arriving mid-read sets a second pass,
+ * so the last read starts after that notice.
  */
 let rereading: Promise<void> | null = null;
 let rereadAgain = false;

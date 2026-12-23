@@ -25,10 +25,9 @@
     const MAX_WIDTH = 400;
 
     /**
-     * placeMentionDropdown measures the box on the frame it opens: the box is rendered only while a
-     * mention is being typed, so the element's own mount is the opening and its removal the closing. The position is measured once on open and then locked, so a result
-     * update moves nothing — and the lock is the attachment's own, because a box that is already placed
-     * stays where it was put.
+     * placeMentionDropdown measures the box when it opens and locks the position. The box exists only
+     * while a mention is being typed, so its mount and removal mark the open and close. Result updates
+     * move nothing. The attachment owns the lock because an already placed box stays where it was put.
      */
     function placeMentionDropdown() {
         let placed = false;

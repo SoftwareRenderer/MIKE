@@ -62,7 +62,8 @@
         onToggleFind,
     }: {
         projectId: string;
-        /** The worktree the listing is scoped to; empty for a project's own checkout. Sent as `task` on every request this component makes, upload included. */
+        /** The worktree scope for the listing. Empty means the project's own checkout. The component
+         * sends it as `task` on every request, including uploads. */
         taskId?: string;
         /** The directory nothing is listed or written above. */
         rootPath: string;

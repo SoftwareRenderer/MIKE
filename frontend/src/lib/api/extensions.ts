@@ -58,8 +58,9 @@ export async function deleteExtension(id: string): Promise<DeleteExtensionResult
     return (await res.json().catch(() => ({}))) as DeleteExtensionResult;
 }
 
-/** DeleteExtensionResult is the deletion's answer. `leftover` is set when the extension was deleted but its materialized files could not be removed —
- * files that are still served and still offered for install, and that no other screen shows. */
+/** DeleteExtensionResult is the deletion's answer. `leftover` is set when the extension row was
+ * deleted but its materialized files could not be removed. Those files remain served and offered
+ * for install, and no other screen displays them. */
 export interface DeleteExtensionResult {
     status?: string;
     leftover?: string;

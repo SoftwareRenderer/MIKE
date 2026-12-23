@@ -39,7 +39,8 @@ func (lc *loopContext) noteTouchedFile(path string) {
 	lc.touchedFiles = append(lc.touchedFiles, path)
 }
 
-// noteShellMayHaveChangedFiles flags that a shell command may have changed files; the boundary pass will use git status.
+// noteShellMayHaveChangedFiles records that a shell command may have changed files. The boundary
+// pass will use git status.
 func (lc *loopContext) noteShellMayHaveChangedFiles() {
 	lc.shellMayHaveChangedFiles = true
 }
@@ -131,7 +132,8 @@ type languageGroup struct {
 	files    []string
 }
 
-// groupByServerLanguage buckets files by the server that owns them. The key is cfg.Language, matching the connection store.
+// groupByServerLanguage groups files by the server that owns them. The key is cfg.Language,
+// which matches the connection store.
 func groupByServerLanguage(registry *lsp.ExtensionRegistry, files []string) []languageGroup {
 	var groups []languageGroup
 	index := make(map[string]int, len(groups))
@@ -150,7 +152,8 @@ func groupByServerLanguage(registry *lsp.ExtensionRegistry, files []string) []la
 	return groups
 }
 
-// turnLanguageServer is one language server shared by all files of that language in a pass. This prevents the server from being torn down between files.
+// turnLanguageServer is one language server shared by all files of that language in a pass. It
+// stays running between files.
 type turnLanguageServer struct {
 	sub       chan lsp.ServerMessage
 	workspace string
@@ -445,7 +448,8 @@ func (te *TaskExecutor) collectTurnDiagnostics(setup *taskExecSetup, lc *loopCon
 		logging.For(logging.LSP).With(logging.TaskID, setup.task.ID).Warnf("worktree path error: %v", err)
 		return
 	}
-	// Manifest changes must be reported to the LSP manager so it can restart affected sessions and update the project graph.
+	// Report manifest changes to the LSP manager so it can restart affected sessions and update the
+	// project graph.
 	if recycled := te.lspMgr.FilesChanged(worktreePath, files); recycled {
 		logging.For(logging.LSP).With(logging.TaskID, setup.task.ID).Infof("reloaded the language server after a manifest change")
 	}

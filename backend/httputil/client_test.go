@@ -145,7 +145,8 @@ func TestGrantedEgressClientRefusesTheMetadataAddress(t *testing.T) {
 	}
 }
 
-// TestGrantedEgressClientWithNoGrantsIsTheStrictClient: the widening is per call, so with nothing granted nothing changes.
+// TestGrantedEgressClientWithNoGrantsIsTheStrictClient checks that grants widen access per call.
+// With no grants, the strict client stays unchanged.
 func TestGrantedEgressClientWithNoGrantsIsTheStrictClient(t *testing.T) {
 	if NewExtensionEgressClientGranting(time.Second, nil) == nil {
 		t.Fatal("no client")

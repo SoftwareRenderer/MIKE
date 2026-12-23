@@ -77,9 +77,11 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 
 	threadID := task.CurrentThreadID
 
-	// A duplicate is an identical message arriving twice (e.g. double-click, offline queue flush). If the agent has since replied, it is no longer a duplicate.
+	// A duplicate is the same message received twice, such as a double-click or an offline queue
+	// flush. If the agent has already replied, it is not a duplicate.
 	//
-	// Regenerate requests are not duplicates; they rerun the thread as it stands. For a "New Thread", the fork writes the question and this handler starts execution.
+	// Regenerate requests are not duplicates; they rerun the thread as it stands. For a "New Thread",
+	// the fork writes the question and this handler starts execution.
 	msgID := uuid.New().String()
 	// rowAt is the instant of the row this send is answered by: the one written here, or the identical row
 	// already at the end of the thread when the send deduped. The echo carries it.

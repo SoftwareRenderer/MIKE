@@ -248,7 +248,8 @@ func TestHandleStatus_CountsAgainstTheUpstream(t *testing.T) {
 	}
 }
 
-// TestHandleFetch_MovesTheBehindCountToWhatTheRemoteHolds: a remote that moved since the last fetch reads 0 until git/fetch runs.
+// TestHandleFetch_MovesTheBehindCountToWhatTheRemoteHolds reads 0 until git/fetch runs after the
+// remote moves.
 func TestHandleFetch_MovesTheBehindCountToWhatTheRemoteHolds(t *testing.T) {
 	h, s, _, _ := newTestGitHandler(t)
 	projPath := t.TempDir()

@@ -8,7 +8,8 @@ export interface PagedRow {
     id: string;
 }
 
-/** Older rows below the rows held. Pages overlap at most at their edges, so dropping ids the held rows already carry is the whole dedup. */
+/** Prepend older rows to the rows already held. Pages overlap only at their edges, so dropping IDs
+ * already carried by the held rows is sufficient deduplication. */
 export function prependRows<T extends PagedRow>(held: T[], older: T[]): T[] {
     if (older.length === 0) return held;
     const seen = new Set(held.map(r => r.id));
@@ -219,8 +220,8 @@ export interface PromptStamp {
  * `turns` is oldest first, as the read answers it. '' means there is nothing to fetch, because the screen holds a
  * prompt of its own or the read names none older than the rows.
  *
- * A prompt newer than the rows is not the answer: it is a send no read has answered yet, and flooring a walk at it
- * asks a page for rows it cannot both keep and reach.
+ * A prompt newer than the rows is not the answer. It is a send that no read has answered. Starting
+ * the walk at it asks for rows that cannot both remain on screen and be reached.
  */
 export function promptAboveRows(held: RowStamp[], turns: PromptStamp[]): string {
     if (held.length === 0) return '';

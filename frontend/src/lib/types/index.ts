@@ -124,7 +124,10 @@ export interface Project {
     sandbox_network_isolation?: boolean;
     sandbox_image?: string;
     sandbox_dockerfile_path?: string;
-    /** The committed subtree a Dockerfile build sends as its build context, relative to the repository root. Empty means the directory holding the Dockerfile. */
+    /**
+     * The committed subtree sent as a Dockerfile build context, relative to the repository root.
+     * Empty means the directory holding the Dockerfile.
+     */
     sandbox_build_context?: string;
     sandbox_memory_limit?: number;
     forward_ports?: PortForward[];

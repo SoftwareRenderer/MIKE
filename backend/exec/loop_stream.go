@@ -347,7 +347,8 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 // sentence shown for it.
 const streamSilenceDomain = "model"
 
-// streamSilenceWatcher announces a quiet provider and withdraws the notice when the stream speaks or the call ends. Silence means a slow provider, not a broken link.
+// streamSilenceWatcher announces a quiet provider and withdraws the notice when the stream speaks
+// or the call ends. Silence means a slow provider, not a broken link.
 type streamSilenceWatcher struct {
 	mu        sync.Mutex
 	send      func(string, string, types.StreamEvent)

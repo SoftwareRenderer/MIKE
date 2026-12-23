@@ -235,7 +235,8 @@ func (te *TaskExecutor) createCheckpoint(ctx context.Context, projectID, taskID,
 			projectID = task.ProjectID
 		}
 
-		// Stage work, capture as snapshot, then unstage: this avoids stash entries and ensures untracked binaries are preserved during restore, as git stash create lacks -u.
+		// Stage the work, create a snapshot, and unstage new binary files. This avoids stash entries
+		// and preserves untracked binaries during restore because `git stash create` lacks `-u`.
 		capture := func() (string, error) {
 			_ = te.worktreeMgr.GitRunInWorktree(taskID, "add", "-A")
 			out, err := te.worktreeMgr.GitRunInWorktreeOutput(taskID, "stash", "create")
