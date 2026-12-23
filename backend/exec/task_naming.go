@@ -31,8 +31,8 @@ const (
 // by, so what is asked for and what is accepted cannot disagree.
 func namingSystemPrompt() string {
 	return fmt.Sprintf("Name this coding task in exactly two lines and nothing else.\n"+
-		"Line 1: a short title, at most %d characters, no quotes and no explanation.\n"+
-		"Line 2: the words for its git branch, at most %d words, written in lower-case letters, digits and hyphens.",
+		"The first line must include a short title, at most %d characters, no quotes and no explanation.\n"+
+		"The second line includes the words for its git branch, at most %d words, written in lower-case letters, digits and hyphens.",
 		namingTitleMaxChars, types.BranchNameMaxWords)
 }
 
