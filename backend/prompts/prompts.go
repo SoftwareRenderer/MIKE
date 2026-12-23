@@ -22,6 +22,7 @@ import (
 // overlay_test.go keeps unread.
 type PromptData struct {
 	WorktreePath     string
+	TaskID           string // base.tmpl's task-specific notes path
 	TaskCreationDate string // e.g. "2025-07-08", from TaskDate
 	PlanMode         bool   // base.tmpl's gate on the plan-mode sub-template
 	ExploreMode      bool   // base.tmpl's gate on the explore-mode sub-template
