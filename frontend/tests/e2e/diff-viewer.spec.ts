@@ -907,8 +907,10 @@ test.describe('The Review Changes panel opens the editor at the clicked row', ()
             // takes the first active gutter rather than assuming one mounted editor.
             const activeLineGutter = page.locator('.cm-activeLineGutter').first();
             await expect(activeLineGutter).toBeVisible({ timeout: 5000 });
-            const lineNum = parseInt(((await activeLineGutter.textContent()) ?? '').trim(), 10);
-            expect(lineNum, 'the editor opened at the top of the file, not at the clicked row')
+            await expect.poll(async () => {
+                const lineNum = parseInt(((await activeLineGutter.textContent()) ?? '').trim(), 10);
+                return lineNum;
+            }, { timeout: 5000, message: 'the editor opened at the top of the file, not at the clicked row' })
                 .toBeGreaterThan(1);
         } finally {
             rmSync(filePath, { force: true });

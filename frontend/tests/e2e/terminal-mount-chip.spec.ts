@@ -135,13 +135,15 @@ test.describe('Terminal header mount chip', () => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.click('.terminal-btn');
         await expect(page.locator('.terminal-panel')).toBeVisible();
-        await expect(() => chipProblems(page, true), 'a desktop header has room for all four paths')
-            .resolves.toBe('');
+        await expect.poll(() => chipProblems(page, true), {
+            message: 'a desktop header has room for all four paths',
+        }).toBe('');
 
         // The same open terminal with a phone's width: what no longer fits becomes a count, and the count
         // says how many, so nothing is silently missing from the chip.
         await page.setViewportSize({ width: 360, height: 740 });
-        await expect(() => chipProblems(page, false), 'a phone header counts what it cannot print')
-            .resolves.toBe('');
+        await expect.poll(() => chipProblems(page, false), {
+            message: 'a phone header counts what it cannot print',
+        }).toBe('');
     });
 });

@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { execSync } from 'child_process';
-import { getProjectId, createTaskViaApi, csrfFetch, navigateToTask, worktreeExists, writeFileInWorktree, waitForWorktree, waitForTurnAnswered, isolatedProject, gotoProject } from './helpers';
+import { getProjectId, createTaskViaApi, csrfFetch, navigateToTask, worktreeExists, writeFileInWorktree, waitForWorktree, waitForTaskState, runHasEnded, isolatedProject, gotoProject } from './helpers';
 
 // Each test file gets its own project: see isolatedProject() in helpers.ts.
 isolatedProject();
@@ -22,7 +22,7 @@ async function taskWithStagedChanges(page: Page, projectId: string, title: strin
     body: { status: 'in_progress' },
   });
   await waitForWorktree(projectId, taskId);
-  await waitForTurnAnswered(page, projectId, taskId);
+  await waitForTaskState(page, projectId, taskId, runHasEnded, 120000);
   writeFileInWorktree(projectId, taskId, file, `${file} content`);
   await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/move`, {
     method: 'POST',
@@ -97,9 +97,9 @@ test.describe.serial('Commit Dialog', () => {
       body: { status: 'in_progress' },
     });
     await waitForWorktree(projectId, taskId);
-    // Let the agent answer the prompt first: with the user's prompt still the trailing
-    // chat entry the review bar offers "Resume", not the commit button.
-    await waitForTurnAnswered(page, projectId, taskId);
+    // Wait for the run to end, not just for its last message: the executor can still be
+    // writing the index after the answer. A trailing user row would also offer "Resume".
+    await waitForTaskState(page, projectId, taskId, runHasEnded, 120000);
 
     // A staged file is what gates the commit button: `HandleCommitAndDone` commits
     // staged changes only, so an untracked file leaves the plain "Move to Done" variant.
