@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"sync/atomic"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -43,10 +42,6 @@ var (
 	// ErrNotAuthentic reports a value shaped like a record that did not authenticate: the
 	// passphrase changed, the bytes were tampered with, or the value moved from another record.
 	ErrNotAuthentic = errors.New("crypto: stored value does not authenticate")
-
-	// derivations counts the data keys this process has derived, so the one-derivation test
-	// needs no timing.
-	derivations atomic.Int64
 )
 
 // Box holds the derived data key. It is immutable, so it is safe to share.
@@ -62,13 +57,9 @@ func New(passphrase string, salt []byte) (*Box, error) {
 	if len(salt) < SaltSize {
 		return nil, fmt.Errorf("crypto: salt must be at least %d bytes, got %d", SaltSize, len(salt))
 	}
-	derivations.Add(1)
 	key := argon2.IDKey([]byte(passphrase), salt, argonTime, argonMemory, argonThreads, keyLen)
 	return &Box{key: key}, nil
 }
-
-// Derivations reports how many data keys this process has derived.
-func Derivations() int64 { return derivations.Load() }
 
 // Opens reports whether value is a record for exactly this purpose and record.
 func (b *Box) Opens(purpose, record, value string) bool {

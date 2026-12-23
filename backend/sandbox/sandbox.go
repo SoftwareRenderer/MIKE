@@ -172,25 +172,8 @@ func (sm *SandboxManager) Client(taskID string) (*bridge.Client, error) {
 	return client, nil
 }
 
-// mountRoot holds an injected mount root, empty in every build but a test's. main never sets it, so the
-// root a person's file request is judged against is the one createContainerArgs mounted.
-var mountRoot string
-
 // MountRootPath is the root a project's worktree is mounted at inside its container. MountPath() builds
 // a path under it; this is what a caller comparing a request's spelling against the mount asks.
 func MountRootPath() string {
-	if mountRoot != "" {
-		return mountRoot
-	}
 	return defaultMountRoot
-}
-
-// SetMountRoot aims the mount at root for this process and answers the function that puts it back.
-// Only a test sets it: a test that needs a checkout at the path its own container mounts at — the
-// collision docs/confinement.md names — cannot stage one under a directory a test user does not own.
-// Production reads no such value from anywhere.
-func SetMountRoot(root string) func() {
-	previous := mountRoot
-	mountRoot = strings.TrimSpace(root)
-	return func() { mountRoot = previous }
 }

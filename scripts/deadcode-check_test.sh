@@ -11,7 +11,7 @@
 # entry still matching a declaration.
 #
 # The base fixture carries one declaration per OVERBROAD_ALLOWLIST entry, so a clean case reads 0 stale
-# and the stale case is one deleted file rather than eight. Each case plants what it needs and takes it
+# and the stale case is one deleted file rather than nine. Each case plants what it needs and takes it
 # back out, so a count states one thing.
 set -uo pipefail
 
@@ -58,6 +58,11 @@ package types
 type GitLogResponse struct {
 	OriginTip string `json:"origin_tip,omitempty"`
 }
+GO
+	cat >"$dir/backend/types/agent_url.go" <<'GO'
+package types
+
+const AgentURLPrefix = "agent://"
 GO
 	printf '%s\n' "$dir"
 }
@@ -112,9 +117,9 @@ expect_is "a clean fixture reports no stale allowlist entry" 0 "$(field "$sum" s
 # matching reports 0 here, which is the failure a clean-looking gate hides.
 expect_is "the field scanner examined every planted field" 8 "$(field "$sum" "fields read")" \
 	"the struct scanner lost a shape" "$out"
-# The eight allowlisted fields are the only declarations named at home, so the tally of hits is the
+# The nine allowlisted declarations are the only declarations named at home, so the tally of hits is the
 # allowlist's own size: a scanner that missed them would read clean for the wrong reason.
-expect_is "the only declarations named at home are the allowlisted fields" 8 \
+expect_is "the only declarations named at home are the allowlisted declarations" 9 \
 	"$(field "$sum" "named only at home")" "the scanners mis-counted what they read" "$out"
 
 # --- category A: an exported const or var named only by its own file ------------------------------

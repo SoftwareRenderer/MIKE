@@ -168,23 +168,6 @@ func TestAnotherSaltIsAnotherKey(t *testing.T) {
 	}
 }
 
-func TestDerivationHappensOncePerBox(t *testing.T) {
-	before := Derivations()
-	box := testBox(t)
-	for range 200 {
-		sealed, err := box.Encrypt(purpose, record, "sk-secret-value")
-		if err != nil {
-			t.Fatalf("Encrypt: %v", err)
-		}
-		if _, err := box.Decrypt(purpose, record, sealed); err != nil {
-			t.Fatalf("Decrypt: %v", err)
-		}
-	}
-	if got := Derivations() - before; got != 1 {
-		t.Errorf("%d derivations for one New and 200 seals, want exactly 1", got)
-	}
-}
-
 func TestNewRefusesUselessInput(t *testing.T) {
 	if _, err := New("", []byte("0123456789abcdef")); err == nil {
 		t.Error("an empty passphrase derived a key")

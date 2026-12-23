@@ -339,8 +339,8 @@ func TestEnvCarriesWhatGitNeedsAndNothingElse(t *testing.T) {
 	}
 }
 
-func TestExecutionFenceShape(t *testing.T) {
-	fence := ExecutionFence()
+func TestFenceArgsShape(t *testing.T) {
+	fence := fenceArgs(fenceConfigs)
 	got := strings.Join(fence, "\n")
 
 	// Every program git would run on a repository's say-so is pinned here. A new key must be
@@ -359,7 +359,7 @@ func TestExecutionFenceShape(t *testing.T) {
 		"GIT_CONFIG_VALUE_4=",
 	} {
 		if !strings.Contains(got, want) {
-			t.Errorf("ExecutionFence() missing %q; full value:\n%s", want, got)
+			t.Errorf("fenceArgs() missing %q; full value:\n%s", want, got)
 		}
 	}
 
@@ -370,7 +370,7 @@ func TestExecutionFenceShape(t *testing.T) {
 		}
 	}
 	if want := fmt.Sprintf("GIT_CONFIG_COUNT=%d", keys); !strings.Contains(got, want) {
-		t.Errorf("ExecutionFence() declares %d KEY_n entries but not %q; git would ignore every one:\n%s", keys, want, got)
+		t.Errorf("fenceArgs() declares %d KEY_n entries but not %q; git would ignore every one:\n%s", keys, want, got)
 	}
 }
 

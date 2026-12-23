@@ -111,10 +111,38 @@ func (m *mockAdapter) ListModels(_ context.Context) []agent.AgentModel {
 
 var _ agent.AgentAdapter = (*mockAdapter)(nil)
 
+func newRunnerWithAdapter(t *testing.T, adapter agent.AgentAdapter, ext *extensions.Extension, sessionName string) *AgentRunner {
+	t.Helper()
+	worktreePath := t.TempDir()
+	cfg := RunnerConfig{
+		ExtensionName: ext.Name,
+		SessionName:   sessionName,
+		WorktreePath:  worktreePath,
+		Config:        ext.Config,
+		AgentManifest: ext.Manifest.Capabilities.GetAgent(),
+	}
+	cfgBytes, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal runner config: %v", err)
+	}
+	if err := adapter.Init(t.Context(), cfgBytes); err != nil {
+		t.Fatalf("initialize adapter: %v", err)
+	}
+	prepared := &Prepared{
+		adapter:      adapter,
+		spCfg:        adapter.SubprocessConfig(t.Context()),
+		worktreePath: worktreePath,
+	}
+	runner, err := prepared.Start(nil, "test-task")
+	if err != nil {
+		t.Fatalf("start prepared runner: %v", err)
+	}
+	return runner
+}
+
 // TestNewAgentRunner_Host runs a host-mode run, where the runner starts the binary itself.
 func TestNewAgentRunner_Host(t *testing.T) {
 	adapter := newMockAdapter()
-	RegisterAdapterFactory("test-agent", func() agent.AgentAdapter { return adapter })
 
 	ext := &extensions.Extension{
 		Name:    "test-agent",
@@ -130,10 +158,7 @@ func TestNewAgentRunner_Host(t *testing.T) {
 		Config: map[string]any{},
 	}
 
-	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "test-session"})
-	if err != nil {
-		t.Fatalf("NewAgentRunner: %v", err)
-	}
+	runner := newRunnerWithAdapter(t, adapter, ext, "test-session")
 	defer runner.Close()
 
 	if runner.PID() <= 0 {
@@ -162,8 +187,6 @@ func TestAgentRunner_Prompt(t *testing.T) {
 	})
 	adapter.SetEncodeResponse(agent.CommandPrompt, []byte("test-prompt-command\n"))
 
-	RegisterAdapterFactory("test-prompt", func() agent.AgentAdapter { return adapter })
-
 	ext := &extensions.Extension{
 		Name: "test-prompt",
 		Type: extensions.ExtensionTypeAgent,
@@ -172,13 +195,10 @@ func TestAgentRunner_Prompt(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-	if err != nil {
-		t.Fatalf("NewAgentRunner: %v", err)
-	}
+	runner := newRunnerWithAdapter(t, adapter, ext, "session")
 	defer runner.Close()
 
-	err = runner.Prompt(t.Context(), "hello world")
+	err := runner.Prompt(t.Context(), "hello world")
 	if err != nil {
 		t.Fatalf("Prompt: %v", err)
 	}
@@ -187,7 +207,6 @@ func TestAgentRunner_Prompt(t *testing.T) {
 // TestAgentRunner_Close ends a run: the adapter is closed and a second Close changes nothing.
 func TestAgentRunner_Close(t *testing.T) {
 	adapter := newMockAdapter()
-	RegisterAdapterFactory("test-close", func() agent.AgentAdapter { return adapter })
 
 	ext := &extensions.Extension{
 		Name: "test-close",
@@ -197,10 +216,7 @@ func TestAgentRunner_Close(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-	if err != nil {
-		t.Fatalf("NewAgentRunner: %v", err)
-	}
+	runner := newRunnerWithAdapter(t, adapter, ext, "session")
 
 	runner.Close()
 
@@ -218,7 +234,6 @@ func TestAgentRunner_Close(t *testing.T) {
 // rather than an empty string, which the model picker would show as a blank model.
 func TestAgentRunner_ModelName(t *testing.T) {
 	adapter := newMockAdapter()
-	RegisterAdapterFactory("test-model", func() agent.AgentAdapter { return adapter })
 
 	ext := &extensions.Extension{
 		Name: "test-model",
@@ -228,10 +243,7 @@ func TestAgentRunner_ModelName(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-	if err != nil {
-		t.Fatalf("NewAgentRunner: %v", err)
-	}
+	runner := newRunnerWithAdapter(t, adapter, ext, "session")
 	defer runner.Close()
 
 	if name := runner.ModelName(); name != "Agent" {
@@ -243,7 +255,6 @@ func TestAgentRunner_ModelName(t *testing.T) {
 // runner holds, not a blocked call.
 func TestAgentRunner_QueryStats(t *testing.T) {
 	adapter := newMockAdapter()
-	RegisterAdapterFactory("test-stats", func() agent.AgentAdapter { return adapter })
 
 	ext := &extensions.Extension{
 		Name: "test-stats",
@@ -253,10 +264,7 @@ func TestAgentRunner_QueryStats(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-	if err != nil {
-		t.Fatalf("NewAgentRunner: %v", err)
-	}
+	runner := newRunnerWithAdapter(t, adapter, ext, "session")
 	defer runner.Close()
 
 	// The timeout expires before any answer can arrive.
@@ -266,34 +274,6 @@ func TestAgentRunner_QueryStats(t *testing.T) {
 	stats := runner.QueryStats(ctx)
 	if stats.ContextWindow != 0 {
 		t.Errorf("ContextWindow = %d, want 0", stats.ContextWindow)
-	}
-}
-
-// TestAdapterRegistry covers a registered factory answering before the WASM loader: LoadAdapter asks the
-// registry first, so a test needs no module on disk.
-func TestAdapterRegistry(t *testing.T) {
-	called := false
-	RegisterAdapterFactory("registry-test", func() agent.AgentAdapter {
-		called = true
-		return newMockAdapter()
-	})
-
-	ext := &extensions.Extension{
-		Name: "registry-test",
-		Type: extensions.ExtensionTypeAgent,
-		Manifest: extensions.ExtensionManifest{
-			Capabilities: &extensions.Capabilities{Agent: &extensions.AgentConfig{}},
-		},
-	}
-
-	adapter, err := LoadAdapter(ext)
-	if err != nil {
-		t.Fatalf("LoadAdapter: %v", err)
-	}
-	adapter.Close()
-
-	if !called {
-		t.Error("expected factory to be called")
 	}
 }
 
@@ -371,18 +351,13 @@ func TestAgentRunner_Compact(t *testing.T) {
 			adapter.SetEncodeResponse(agent.CommandCompact, []byte("compact-req\n"))
 			adapter.SetParseResponse("compact-req\n", tt.mockEvents)
 
-			RegisterAdapterFactory("test-compact", func() agent.AgentAdapter { return adapter })
-
 			ext := &extensions.Extension{
 				Name:     "test-compact",
 				Type:     extensions.ExtensionTypeAgent,
 				Manifest: extensions.ExtensionManifest{Version: "1.0.0", Capabilities: &extensions.Capabilities{Agent: &extensions.AgentConfig{}}},
 			}
 
-			runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-			if err != nil {
-				t.Fatalf("NewAgentRunner: %v", err)
-			}
+			runner := newRunnerWithAdapter(t, adapter, ext, "session")
 			defer runner.Close()
 
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
@@ -446,34 +421,9 @@ func (b *brokenAdapter) ListModels(_ context.Context) []agent.AgentModel {
 
 var _ agent.AgentAdapter = (*brokenAdapter)(nil)
 
-// TestNewAgentRunner_BrokenAdapter refuses an adapter whose Init succeeds but whose SubprocessConfig
-// names no binary.
-func TestNewAgentRunner_BrokenAdapter(t *testing.T) {
-	RegisterAdapterFactory("test-broken", func() agent.AgentAdapter {
-		return &brokenAdapter{}
-	})
-
-	ext := &extensions.Extension{
-		Name: "test-broken",
-		Type: extensions.ExtensionTypeAgent,
-		Manifest: extensions.ExtensionManifest{
-			Capabilities: &extensions.Capabilities{Agent: &extensions.AgentConfig{}},
-		},
-	}
-
-	_, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-	if err == nil {
-		t.Fatal("expected error from NewAgentRunner with broken adapter, got nil")
-	}
-	if !strings.Contains(err.Error(), "empty binary") {
-		t.Errorf("expected 'empty binary' in error, got: %v", err)
-	}
-}
-
 // TestAgentRunner_PromptNilEncode reports an error when the adapter encodes nothing.
 func TestAgentRunner_PromptNilEncode(t *testing.T) {
 	adapter := &brokenAdapter{subprocessConfig: agent.SubprocessConfig{Binary: "cat"}}
-	RegisterAdapterFactory("test-nil-encode", func() agent.AgentAdapter { return adapter })
 
 	ext := &extensions.Extension{
 		Name: "test-nil-encode",
@@ -483,13 +433,10 @@ func TestAgentRunner_PromptNilEncode(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-	if err != nil {
-		t.Fatalf("NewAgentRunner: %v", err)
-	}
+	runner := newRunnerWithAdapter(t, adapter, ext, "session")
 	defer runner.Close()
 
-	err = runner.Prompt(t.Context(), "hello")
+	err := runner.Prompt(t.Context(), "hello")
 	if err == nil {
 		t.Fatal("expected error from Prompt with nil EncodeCommand, got nil")
 	}
@@ -502,7 +449,6 @@ func TestAgentRunner_PromptNilEncode(t *testing.T) {
 // must not panic, because it is the cleanup a failed turn still runs.
 func TestAgentRunner_CloseNilEncode(t *testing.T) {
 	adapter := &brokenAdapter{subprocessConfig: agent.SubprocessConfig{Binary: "cat"}}
-	RegisterAdapterFactory("test-close-nil", func() agent.AgentAdapter { return adapter })
 
 	ext := &extensions.Extension{
 		Name: "test-close-nil",
@@ -512,10 +458,7 @@ func TestAgentRunner_CloseNilEncode(t *testing.T) {
 		},
 	}
 
-	runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-	if err != nil {
-		t.Fatalf("NewAgentRunner: %v", err)
-	}
+	runner := newRunnerWithAdapter(t, adapter, ext, "session")
 
 	runner.Close()
 
@@ -580,7 +523,6 @@ func TestAgentRunner_CloseWhileReaderActive(t *testing.T) {
 			{Type: agent.EventTypeToken, Text: "a"},
 			{Type: agent.EventTypeToken, Text: "b"},
 		})
-		RegisterAdapterFactory("test-teardown-race", func() agent.AgentAdapter { return adapter })
 
 		ext := &extensions.Extension{
 			Name:     "test-teardown-race",
@@ -588,10 +530,7 @@ func TestAgentRunner_CloseWhileReaderActive(t *testing.T) {
 			Manifest: extensions.ExtensionManifest{Capabilities: &extensions.Capabilities{Agent: &extensions.AgentConfig{}}},
 		}
 
-		runner, err := NewAgentRunner(t.Context(), RunnerDeps{Ext: ext, TaskID: "test-task", WorktreePath: t.TempDir(), SessionName: "session"})
-		if err != nil {
-			t.Fatalf("NewAgentRunner: %v", err)
-		}
+		runner := newRunnerWithAdapter(t, adapter, ext, "session")
 		// No drain of EventChan: closing over a full buffer is the interesting case.
 		runner.Close()
 	}

@@ -644,7 +644,10 @@ func TestBuildCancelReachesAnInFlightBuild(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	forget := registerBuild("build-1", cancel)
-	if ActiveBuildCount() != 1 {
+	activeBuilds.mu.Lock()
+	tracked := len(activeBuilds.cancels)
+	activeBuilds.mu.Unlock()
+	if tracked != 1 {
 		t.Fatalf("the build is not tracked")
 	}
 	CancelBuilds()
@@ -654,7 +657,10 @@ func TestBuildCancelReachesAnInFlightBuild(t *testing.T) {
 		t.Error("CancelBuilds did not cancel the build's context")
 	}
 	forget()
-	if ActiveBuildCount() != 0 {
+	activeBuilds.mu.Lock()
+	tracked = len(activeBuilds.cancels)
+	activeBuilds.mu.Unlock()
+	if tracked != 0 {
 		t.Error("a finished build is still tracked")
 	}
 }

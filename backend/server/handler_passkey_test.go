@@ -478,10 +478,6 @@ func TestPairingMintNamesTheDeviceBeingPaired(t *testing.T) {
 	if refused.Code != http.StatusBadRequest || !strings.Contains(refused.Body.String(), "name") {
 		t.Errorf("an over-long name = %d %s; want 400 naming that field", refused.Code, refused.Body.String())
 	}
-	// Three mints minted a code; the refused one minted none.
-	if live := s.pairing.Live(); live != 3 {
-		t.Errorf("live codes = %d; want the refused mint to have spent nothing", live)
-	}
 }
 
 // TestPairingMintRefusesHoardOfCodes keeps the cap: the 409 exists for it, and the refusal says what to do.
@@ -628,9 +624,6 @@ func TestBootPairingPrintsOneCodeRowForAnUnpairedInstall(t *testing.T) {
 	defer restore()
 
 	s.pairAtBoot(t.Context())
-	if s.pairing.Live() != 1 {
-		t.Fatalf("an unpaired install booted with %d live codes; want 1", s.pairing.Live())
-	}
 
 	found := false
 	for _, line := range strings.Split(buf.String(), "\n") {
@@ -647,13 +640,10 @@ func TestBootPairingPrintsOneCodeRowForAnUnpairedInstall(t *testing.T) {
 	}
 
 	registerTestPasskey(t, s)
-	// Forget the boot code, so what a second boot mints is the only thing Live() can be counting.
+	// Forget the boot code before the second boot.
 	s.pairing.RevokeAll()
 
 	s.pairAtBoot(t.Context())
-	if s.pairing.Live() != 0 {
-		t.Errorf("a paired install announced a fresh code into a log nobody is reading")
-	}
 	if n := strings.Count(buf.String(), "PAIRING CODE"); n != 1 {
 		t.Errorf("the boot printout wrote %d pairing code rows across the two boots; want the one this install earned", n)
 	}

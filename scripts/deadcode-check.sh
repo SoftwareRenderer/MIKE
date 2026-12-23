@@ -44,20 +44,13 @@ ROOTS=("." "./pkg/bridge/agent" "./scripts/archgate" "./scripts/i18nparity" "./s
 # Test-only accessors: "<package-dir>:<funcName>". Scoped by directory as well as name so
 # allowing `Write` in pkg/logging cannot also excuse an unrelated `Write` elsewhere.
 ALLOWLIST="
-backend/agent/loader.go:RegisterAdapterFactory
-backend/crypto/encryption.go:Derivations
-backend/prompts/overlay.go:ActiveOverlay
 pkg/logging/logging.go:TestSink
 pkg/logging/logging.go:setOutput
 pkg/logging/logging.go:Write
 pkg/logging/logging.go:String
 pkg/logging/logging.go:Reset
 pkg/logging/logging.go:Lines
-backend/auth/pairing.go:Live
-backend/sandbox/build.go:ActiveBuildCount
-backend/sandbox/sandbox.go:SetMountRoot
 pkg/procterm/procterm.go:ProcessGone
-backend/git/env.go:ExecutionFence
 "
 
 # pkg/logging, one reason each. deadcode walks a call graph, so it cannot see three legitimate shapes:
@@ -67,32 +60,9 @@ backend/git/env.go:ExecutionFence
 #                          dead).
 #   String / Reset / Lines what a capturing test reads back.
 #
-# backend/agent: RegisterAdapterFactory is the mock-adapter seam backend/exec uses to hold that a
-# sandboxed task probes the binary its own adapter named. Production always loads WASM, so no
-# production path reaches it - and deleting it would put that test out of reach.
-#
-# backend/crypto: Derivations is how the one-KDF-per-Box test counts without measuring wall time.
-# The same key bytes come out of every derivation, so comparing keys proves repeatability, not the
-# count; a wall-time bound is the only other measurement and no Go test here may depend on timing.
-#
-# backend/auth: Live is how many pairing codes are outstanding. No route answers a count - a mint
-# answers one code and a full set answers a refusal - so the boot decision a backend/server test owns
-# ("an unpaired install prints a code, a paired one prints nothing") has no other read-back.
-#
-# backend/prompts: ActiveOverlay is the read side of SetOverlay. Which (dir, locale) pair the server
-# installed is the wiring a backend/server test owns, and dir has no other read-back - ActiveLocale
-# answers the locale alone.
-#
-# backend/sandbox: SetMountRoot aims the container mount at a test's own tree, which is the only way to
-# stage a checkout at the path its own container mounts at (docs/confinement.md). main never calls it, so
-# production runs on the value MountRootPath() answers by itself.
-#
 # pkg/procterm: ProcessGone answers whether a pid is gone, which nothing production asks. The three waits
 # on it are backend/exec's and the bridge's bash-stream tests and this package's own.
 #
-# backend/git: ExecutionFence is the fence read as a list. Every git child gets it through Env(), which
-# appends it last, so the only reader of the list itself is the shape test that counts the numbered keys
-# against GIT_CONFIG_COUNT — the pair a fixture's widen cannot be allowed to disagree with.
 
 is_allowed() {
 	local file="$1" name="$2" entry
@@ -326,6 +296,8 @@ fi
 #
 # backend/types: GitLogResponse.OriginTip is the commit the browser compares the local tip against
 #   (frontend/src/lib/services/explorer-core.svelte.ts).
+# backend/types: AgentURLPrefix is the server side of the agent:// scheme; the browser mirrors it as
+#   AGENT_URL_PREFIX in frontend/src/lib/types/index.ts and uses it for provider routing.
 OVERBROAD_ALLOWLIST="
 backend/extensions/manifest_validate.go:StringToken.Escapes
 backend/extensions/manifest_validate.go:StringToken.Multiline
@@ -335,6 +307,7 @@ backend/extensions/manifest_validate.go:SchemaProp.Minimum
 backend/extensions/manifest_validate.go:SchemaProp.Maximum
 backend/mcp/probe.go:TestAnswer.Dropped
 backend/types/git_log.go:GitLogResponse.OriginTip
+backend/types/agent_url.go:AgentURLPrefix
 "
 
 is_overbroad_allowed() {

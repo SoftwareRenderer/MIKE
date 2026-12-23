@@ -913,11 +913,3 @@ func CancelBuilds() {
 		c()
 	}
 }
-
-// ActiveBuildCount reports how many builds are running. Its only caller is a test, which uses it to see that a
-// build registered its cancel and released it.
-func ActiveBuildCount() int {
-	activeBuilds.mu.Lock()
-	defer activeBuilds.mu.Unlock()
-	return len(activeBuilds.cancels)
-}

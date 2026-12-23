@@ -123,7 +123,7 @@ create and `PUT` (400 naming the field).
   guest can rewrite it. That file names the gitdir every later **host** git command reads, and git
   executes configuration: `filter.<name>.clean` runs when git compares a file to the index, which is
   what the editor's gutter marks and the diff panel ask for. No configuration key closes that hole,
-  because the config that executes is the one the pointer names — `git.ExecutionFence` holds what the
+  because the config that executes is the one the pointer names — `git.Env` holds what the
   environment can pin instead (`docs/git-operations.md → One command constructor`).
 - **If the git pointer is missing or is not a regular file, the container is rejected** rather than a mount skipped:
   a task worktree is always a linked worktree, so a directory with no pointer is not the shape `Create`

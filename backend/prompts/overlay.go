@@ -65,15 +65,6 @@ func SetOverlay(dir, locale string) {
 // the rendered prompt, which is why it is not the browser's language and never guessed.
 func ActiveLocale() string { return overlay.Load().locale }
 
-// ActiveOverlay reports the installed overlay: the pack's template directory ("" when it ships none) and
-// its locale tag. It is the read side of `SetOverlay()`. Nothing in the server reads it — the caller that
-// installs an overlay keeps its own copy — so its readers are the cross-package tests that check what the
-// setter installed.
-func ActiveOverlay() (dir, locale string) {
-	s := overlay.Load()
-	return s.dir, s.locale
-}
-
 // report logs a pack-template failure once per (dir, kind, name) and says nothing after that: an overlay
 // that cannot render says so once and keeps answering in English.
 func report(kind, dir, name string, err error) {

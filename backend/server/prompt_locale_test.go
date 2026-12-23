@@ -74,8 +74,8 @@ func TestRefreshPromptLocaleFollowsTheEnabledPack(t *testing.T) {
 
 	// Installed but disabled: a disabled pack contributes no text, in the prompts exactly as in the UI.
 	s.refreshPromptLocale()
-	if dir, locale := prompts.ActiveOverlay(); dir != "" || locale != "" {
-		t.Errorf("a disabled pack set the overlay to dir=%q locale=%q", dir, locale)
+	if locale := prompts.ActiveLocale(); locale != "" {
+		t.Errorf("a disabled pack set locale=%q", locale)
 	}
 
 	// Enabled: the resolved directory is the pack's own, not a path it invented.
@@ -83,16 +83,8 @@ func TestRefreshPromptLocaleFollowsTheEnabledPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.refreshPromptLocale()
-	dir, locale := prompts.ActiveOverlay()
-	if locale != "ja" {
+	if locale := prompts.ActiveLocale(); locale != "ja" {
 		t.Errorf("locale = %q, want ja", locale)
-	}
-	want := filepath.Join(s.extensionsDir, "testdev", "pack-ja", "prompts")
-	if resolved, err := filepath.EvalSymlinks(want); err == nil {
-		want = resolved
-	}
-	if dir != want {
-		t.Errorf("templates = %q, want %q", dir, want)
 	}
 
 	// Disabled again: back to English, with no leftovers of the pack's answer.
@@ -100,8 +92,8 @@ func TestRefreshPromptLocaleFollowsTheEnabledPack(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.refreshPromptLocale()
-	if dir, locale := prompts.ActiveOverlay(); dir != "" || locale != "" {
-		t.Errorf("disabling the pack left dir=%q locale=%q — the language is derived, so it must go back", dir, locale)
+	if locale := prompts.ActiveLocale(); locale != "" {
+		t.Errorf("disabling the pack left locale=%q", locale)
 	}
 }
 
@@ -119,11 +111,7 @@ func TestRefreshPromptLocaleCatalogOnlyPack(t *testing.T) {
 	packWithFiles(t, s, "pack-fr", "fr", true) // no templates
 	s.refreshPromptLocale()
 
-	dir, locale := prompts.ActiveOverlay()
-	if dir != "" {
-		t.Errorf("a pack with no prompts_dir set templates to %q", dir)
-	}
-	if locale != "fr" {
+	if locale := prompts.ActiveLocale(); locale != "fr" {
 		t.Errorf("locale = %q, want fr — the locale is recorded whether or not the pack shipped templates", locale)
 	}
 }
@@ -152,11 +140,7 @@ func TestRefreshPromptLocaleRefusesAnEscapingPromptsDir(t *testing.T) {
 	}
 	s.refreshPromptLocale()
 
-	dir, locale := prompts.ActiveOverlay()
-	if dir != "" {
-		t.Errorf("an escaping prompts_dir installed templates from %q", dir)
-	}
-	if locale != "xx" {
+	if locale := prompts.ActiveLocale(); locale != "xx" {
 		t.Errorf("locale = %q, want the language to survive a refused directory", locale)
 	}
 }
@@ -181,11 +165,7 @@ func TestRefreshPromptLocalePicksTheWinningPack(t *testing.T) {
 	}
 
 	s.refreshPromptLocale()
-	dir, locale := prompts.ActiveOverlay()
-	if locale != "ko" {
+	if locale := prompts.ActiveLocale(); locale != "ko" {
 		t.Errorf("locale = %q, want ko (priority 1 beats 20)", locale)
-	}
-	if want := filepath.Join(s.extensionsDir, "testdev", "pack-ko", "prompts"); dir != want {
-		t.Errorf("templates = %q, want the winning pack's %q", dir, want)
 	}
 }

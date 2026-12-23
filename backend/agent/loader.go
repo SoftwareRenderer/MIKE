@@ -21,21 +21,6 @@ import (
 	"mike/pkg/logging"
 )
 
-// adapterRegistry holds the adapter factories by agent name, filled by `RegisterAdapterFactory()`.
-var adapterRegistry = struct {
-	sync.RWMutex
-	factories map[string]agent.AdapterFactory
-}{
-	factories: make(map[string]agent.AdapterFactory),
-}
-
-// RegisterAdapterFactory replaces the factory for one agent name. A test uses it; production wiring does not.
-func RegisterAdapterFactory(name string, fn agent.AdapterFactory) {
-	adapterRegistry.Lock()
-	defer adapterRegistry.Unlock()
-	adapterRegistry.factories[name] = fn
-}
-
 // wasmAdapter wraps a wazero WASI reactor module.
 //
 // Memory model:
@@ -54,15 +39,8 @@ type wasmAdapter struct {
 	resultCh chan []byte // receives results from store_result host callback
 }
 
-// LoadAdapter returns an extension's adapter: a registered factory's, or the WASM module the manifest names.
+// LoadAdapter returns the WASM adapter the extension manifest names.
 func LoadAdapter(ext *extensions.Extension) (agent.AgentAdapter, error) {
-	adapterRegistry.RLock()
-	factory, ok := adapterRegistry.factories[ext.Name]
-	adapterRegistry.RUnlock()
-	if ok {
-		return factory(), nil
-	}
-
 	return loadWasmAdapter(ext)
 }
 

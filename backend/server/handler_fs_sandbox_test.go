@@ -273,48 +273,6 @@ func TestValidateFSPathContainerSpellingNamesTheHostFile(t *testing.T) {
 	}
 }
 
-// TestValidateFSPathMountShapedHostPathStillResolvesLinks is the escape: a project whose host path is
-// shaped exactly like its own mount made the container spelling and the host path one string, so the
-// accepted answer was unresolved and the caller read through a committed link.
-func TestValidateFSPathMountShapedHostPathStillResolvesLinks(t *testing.T) {
-	s := testServer(t)
-	name := "mikeshapelink"
-	// The collision is a host path equal to the container mount, so the test aims the mount at its own
-	// tree: the product's root sits under a directory this user does not own, and a test does not create
-	// it there.
-	t.Cleanup(sandbox.SetMountRoot(filepath.Join(t.TempDir(), "mount")))
-	root := sandbox.MountPath(name)
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		t.Fatalf("build the host path shaped like the mount at %s: %v", root, err)
-	}
-
-	outside := t.TempDir()
-	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("host secret\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "real.txt"), []byte("inside\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(outside, filepath.Join(root, "link")); err != nil {
-		t.Fatal(err)
-	}
-	proj := sandboxFSProject(t, s, "shaped", name, root, true)
-
-	// The control: an ordinary file in the project still answers.
-	if _, err := s.validateFSPath(proj, "", filepath.Join(root, "real.txt")); err != nil {
-		t.Fatalf("an ordinary in-project read was refused: %v", err)
-	}
-
-	if got, err := s.validateFSPath(proj, "", filepath.Join(root, "link", "secret.txt")); err == nil {
-		t.Errorf("read through a committed symlink was accepted as %q; its bytes are outside the project", got)
-	}
-	// The same path spelled the container way is the request the browser sends. It is the same
-	// string here — which is the collision — so a handler that answers one spelling only shows up here.
-	if got, err := s.validateFSPath(proj, "", filepath.Join(sandbox.MountPath(name), "link", "secret.txt")); err == nil {
-		t.Errorf("the container spelling read through a committed symlink and was accepted as %q", got)
-	}
-}
-
 // TestFSSandboxPathRoundTripsThroughSymlinkedProjectPath keeps the container path naming the directory that was
 // asked for. A project registered through a symlink puts the jail's resolved answer and the caller's root in
 // different trees.

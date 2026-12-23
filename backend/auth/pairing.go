@@ -145,14 +145,6 @@ func (c *PairingCodes) undo(claim pairingClaim) {
 	}
 }
 
-// Live reports how many codes are still outstanding, after dropping the expired ones.
-func (c *PairingCodes) Live() int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.dropExpired()
-	return len(c.codes)
-}
-
 // RevokeAll drops every outstanding code. Registered passkeys are untouched: this is the "someone else
 // might be about to use that code" button, not the emergency exit.
 func (c *PairingCodes) RevokeAll() {

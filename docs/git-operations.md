@@ -9,7 +9,7 @@ The general rules that reach this subsystem are in `AGENTS.md → Security`. Thi
   true. Both set `Dir`, `Env: Env()` and `WaitDelay` in one place, so the allowlist and the execution fence
   cannot be forgotten at a call site. `_test.go` is exempt for a stated reason, not for churn: the
   control-case test must be able to spawn an **unfenced** git.
-- `git.ExecutionFence()` pins `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.editor=true`,
+- `git.Env()` and `envWithPinned` pin `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.editor=true`,
   `core.pager=cat` and `core.askPass=` via `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n`, appended *after* the
   extras so `os/exec`'s last-wins makes it unforgeable. The count is derived from the list, because a
   `GIT_CONFIG_COUNT` beside a second one decides how many numbered keys git reads — and reads none when the
@@ -49,7 +49,7 @@ about the repository: `rev-parse --git-dir` answers 128 for it and for "no repos
 refusal reaches a person as `path is not a git repository`, and git's own sentence, the one naming the
 fix, is discarded.
 
-The grant belongs to the image and never to `ExecutionFence()`, because a fence is how every install
+The grant belongs to the image and never to the fence in `Env()`, because a fence is how every install
 gets it. The fence pins hooks, `core.fsmonitor`, the editor, the pager and askpass, and leaves
 `credential.helper` and `core.sshCommand` alone on purpose. So on a host running git over other
 people's checkouts, the uid check is all that stands between a planted `.git/config` and a helper

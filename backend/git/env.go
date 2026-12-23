@@ -60,7 +60,7 @@ var gitEnvNames = map[string]bool{
 }
 
 // gitEnvPrefixes are environment prefixes allowed in bulk. GIT_* is included because git uses hundreds of
-// variables; the ExecutionFence closes that surface.
+// variables; the fence closes that surface.
 var gitEnvPrefixes = []string{"LC_", "GIT_"}
 
 // isGitSafeEnv reports whether an environment variable name is allowed for git.
@@ -84,9 +84,6 @@ var fenceConfigs = []pinnedConfig{
 // the URL git was handed can 301 to the loopback or the metadata address it was refused for, and git follows
 // the first request's redirect by default.
 var submodulePinned = []pinnedConfig{{"http.followRedirects", "false"}}
-
-// ExecutionFence prevents a repository from specifying programs for git to run.
-func ExecutionFence() []string { return fenceArgs(fenceConfigs) }
 
 // fenceArgs numbers the keys. GIT_CONFIG_COUNT must equal the number of KEY_n entries, or git ignores every
 // one of them without saying so, which is why the count is derived from the list rather than written.

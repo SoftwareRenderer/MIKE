@@ -15,8 +15,8 @@ const dateField = "{{.TaskCreationDate}}"
 // failure costs one Info line and a prompt that quietly stays English.
 func TestRenderSystemPrompt_BundledPacksRenderTheirOwnDateLine(t *testing.T) {
 	withRealTemplates(t)
-	prevDir, prevLocale := ActiveOverlay()
-	t.Cleanup(func() { SetOverlay(prevDir, prevLocale) })
+	previous := overlay.Load()
+	t.Cleanup(func() { SetOverlay(previous.dir, previous.locale) })
 
 	root, err := filepath.Abs(filepath.Join("..", "..", "..", "MIKE-extensions", "i18n"))
 	if err != nil {

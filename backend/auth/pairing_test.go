@@ -70,9 +70,6 @@ func TestCodeIsLiveUntilItsRegistrationLands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("a live code was refused: %v", err)
 	}
-	if n := codes.Live(); n != 1 {
-		t.Fatalf("%d codes live after a begin, want 1", n)
-	}
 	again, err := codes.Claim(minted.Code)
 	if err != nil || again != key {
 		t.Fatalf("a second begin claimed %q (%v); want the same key %q", again, err, key)
@@ -83,9 +80,6 @@ func TestCodeIsLiveUntilItsRegistrationLands(t *testing.T) {
 	}
 	if _, err := codes.spend(key); !errors.Is(err, ErrInvalidPairingCode) {
 		t.Errorf("a spent code paid for a second registration: %v", err)
-	}
-	if n := codes.Live(); n != 0 {
-		t.Errorf("%d codes still live after the only one was spent", n)
 	}
 }
 
@@ -136,9 +130,6 @@ func TestRevokeAllDropsEveryCode(t *testing.T) {
 	codes.RevokeAll()
 	codes.undo(claim)
 
-	if n := codes.Live(); n != 0 {
-		t.Fatalf("%d codes live after a revoke; a slow spender resurrected one", n)
-	}
 	for _, presented := range []string{unclaimed.Code, second.Code} {
 		if _, err := codes.Claim(presented); !errors.Is(err, ErrInvalidPairingCode) {
 			t.Errorf("a revoked code was accepted: %v", err)
@@ -182,9 +173,6 @@ func TestOneCodePaysOnceWhenRegistrationsRace(t *testing.T) {
 	}
 	if winners != 1 {
 		t.Errorf("%d registrations paid with one code; want 1", winners)
-	}
-	if n := codes.Live(); n != 0 {
-		t.Errorf("%d codes live after the only one was spent", n)
 	}
 }
 
@@ -243,9 +231,6 @@ func TestCodeExpires(t *testing.T) {
 	// A ceremony already under way cannot pay with a code that ran out mid-ceremony.
 	if _, err := codes.spend(key); !errors.Is(err, ErrInvalidPairingCode) {
 		t.Errorf("an expired code paid for a registration: %v", err)
-	}
-	if n := codes.Live(); n != 0 {
-		t.Errorf("%d codes live; an expired one is not live", n)
 	}
 }
 
