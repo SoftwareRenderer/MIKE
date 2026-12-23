@@ -19,11 +19,13 @@ func TestParseTaskNames(t *testing.T) {
 	for answer, want := range map[string][2]string{
 		"Fix the login bug\nfix login bug":                            {"Fix the login bug", "fix-login-bug"},
 		"Fix the login bug":                                           {"Fix the login bug", ""},              // no second line: no name asked for
+		"fix-login-bug":                                               {"", "fix-login-bug"},                  // a lone slug names the branch, not the title
 		"Fix the login bug\n\nfix login bug":                          {"Fix the login bug", "fix-login-bug"}, // the blank line between them is spacing
 		"Fix the login bug\nfix login bug now please today right now": {`Fix the login bug`, ``},              // over the limit, refused rather than cut
 		"Fix the login bug on the settings page for the billing area\nfix login": {
-			"Fix the login bug on the settings page for the billing area", "fix-login", // a long title costs the name nothing
+			"", "fix-login", // an overlength title falls back without costing the branch name
 		},
+		"fix-login-bug\nfix login bug":         {"", "fix-login-bug"}, // a kebab-case title falls back without costing the branch name
 		"Fix the login bug\n\"Fix Login Bug\"": {"Fix the login bug", "fix-login-bug"},
 		"Fix the login bug\n###":               {"Fix the login bug", ""},
 		"":                                     {"", ""},
@@ -33,6 +35,27 @@ func TestParseTaskNames(t *testing.T) {
 		if title != want[0] || slug != want[1] {
 			t.Errorf("parseTaskNames(%q) = (%q, %q), want (%q, %q)", answer, title, slug, want[0], want[1])
 		}
+	}
+}
+
+func TestParseTaskNamesEnforcesTitleCharacterLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		title     string
+		wantTitle string
+	}{
+		{name: "fifty characters", title: strings.Repeat("構", 50), wantTitle: strings.Repeat("構", 50)},
+		{name: "fifty-one characters", title: strings.Repeat("構", 51), wantTitle: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			title, branch := parseTaskNames(tc.title + "\nfix-login")
+			if title != tc.wantTitle {
+				t.Errorf("title = %q, want %q", title, tc.wantTitle)
+			}
+			if branch != "fix-login" {
+				t.Errorf("branch = %q, want fix-login", branch)
+			}
+		})
 	}
 }
 
@@ -189,6 +212,48 @@ func TestNameTask(t *testing.T) {
 		}
 		if task.BranchName != "" {
 			t.Errorf("branch_name = %q; the first line is not the branch's line", task.BranchName)
+		}
+	})
+
+	t.Run("a lone kebab-case name does not replace the title", func(t *testing.T) {
+		te, _, projectID, _ := setupExecutorWithGit(t)
+		const taskID = "task-name-kebab-only"
+		m := newNamingLLM("fix-login-bug")
+		defer m.server.Close()
+		namingTask(t, te, projectID, taskID, m.server.URL, true)
+
+		te.nameTask(context.Background(), projectID, taskID)
+
+		task, err := te.store.Task(projectID, taskID)
+		if err != nil {
+			t.Fatalf("get task: %v", err)
+		}
+		if task.Title != "Fix the login bug, please" {
+			t.Errorf("title = %q, want the prompt-derived title", task.Title)
+		}
+		if task.BranchName != "fix-login-bug" {
+			t.Errorf("branch_name = %q, want fix-login-bug", task.BranchName)
+		}
+	})
+
+	t.Run("an overlong model title does not replace the title", func(t *testing.T) {
+		te, _, projectID, _ := setupExecutorWithGit(t)
+		const taskID = "task-name-overlong-title"
+		m := newNamingLLM(strings.Repeat("x", 51) + "\nfix-login-bug")
+		defer m.server.Close()
+		namingTask(t, te, projectID, taskID, m.server.URL, true)
+
+		te.nameTask(context.Background(), projectID, taskID)
+
+		task, err := te.store.Task(projectID, taskID)
+		if err != nil {
+			t.Fatalf("get task: %v", err)
+		}
+		if task.Title != "Fix the login bug, please" {
+			t.Errorf("title = %q, want the prompt-derived title", task.Title)
+		}
+		if task.BranchName != "fix-login-bug" {
+			t.Errorf("branch_name = %q, want the valid branch name", task.BranchName)
 		}
 	})
 

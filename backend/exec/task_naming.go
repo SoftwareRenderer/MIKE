@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 	"uuid"
 
 	"mike/backend/types"
@@ -19,27 +20,44 @@ import (
 const (
 	// namingMaxTokens bounds the answer: the title line plus a name of types.BranchNameMaxWords words.
 	namingMaxTokens = 64
+	// namingTitleMaxChars is the title budget shared by the prompt and the parser.
+	namingTitleMaxChars = 50
 	// namingTimeout does not bound anything the person waits on. A provider that never answers leaves the
 	// task the names it was given at creation.
 	namingTimeout = 30 * time.Second
 )
 
-// namingSystemPrompt states the word limit with types.BranchNameMaxWords, the constant parseTaskNames
-// judges the answer by, so what is asked for and what is accepted cannot disagree.
+// namingSystemPrompt states the title and word limits with the constants parseTaskNames judges the answer
+// by, so what is asked for and what is accepted cannot disagree.
 func namingSystemPrompt() string {
 	return fmt.Sprintf("Name this coding task in exactly two lines and nothing else.\n"+
-		"Line 1: a short title, at most 50 characters, no quotes and no explanation.\n"+
+		"Line 1: a short title, at most %d characters, no quotes and no explanation.\n"+
 		"Line 2: the words for its git branch, at most %d words, written in lower-case letters, digits and hyphens.",
-		types.BranchNameMaxWords)
+		namingTitleMaxChars, types.BranchNameMaxWords)
 }
 
-// parseTaskNames reads the two lines namingSystemPrompt asks for, and judges them apart: a title that came
-// and a name that did not leaves the title landed and the branch named by the task ID. Only the second line
-// can name the branch — a one-line answer is the title, because the prompt asks for the title first. The
-// line is accepted or refused by types.BranchNameSlug alone; it is never shortened.
+// parseTaskNames reads the two lines namingSystemPrompt asks for, and judges them apart. A title is accepted
+// only when it is at most namingTitleMaxChars runes and is not already a lowercase hyphenated slug. Rejecting
+// a title does not reject a valid branch name. A lone exact branch slug is the branch name, not a title.
+// Branch lines are accepted or refused by types.BranchNameSlug alone and are never shortened.
 func parseTaskNames(answer string) (title, branchSlug string) {
-	line, rest, _ := strings.Cut(strings.TrimSpace(answer), "\n")
-	return strings.TrimSpace(line), types.BranchNameSlug(rest)
+	line, rest, found := strings.Cut(strings.TrimSpace(answer), "\n")
+	title = strings.TrimSpace(line)
+	if !found && isKebabCaseTitle(title) {
+		if slug := types.BranchNameSlug(title); slug == title {
+			return "", slug
+		}
+	}
+	if utf8.RuneCountInString(title) > namingTitleMaxChars || isKebabCaseTitle(title) {
+		title = ""
+	}
+	return title, types.BranchNameSlug(rest)
+}
+
+// isKebabCaseTitle reports whether title is already a lowercase hyphenated slug. Slugify is used instead of
+// BranchNameSlug so the branch's word and length limits do not become title rules.
+func isKebabCaseTitle(title string) bool {
+	return strings.Contains(title, "-") && types.Slugify(title, 0) == title
 }
 
 // NameTaskAsync asks for the task's two names and lands whichever half it can. The board's create route and
