@@ -30,7 +30,7 @@ const (
 // namingSystemPrompt states the title and word limits with the constants parseTaskNames judges the answer
 // by, so what is asked for and what is accepted cannot disagree.
 func namingSystemPrompt() string {
-	return fmt.Sprintf("Name this coding task in exactly two lines and nothing else.\n"+
+	return fmt.Sprintf("Name this task in exactly two lines and nothing else. Do not prefix the lines, they must only contain the content.\n"+
 		"The first line must include a short title, at most %d characters, no quotes and no explanation.\n"+
 		"The second line includes the words for its git branch, at most %d words, written in lower-case letters, digits and hyphens.",
 		namingTitleMaxChars, types.BranchNameMaxWords)
