@@ -348,6 +348,35 @@ func TestLoopDetector_ToolLoop(t *testing.T) {
 	}
 }
 
+func TestLoopDetector_BashCallsDoNotTriggerToolLoop(t *testing.T) {
+	t.Parallel()
+	d := newLoopDetector()
+	calls := []types.ChatToolCall{makeToolCall(types.ToolBash, `{"command":"sleep 60; ps -p 8250 -o pid,stat,etime,cmd || true; tail -35 /tmp/mike-make-check-p1.log","timeout":75}`)}
+
+	for i := range 2 {
+		if loopType, _ := d.recordTurn(calls, "", "tool_calls"); loopType != LoopNone {
+			t.Fatalf("bash call %d returned loop type %v, want LoopNone", i+1, loopType)
+		}
+	}
+}
+
+func TestLoopDetector_BashCallSeparatesReads(t *testing.T) {
+	t.Parallel()
+	d := newLoopDetector()
+	readCalls := []types.ChatToolCall{makeToolCall(types.ToolReadFile, `{"path":"docs/reconnection.md","offset":45,"limit":45}`)}
+	bashCalls := []types.ChatToolCall{makeToolCall(types.ToolBash, `{"command":"sleep 60; ps -p 8250 -o pid,stat,etime,cmd || true","timeout":75}`)}
+
+	if loopType, _ := d.recordTurn(readCalls, "", "tool_calls"); loopType != LoopNone {
+		t.Fatalf("first read returned loop type %v, want LoopNone", loopType)
+	}
+	if loopType, _ := d.recordTurn(bashCalls, "", "tool_calls"); loopType != LoopNone {
+		t.Fatalf("bash call returned loop type %v, want LoopNone", loopType)
+	}
+	if loopType, _ := d.recordTurn(readCalls, "", "tool_calls"); loopType != LoopNone {
+		t.Fatalf("read after bash returned loop type %v, want LoopNone", loopType)
+	}
+}
+
 func TestLoopDetector_LoopStreakResetsOnValidTurn(t *testing.T) {
 	t.Parallel()
 	d := newLoopDetector()

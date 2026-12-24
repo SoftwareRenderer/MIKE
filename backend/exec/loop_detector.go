@@ -188,6 +188,13 @@ func (d *loopDetector) recordTurn(toolCalls []types.ChatToolCall, assistantText,
 				continue
 			}
 
+			// Bash is not a read candidate and may change state, so it breaks the read sequence.
+			if tc.Function.Name == types.ToolBash {
+				d.lastReadToolName = ""
+				d.lastReadArgs = ""
+				continue
+			}
+
 			if isReadOnlyCall(tc.Function.Name, tc.Function.Arguments) {
 				// A read-only call repeats when the last read used the same tool and the same arguments.
 				if d.lastReadToolName != "" && tc.Function.Name == d.lastReadToolName && tc.Function.Arguments == d.lastReadArgs {
