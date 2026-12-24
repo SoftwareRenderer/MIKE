@@ -195,7 +195,13 @@ func (s *MemorySupervisor) TickOnce() {
 	used := s.gate.InUse()
 	candidate := paused[0]
 	// A pause by a person outranks the flag, which records only a pause of this supervisor's own.
-	if s.store.HasPausedAncestor(candidate.ID) {
+	pausedAncestor, err := s.store.HasPausedAncestor(candidate.ID)
+	if err != nil {
+		// Leave the flag set: a later pass can verify the branch, but this pass must not resume blindly.
+		logging.For(logging.Exec).With(logging.TaskID, candidate.ID).Warnf("memory supervisor: cannot verify paused ancestors, leaving paused: %v", err)
+		return
+	}
+	if pausedAncestor {
 		if err := s.store.SetMemorySupervisorPaused(candidate.ID, false); err != nil {
 			logging.For(logging.Exec).With(logging.TaskID, candidate.ID).Warnf("memory supervisor: clearing the flag of a row on a paused branch: %v", err)
 			return

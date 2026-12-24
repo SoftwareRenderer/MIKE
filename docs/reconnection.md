@@ -334,6 +334,11 @@ The app maintains a local mirror of the board (`board:<projectId>`) in browser s
 ### The Offline Queue
 Writes performed while offline are stored in the `offline-queue`.
 - **Projection**: Pending messages are derived from the queue and rendered as "pending" rows in the chat.
+- **Lifecycle projection**: queued stop/resume/send/move actions carry `affectedTaskIds` and
+  `ancestorTaskIds` when written. `applyQueuedActionsToBoard` projects those IDs in order; older entries walk
+  the cached tree. Resume and send settle rows to idle/pending without selecting a child. A send to a live
+  executor is forwarded, not projected as a resume. `pause-resume.unit.ts` and
+  `queue-board-replay.unit.ts` cover nested branches, child resume, send and replay order.
 - **Flushing**: The queue is flushed immediately upon reconnection.
 - **A read the queue is about to change waits for it.** `waitForFlush()` guards `refreshBoard()`, `silentRefresh()` and the board read in `selectProject()`, which is how boot lands on a project. The replay's answer is the newer row, so a board fetched before that answer paints a value the server has already replaced. Nothing repairs the paint: the action has left the queue, so `applyQueuedActionsToBoard` does not re-derive it. `offline-send-queue.spec.ts` holds both halves of that ordering open to pin it.
 - **Persistence**: Queue entries are stored locally; those containing secrets (e.g., API keys) are refused and never persisted.

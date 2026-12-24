@@ -241,6 +241,72 @@ func TestStopDoesNotClobberMovedTask(t *testing.T) {
 	}
 }
 
+func TestStopDoesNotPauseReplacementRun(t *testing.T) {
+	t.Parallel()
+	te := newSessionCostTestExecutor(t)
+	s := te.store
+	proj := createProject(t, s, "proj-stop-replacement", "Stop Replacement")
+	task := createTaskRow(t, s, "stop-replacement", proj.ID, types.StatusInProgress, types.ExecStateRunning)
+
+	oldFinished := make(chan struct{})
+	oldRun := newExecRun(t, te, task, proj, "http://localhost:1", "test-model", t.TempDir(), oldFinished)
+	stopDone := make(chan error, 1)
+	go func() { stopDone <- te.StopTask(task.ID) }()
+
+	// Hold the old stop at its final write while checking registry ownership.
+	select {
+	case <-oldRun.ctx.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("old run was not cancelled")
+	}
+	te.taskMu.Lock()
+	_, oldRegistered := te.tasks[task.ID]
+	te.taskMu.Unlock()
+	if oldRegistered {
+		t.Fatal("old run is still registered after StopTask cancelled it")
+	}
+
+	// Claim a replacement while the old stop is waiting.
+	replacementTask, err := s.TaskByID(task.ID)
+	if err != nil {
+		t.Fatalf("read replacement row: %v", err)
+	}
+	replacementTask.Status = types.StatusInProgress
+	replacementTask.ExecutionState = types.ExecStateRunning
+	if err := s.UpdateTaskClaimingExecution(replacementTask); err != nil {
+		t.Fatalf("claim replacement row: %v", err)
+	}
+	replacementFinished := make(chan struct{})
+	replacementRun := newExecRun(t, te, replacementTask, proj, "http://localhost:1", "test-model", t.TempDir(), replacementFinished)
+
+	// The old cancellation path must not pause the replacement.
+	te.handleCancelledTask(oldRun.ctx, task.ID)
+	close(oldFinished)
+	select {
+	case err := <-stopDone:
+		if err != nil {
+			t.Fatalf("StopTask: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("StopTask did not finish")
+	}
+	close(replacementFinished)
+
+	row, err := s.TaskByID(task.ID)
+	if err != nil {
+		t.Fatalf("read final row: %v", err)
+	}
+	if row.Status != types.StatusInProgress || row.ExecutionState != types.ExecStateRunning {
+		t.Fatalf("replacement run was paused: got %s/%s, want in_progress/running", row.Status, row.ExecutionState)
+	}
+	te.taskMu.Lock()
+	current := te.tasks[task.ID]
+	te.taskMu.Unlock()
+	if current == nil || current.ctx != replacementRun.ctx {
+		t.Fatal("old stop removed or replaced the replacement run's registry entry")
+	}
+}
+
 // --- RecoverStaleTasks (startup recovery) ---
 
 // TestRecoverStaleTasks: startup recovery transitions every in-flight

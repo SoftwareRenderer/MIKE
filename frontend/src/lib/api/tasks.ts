@@ -28,6 +28,15 @@ import {
     updateTaskMessageRaw,
 } from './raw/tasks';
 import { t } from '$lib/i18n';
+import type { LifecycleScope } from '$lib/utils/pause-resume';
+
+function lifecycleParams(scope?: LifecycleScope): Record<string, any> {
+    if (!scope) return {};
+    const params: Record<string, any> = {};
+    if (scope.affectedTaskIds !== undefined) params.affectedTaskIds = scope.affectedTaskIds;
+    if (scope.ancestorTaskIds !== undefined) params.ancestorTaskIds = scope.ancestorTaskIds;
+    return params;
+}
 
 
 // A write that got no answer is queued and replayed: that is `writeOrQueue` ($lib/api/queue.ts), and a function
@@ -78,12 +87,12 @@ export async function deleteTask(projectId: string, taskId: string): Promise<voi
 }
 
 /** moveTask puts a task in another column. */
-export async function moveTask(projectId: string, taskId: string, status: string): Promise<Task> {
+export async function moveTask(projectId: string, taskId: string, status: string, scope?: LifecycleScope): Promise<Task> {
     // Every client-side move comes through here, so this is where a self-inflicted arrival is marked.
     if (status === REVIEW_STATUS) reviewNotifier.noteSelfMove(taskId);
     // moved_at is carried so a queued move still lands on top of its column offline
     return writeOrQueue(
-        { type: 'moveTask', params: { projectId, taskId, status } },
+        { type: 'moveTask', params: { projectId, taskId, status, ...lifecycleParams(scope) } },
         () => moveTaskRaw(projectId, taskId, status),
         () => ({ id: taskId, status, moved_at: new Date().toISOString() } as Task),
     );
@@ -209,30 +218,28 @@ export async function startSubtask(projectId: string, taskId: string): Promise<T
 }
 
 /** stopTask pauses a running task. */
-export async function stopTask(projectId: string, taskId: string): Promise<Task> {
+export async function stopTask(projectId: string, taskId: string, scope?: LifecycleScope): Promise<Task> {
     return writeOrQueue(
-        { type: 'stopTask', params: { projectId, taskId } },
+        { type: 'stopTask', params: { projectId, taskId, ...lifecycleParams(scope) } },
         () => stopTaskRaw(projectId, taskId),
         () => ({ id: taskId, execution_state: 'paused' } as Task),
     );
 }
 
 /** resumeTask resumes a paused task. */
-export async function resumeTask(projectId: string, taskId: string): Promise<Task> {
+export async function resumeTask(projectId: string, taskId: string, scope?: LifecycleScope): Promise<Task> {
     return writeOrQueue(
-        { type: 'resumeTask', params: { projectId, taskId } },
+        { type: 'resumeTask', params: { projectId, taskId, ...lifecycleParams(scope) } },
         () => resumeTaskRaw(projectId, taskId),
         () => ({ id: taskId, status: 'in_progress' } as Task),
     );
 }
 
 
-/** sendTaskMessage sends a user message, which starts a turn and answers with its row. The
- *  payload is what the queue persists and the wire carries, so a field cannot be queued without
- *  being sent. */
-export async function sendTaskMessage(payload: SendTaskMessagePayload): Promise<SendResult> {
+/** sendTaskMessage sends a user message and answers with its row. Lifecycle scope is queue-only metadata. */
+export async function sendTaskMessage(payload: SendTaskMessagePayload, scope?: LifecycleScope): Promise<SendResult> {
     return writeOrQueue(
-        { type: 'sendTaskMessage', params: { ...payload } },
+        { type: 'sendTaskMessage', params: { ...payload, ...lifecycleParams(scope) } },
         (clientToken) => sendTaskMessageRaw({ ...payload, clientToken }),
         () => ({ id: generateId(), role: 'user', content: payload.content }),
     );

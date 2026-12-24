@@ -3,7 +3,7 @@
     import type { StreamEvent, StreamEventType, Provider, Thread, ChatEntry, TaskMessage, Task, ChatTurn } from '$lib/types';
     import type { DiffManifest } from '$lib/types/diff';
     import { AGENT_URL_PREFIX, isAgentProvider } from '$lib/types';
-    import { sendTaskMessage, getTaskMessages, getTaskMessageHead, readCachedWindow, type MessageWindow, MESSAGE_JUMP_LIMIT, getTaskTurns, deleteTaskMessagesAfter, deleteTaskMessage, updateTaskMessage, updateTask, moveTask, getTaskThreads, switchTaskThread, forkTaskThread, checkMessageDelete, getOfflineStatus, onQueueChanged, onQueueFlushed, getQueuedTaskIds, getQueuedSends, getRefusedSends, getDroppedTaskIds, getTask, isFromCache, type AppStream, type SendResult } from '$lib/api';
+    import { sendTaskMessage, getTaskMessages, getTaskMessageHead, readCachedWindow, type MessageWindow, MESSAGE_JUMP_LIMIT, getTaskTurns, deleteTaskMessagesAfter, deleteTaskMessage, updateTaskMessage, updateTask, moveTask, resumeTask, getTaskThreads, switchTaskThread, forkTaskThread, checkMessageDelete, getOfflineStatus, onQueueChanged, onQueueFlushed, getQueuedTaskIds, getQueuedSends, getRefusedSends, getDroppedTaskIds, getTask, isFromCache, type AppStream, type SendResult } from '$lib/api';
     import { PENDING_SEND_ID_PREFIX, pendingSendEntries } from '$lib/utils/pending-sends';
     import { appStore, dialogStore, updateTaskInBoard, updateTaskAndSelection } from '$lib/stores';
     import { streamingTaskStore } from '$lib/stores/streaming-tasks.svelte';
@@ -18,6 +18,8 @@
         uiInjector.refreshSlot(INJECTION_POINTS.TASK_CHAT, { component: 'TaskChat', taskId, projectId });
     });
     import { mergeQueuedUpdate, taskIsInFlight } from '$lib/utils/task-utils';
+    import { applyOptimisticLifecycle } from '$lib/services/pause-resume.svelte';
+    import type { LifecycleMode } from '$lib/utils/pause-resume';
     import { randomHex } from '$lib/utils/random';
     import { effectiveStartTaskKey, matchShortcut } from '$lib/utils/keyboard';
     import { isAnyModalOpen } from '$lib/utils/modal-state';
@@ -161,6 +163,7 @@
         onDone: () => onTaskDone?.(),
     });
 
+    let resuming = $state(false);
 
     let threadSwitching = $state(false); // true while a thread switch is in-flight
     /** True from a "New Thread" click until its fork lands and its send goes out: the transcript holds a
@@ -367,6 +370,14 @@
         updateTaskInBoard(appStore, taskId, merged);
     }
 
+    // Project the branch optimistically and keep the chat row aligned with the board.
+    function optimisticLifecycle(mode: LifecycleMode) {
+        const optimistic = applyOptimisticLifecycle(projectId, taskId, mode);
+        const row = appStore.board?.tasks.find(t => t.id === taskId);
+        if (row) noteTaskRow(row.execution_state, taskExecutionState);
+        return optimistic;
+    }
+
     type SendRequest = {
         attachments?: Array<{ mimeType: string; data: string }>;
         /** The thread already holds this text, so the send means "answer what the thread holds". */
@@ -382,6 +393,8 @@
     async function sendWithTracking(msg: string, request: SendRequest = {}): Promise<SendResult | null> {
         lastSentMessage = msg;
         lastSentEntryId = request.entryId ?? null;
+        const readAgainst = taskExecutionState;
+        const optimistic = optimisticLifecycle('send');
         stream.state.awaitingResponse = true;
         try {
             return await sendTaskMessage({
@@ -394,8 +407,10 @@
                 reasoningEffort: selectedReasoningEffort || undefined,
                 regenerate: request.regenerate,
                 replaceMessageId: request.replaceMessageId,
-            });
+            }, optimistic.scope);
         } catch {
+            optimistic.rollback();
+            noteTaskRow(undefined, readAgainst);
             stream.state.awaitingResponse = false;
             return null;
         }
@@ -911,6 +926,29 @@
         threads = threads.map(t => ({ ...t, is_active: t.id === threadId }));
     }
 
+    async function handleResume() {
+        if (resuming) return;
+        resuming = true;
+        const readAgainst = taskExecutionState;
+        const optimistic = optimisticLifecycle('resume');
+        try {
+            const updated = await resumeTask(projectId, taskId, optimistic.scope);
+            mergeTaskIntoBoard(updated);
+            const executionState = updated?.execution_state
+                ?? appStore.board?.tasks.find(t => t.id === taskId)?.execution_state
+                ?? 'idle';
+            noteTaskRow(executionState, readAgainst);
+            // A history read can fail after a successful resume; that must not roll back the write.
+            await loadHistory(false, executionState).catch(e => dialogStore.showToast(String(e), 'error'));
+        } catch (e) {
+            optimistic.rollback();
+            noteTaskRow(undefined, readAgainst);
+            dialogStore.showToast(String(e), 'error');
+        } finally {
+            resuming = false;
+        }
+    }
+
     async function handleThreadSwitch(threadId: string) {
         if (threadId === activeThreadId) return;
         // One switch runs at a time; a second click is dropped.
@@ -962,6 +1000,9 @@
                 return;
             }
         }
+        const waitsForSubtasks = isPaused && !!appStore.board?.tasks.some(t =>
+            t.parent_task_id === taskId && t.status !== 'done'
+        );
         try {
             // The client-side error notices go with the next user action.
             stream.state.entries = stream.state.entries.filter(e => e.role !== 'error');
@@ -987,6 +1028,9 @@
                 lastSentMessage = null;
                 lastSentEntryId = null;
                 return;
+            }
+            if (waitsForSubtasks) {
+                dialogStore.showToast(t('chat.task.sendWaitingForSubtasks'));
             }
             if (result.queued) {
                 // The network failed and the send is queued, not lost. The row stays an outgoing message with
@@ -1657,7 +1701,7 @@
             generating={generatingContent}
             {startingTurn}
             {showRestartButton}
-            isStarting={runActions.starting}
+            isStarting={runActions.starting || resuming}
             isCommitting={runActions.committing}
             hasStagedChanges={hasStagedChanges}
             {commitTarget}
@@ -1668,6 +1712,7 @@
             {selectedReasoningEffort}
             {onMoveTask}
             onStartTask={runActions.start}
+            onResumeTask={handleResume}
             onCommitAndDone={runActions.commit}
             onMoveToDone={runActions.moveToDone}
             onModelSelect={handleModelSelect}

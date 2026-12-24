@@ -39,7 +39,7 @@ func (te *TaskExecutor) persistSessionCost(setup *taskExecSetup, lc *loopContext
 func (te *TaskExecutor) recoverTaskFromPanic(setup *taskExecSetup, r any) {
 	logging.For(logging.Recovery).With(logging.TaskID, setup.task.ID).Errorf("recovered from panic: %v", r)
 	te.sendAndPersistError(setup.task.ID, fmt.Sprintf("Internal error: %v", r), "panic")
-	te.handleCrashedTask(setup.task.ID, setup.projectID)
+	te.handleCrashedTask(setup.ctx, setup.task.ID)
 }
 
 // forgetTaskSetup removes the in-flight registry entry for this run if it still owns it.

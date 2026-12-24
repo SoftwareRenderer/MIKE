@@ -6,6 +6,7 @@ import { taskIsInFlight } from '$lib/utils/task-utils';
 import type { CommitTarget } from '$lib/utils/commit-target';
 import { t } from '$lib/i18n';
 import type { StreamState } from '$lib/services/stream-state.svelte';
+import { applyOptimisticLifecycle } from '$lib/services/pause-resume.svelte';
 
 export interface TaskRunActions {
     /** committing is true while a Done click's request is out. Both Done buttons stay disabled for its span. */
@@ -120,18 +121,24 @@ export function useTaskRunActions(deps: TaskRunActionDeps): TaskRunActions {
         deps.stream.state.entries = deps.stream.state.entries.filter(e => e.id !== streamingId);
         deps.stream.state.processedToolIds = new Set();
         // The row the stop returns is the newest answer, so the rebuild does not wait for the board.
-        let stoppedState = 'paused';
         const readAgainst = deps.readAgainst();
+        const optimistic = applyOptimisticLifecycle(deps.projectId(), deps.taskId(), 'pause');
+        let stoppedState = deps.executionState();
         try {
-            const stopped = await stopTask(deps.projectId(), deps.taskId());
+            const stopped = await stopTask(deps.projectId(), deps.taskId(), optimistic.scope);
             stoppedState = stopped?.execution_state || 'paused';
         } catch (e) {
+            optimistic.rollback();
+            stoppedState = deps.executionState();
             console.error('Failed to stop task:', e);
         }
         deps.noteRow(stoppedState, readAgainst);
-        // The transcript is re-read so a streaming row that never persisted does not come back as a
-        // duplicate.
-        await deps.reload(stoppedState);
+        // Re-read to drop stale rows; a read failure must not undo a successful pause.
+        try {
+            await deps.reload(stoppedState);
+        } catch (e) {
+            console.error('Failed to reload after stop:', e);
+        }
         // The provider keeps talking during the stop request, and the read above keeps what that window
         // opened, so the ended-state teardown runs again here. It is gated on the row, so a stop that never
         // reached the server cannot mute a turn that is still running.

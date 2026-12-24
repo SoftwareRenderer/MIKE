@@ -8,12 +8,13 @@
     import { moveTask, deleteTask, getTaskDiff, getTaskCommits, getDiffFile, clearDoneTasks, stageTaskPaths, getTask, startTask, startSubtask, updateTask } from '$lib/api';
     import type { GitBatchResult } from '$lib/api';
     import { fetchTaskSync } from '$lib/services/task-sync';
+    import { applyOptimisticLifecycle } from '$lib/services/pause-resume.svelte';
     import { resyncPlan, type HeldRow } from '$lib/utils/task-sync';
     import { changesEmptyTitle, diffBaseMoved, diffHeadRef, hasAnythingToShow, hasCommittedChanges, hasWorkingChanges, shortRef } from '$lib/utils/diff-base';
     import { enrichRowsWithInlineSegments } from '$lib/utils/diff-parser';
     import { shouldAutoFullscreenDiffEditor } from '$lib/utils/diff-editor-layout';
     import { chatBlurState, chatCollapseState, chatFocusState, chatManualToggleState, chatSendState, type ChatAutoMaximizeRules, type ChatMaximizeState } from '$lib/utils/chat-auto-maximize';
-    import { willConsolidateIntoParent } from '$lib/utils/task-utils';
+    import { mergeQueuedUpdate, willConsolidateIntoParent } from '$lib/utils/task-utils';
     import { createStatusLabel } from '$lib/utils/subtask-status';
     import { BOARD_COLUMNS } from '$lib/constants/columns';
     import { createBulkTaskActions } from '$lib/utils/bulk-task-actions';
@@ -474,13 +475,19 @@
 
     /** Send one move and land it on the board overview. */
     async function applyMove(selected: Task, targetStatus: string): Promise<boolean> {
+        const optimistic = targetStatus === 'in_progress' && selected.execution_state === 'paused'
+            ? applyOptimisticLifecycle(task.project_id, selected.id, 'resume', targetStatus)
+            : null;
         try {
-            const updated = await moveTask(task.project_id, selected.id, targetStatus);
+            const updated = await moveTask(task.project_id, selected.id, targetStatus, optimistic?.scope);
             if (!willConsolidateIntoParent(selected, allTasks, targetStatus)) {
-                updateTaskInBoard(appStore, selected.id, updated);
+                const current = appStore.board?.tasks.find(t => t.id === selected.id)
+                    ?? (appStore.selectedTask?.id === selected.id ? appStore.selectedTask : selected);
+                updateTaskAndSelection(appStore, mergeQueuedUpdate(current, updated));
             }
             return true;
         } catch (err) {
+            optimistic?.rollback();
             dialogStore.showToast(t('board.toast.moveFailed', { error: String(err) }), 'error');
             return false;
         }
@@ -618,12 +625,18 @@
 
     async function handleMove(status: string) {
         if (!task) return;
+        const optimistic = status === 'in_progress' && task.execution_state === 'paused'
+            ? applyOptimisticLifecycle(task.project_id, task.id, 'resume', status)
+            : null;
         try {
-            const updated = await moveTask(task.project_id, task.id, status);
-            task = updated;
-            updateTaskInBoard(appStore, task!.id, updated);
+            const updated = await moveTask(task.project_id, task.id, status, optimistic?.scope);
+            const current = appStore.board?.tasks.find(t => t.id === task.id)
+                ?? (appStore.selectedTask?.id === task.id ? appStore.selectedTask : task);
+            task = mergeQueuedUpdate(current, updated);
+            updateTaskAndSelection(appStore, task);
             if (status === 'done') closeOnDone();
         } catch (e) {
+            optimistic?.rollback();
             dialogStore.showToast(t('task.toast.moveFailed', { error: String(e) }), 'error');
         }
     }

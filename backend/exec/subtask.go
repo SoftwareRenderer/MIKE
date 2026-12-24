@@ -200,6 +200,22 @@ Return ONLY the subtask ID (e.g. "frost-amber-quartz"), nothing else.`,
 	return deepest[0].ID
 }
 
+// inheritParentModelConfig fills only missing provider and model settings.
+func (te *TaskExecutor) inheritParentModelConfig(projectID string, subtask, parent *types.Task) error {
+	if subtask.LlamaServerURL == "" && parent.LlamaServerURL != "" {
+		subtask.LlamaServerURL = parent.LlamaServerURL
+	}
+	if subtask.ModelName == "" && parent.ModelName != "" {
+		subtask.ModelName = parent.ModelName
+	}
+	if subtask.LlamaServerURL != "" || subtask.ModelName != "" {
+		if err := te.storeTask(subtask, projectID); err != nil {
+			return fmt.Errorf("update subtask model config: %w", err)
+		}
+	}
+	return nil
+}
+
 // StartSubtask starts the executor for one subtask, inheriting the parent's LLM config and ensuring the
 // parent's branch. It does not move the parent or its siblings — the caller places the chain.
 func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, origin StartOrigin) error {
@@ -216,18 +232,8 @@ func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, origin StartOr
 		return fmt.Errorf("get parent: %w", err)
 	}
 
-	// A subtask made by plan-mode decomposition may carry no model settings, so it inherits the
-	// parent's.
-	if subtask.LlamaServerURL == "" && parent.LlamaServerURL != "" {
-		subtask.LlamaServerURL = parent.LlamaServerURL
-	}
-	if subtask.ModelName == "" && parent.ModelName != "" {
-		subtask.ModelName = parent.ModelName
-	}
-	if subtask.LlamaServerURL != "" || subtask.ModelName != "" {
-		if err := te.storeTask(subtask, projectID); err != nil {
-			return fmt.Errorf("update subtask model config: %w", err)
-		}
+	if err := te.inheritParentModelConfig(projectID, subtask, parent); err != nil {
+		return err
 	}
 
 	// The parent needs a branch to act as the subtask's merge target. This does not change the
@@ -367,7 +373,9 @@ func (te *TaskExecutor) subtasksToStart(parent *types.Task, subtasks []types.Tas
 // and no error means nothing is ready, which is not a failure: the caller decides whether the parent then
 // runs. Every caller asks for this branch to run, so a pause on it is cleared here first.
 func (te *TaskExecutor) StartReadySubtasks(projectID, parentID string) (started []string, firstErr error) {
-	te.resumeBranch(parentID)
+	if err := te.resumeBranch(parentID); err != nil {
+		return nil, fmt.Errorf("resume branch: %w", err)
+	}
 	parent, err := te.store.TaskByID(parentID)
 	if err != nil {
 		return nil, fmt.Errorf("get parent task: %w", err)

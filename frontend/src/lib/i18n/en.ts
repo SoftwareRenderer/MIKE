@@ -1843,7 +1843,7 @@ const catalog = {
     'chat.review.inQueue': 'In queue...',
     'chat.review.resume': 'Resume',
     'chat.review.resuming': 'Resuming...',
-    'chat.review.resumePausedTip': 'Resume task',
+    'chat.review.resumePausedTip': 'Resume this task and its paused subtasks; ready work starts in scheduler order',
     'chat.review.resumeFromMessageTip': 'Resume from last user message',
     'chat.review.restart': 'Restart Task',
     'chat.review.restarting': 'Restarting...',
@@ -1940,6 +1940,7 @@ const catalog = {
     'chat.task.responding': 'Agent is responding...',
     /** Client-side notices: never persisted, so both halves are safe to translate. */
     'chat.task.sendQueued': 'Connection lost. Message queued and will be sent upon reconnection',
+    'chat.task.sendWaitingForSubtasks': 'Message saved. This parent will wait for its unfinished subtasks',
     'chat.task.sendRefused': 'The server refused the queued message; it was not sent',
     'chat.task.sendFailed': 'Failed to send message',
     'chat.task.compressFailed': 'Failed to compress context',

@@ -815,15 +815,12 @@ func (te *TaskExecutor) StopTask(taskID string) error {
 	// Any explicit stop drops the flag; the supervisor re-sets it after its own stopTask call.
 	_ = te.store.SetMemorySupervisorPaused(taskID, false)
 
-	task, err := te.store.TaskByID(taskID)
-	if err != nil {
-		return err
+	run := stopRunIdentity{}
+	if state != nil {
+		run.ctx = state.ctx
 	}
-	if applyStopTransition(task, pausedByUserOutput) {
-		te.persistStopTransition(task)
-	}
-	te.sendStopStatusEvent(task.ProjectID, taskID, task.ExecutionState)
-	return nil
+	_, err := te.transitionStoppedTask(run, taskID, pausedByUserOutput, true)
+	return err
 }
 
 // StopProjectTasks stops every actively running executor of a project's tasks, which is what a
@@ -845,10 +842,7 @@ func (te *TaskExecutor) StopProjectTasks(projectID string) int {
 			// The same ordering as StopTask.
 			waitForExecutorExit(task.ID, state, executorExitGrace)
 			// Reset only in-flight tasks (in_progress → paused); the column is preserved.
-			if applyStopTransition(&task, pausedByUserOutput) {
-				te.persistStopTransition(&task)
-			}
-			te.sendStopStatusEvent(projectID, task.ID, task.ExecutionState)
+			_, _ = te.transitionStoppedTask(stopRunIdentity{ctx: state.ctx}, task.ID, pausedByUserOutput, true)
 		} else {
 			te.taskMu.Unlock()
 		}
@@ -866,20 +860,12 @@ func (te *TaskExecutor) RecoverStaleTasks() int {
 	recovered := 0
 	for _, task := range inFlight {
 		oldState := task.ExecutionState
-		if !applyStopTransition(&task, pausedByUserOutput) {
+		changed, err := te.transitionStoppedTask(stopRunIdentity{}, task.ID, pausedByUserOutput, false)
+		if err != nil {
+			logging.For(logging.Recovery).With(logging.TaskID, task.ID).Warnf("recovering stale task: %v", err)
 			continue
 		}
-		te.taskMu.Lock()
-		// A task may have been restarted before this recovery ran, by an autostart from a sibling
-		// chain; a live executor's state is never clobbered.
-		_, activelyRunning := te.tasks[task.ID]
-		te.taskMu.Unlock()
-		if activelyRunning {
-			continue
-		}
-		// The compare-and-set lets a task autostarted by a sibling chain between the scan and this
-		// write keep its live in-flight state.
-		if !te.persistStopTransition(&task) {
+		if !changed {
 			continue
 		}
 		logging.For(logging.Recovery).With(logging.TaskID, task.ID).Infof("stale %s/%s -> %s/%s", task.Status, oldState, task.Status, task.ExecutionState)
@@ -1094,26 +1080,57 @@ func (te *TaskExecutor) reclaimSandboxFrom(mgr bridgeSandboxManager, taskID stri
 	return true
 }
 
-// RetryTask is the resume behind `POST …/resume`: one task's branch, on a person's say-so. A parent with
-// unfinished subtasks waits on them rather than running its own turn, so its branch resumes and the
-// schedule picks what runs.
-func (te *TaskExecutor) RetryTask(projectID, taskID string) error {
-	task, err := te.store.Task(projectID, taskID)
-	if err != nil {
-		return err
+// ResumeForStart clears the paused branch and eligible ancestors for an explicit start.
+func (te *TaskExecutor) ResumeForStart(taskID string) error {
+	if err := te.resumeBranch(taskID); err != nil {
+		return fmt.Errorf("resume branch: %w", err)
+	}
+	if err := te.resumePausedAncestors(taskID); err != nil {
+		return fmt.Errorf("resume ancestors: %w", err)
+	}
+	return nil
+}
+
+// resumeForSchedule resumes the branch and eligible ancestors, then lets the scheduler choose ready work.
+// It reports whether the row must wait for children; its persisted message remains pending in that case.
+func (te *TaskExecutor) resumeForSchedule(projectID, taskID string) (bool, error) {
+	if _, err := te.store.Task(projectID, taskID); err != nil {
+		return false, err
 	}
 	children, err := te.store.Children(taskID)
 	if err != nil {
 		// A child list that cannot be read is not "no children": starting here could run a parent
 		// beside its own subtasks.
-		return err
+		return false, err
+	}
+	if err := te.ResumeForStart(taskID); err != nil {
+		return false, err
 	}
 	if len(children) > 0 && !ChildrenAllDone(children) {
 		_, err := te.StartReadySubtasks(projectID, taskID)
+		return true, err
+	}
+	return false, nil
+}
+
+// RetryTask handles POST …/resume for one task's branch. A parent with unfinished subtasks waits
+// while the scheduler chooses ready descendants.
+func (te *TaskExecutor) RetryTask(projectID, taskID string) error {
+	task, err := te.store.Task(projectID, taskID)
+	if err != nil {
+		return err
+	}
+	wait, err := te.resumeForSchedule(projectID, taskID)
+	if err != nil || wait {
 		return err
 	}
 	task.ExecutionState = types.ExecStateIdle
-	te.storeTask(task, projectID)
+	if err := te.storeTask(task, projectID); err != nil {
+		return fmt.Errorf("prepare task resume: %w", err)
+	}
+	if task.ParentTaskID != "" {
+		return te.StartSubtask(projectID, taskID, StartedByPerson)
+	}
 	return te.StartTask(projectID, taskID, StartedByPerson)
 }
 
@@ -1140,7 +1157,17 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 		te.storeTask(task, projectID)
 	}
 
-	execSetup, err := te.prepareClaimedExecution(projectID, taskID, serverURL, modelName)
+	// A message also resumes a paused row. If unfinished children must run first, leave its message pending.
+	wait, err := te.resumeForSchedule(projectID, taskID)
+	if err != nil {
+		logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("resume for message: %v", err)
+		return
+	}
+	if wait {
+		return
+	}
+
+	execSetup, err := te.prepareLazyClaimedExecution(projectID, taskID, serverURL, modelName)
 	if err != nil {
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("setup failed: %v", err)
 		task.ExecutionState = types.ExecStateFailed

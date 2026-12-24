@@ -156,6 +156,34 @@ func TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace(t *testing.T) {
 	}
 }
 
+func TestHandleMove_PausedChildResumesInProgressParent(t *testing.T) {
+	h, s, projID := newTaskHandlerWithExecutor(t)
+	createChainTask(t, s, projID, "move-parent", "Parent", "in_progress", "paused", "", "", false)
+	createChainTask(t, s, projID, "move-child", "Child", "in_progress", "paused", "move-parent", "thread-move-child", true)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/projects/{projectID}/tasks/{taskID}/move", h.HandleMove)
+	rr := postToMux(t, mux, "/api/projects/"+projID+"/tasks/move-child/move", map[string]any{"status": "in_progress"})
+	if rr.Code != http.StatusOK {
+		t.Fatalf("HandleMove status = %d, body=%s", rr.Code, rr.Body.String())
+	}
+
+	parent, err := s.TaskByID("move-parent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parent.ExecutionState != types.ExecStateIdle {
+		t.Errorf("parent after child move = %s, want idle", parent.ExecutionState)
+	}
+	child, err := s.TaskByID("move-child")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if child.ExecutionState == types.ExecStatePaused {
+		t.Error("child remained paused after an explicit move to In Progress")
+	}
+}
+
 // TestHandleMove_PausedToBacklogRestsIdle: a task paused mid-turn and moved to Backlog
 // leaves no turn behind — it rests like a row nobody started, the state a running task
 // lands in when it is dragged out of In Progress.

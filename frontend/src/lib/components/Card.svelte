@@ -13,6 +13,7 @@
     import Card from './Card.svelte';
     import { moveTask, stopTask, resumeTask, deleteTask, commitAndDone, getQueuedTaskIds, getQueuedDeleteTaskIds, onQueueChanged } from '$lib/api';
     import { ancestorsOf, descendantIdsOf, mergeQueuedUpdate, hasInFlightDescendant, taskIsInFlight } from '$lib/utils/task-utils';
+    import { applyOptimisticLifecycle } from '$lib/services/pause-resume.svelte';
     import { commitTargetFor } from '$lib/utils/commit-target';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { memoryAlertSentences, projectMemoryLimitMB } from '$lib/utils/memory-stats';
@@ -646,12 +647,17 @@
                 ? (currentIdx - 1 + statuses.length) % statuses.length
                 : (currentIdx + 1) % statuses.length;
             const targetStatus = statuses[targetIdx];
+            const optimistic = targetStatus === 'in_progress' && liveExecutionState === 'paused'
+                ? applyOptimisticLifecycle(projectId, task.id, 'resume', targetStatus)
+                : null;
             (async () => {
                 try {
-                    const updated = await moveTask(projectId, task.id, targetStatus);
-                    Object.assign(task, mergeQueuedUpdate(task, updated));
+                    const updated = await moveTask(projectId, task.id, targetStatus, optimistic?.scope);
+                    const current = appStore.board?.tasks.find(t => t.id === task.id) ?? task;
+                    Object.assign(task, mergeQueuedUpdate(current, updated));
                     updateTaskInBoard(appStore, task.id, task);
                 } catch (err) {
+                    optimistic?.rollback();
                     console.error('Failed to move task:', err);
                     dialogStore.showToast(t('board.toast.moveFailed', { error: String(err) }), 'error');
                 }
@@ -677,11 +683,14 @@
     async function handlePause(e: MouseEvent) {
         e.stopPropagation();
         if (!projectId) return;
+        const optimistic = applyOptimisticLifecycle(projectId, task.id, 'pause');
         try {
-            const updated = await stopTask(projectId, task.id);
-            Object.assign(task, mergeQueuedUpdate(task, updated));
+            const updated = await stopTask(projectId, task.id, optimistic.scope);
+            const current = appStore.board?.tasks.find(t => t.id === task.id) ?? task;
+            Object.assign(task, mergeQueuedUpdate(current, updated));
             updateTaskInBoard(appStore, task.id, task);
         } catch (err) {
+            optimistic.rollback();
             console.error('Failed to pause task:', err);
         }
     }
@@ -689,11 +698,14 @@
     async function handleResume(e: MouseEvent) {
         e.stopPropagation();
         if (!projectId) return;
+        const optimistic = applyOptimisticLifecycle(projectId, task.id, 'resume');
         try {
-            const updated = await resumeTask(projectId, task.id);
-            Object.assign(task, mergeQueuedUpdate(task, updated));
+            const updated = await resumeTask(projectId, task.id, optimistic.scope);
+            const current = appStore.board?.tasks.find(t => t.id === task.id) ?? task;
+            Object.assign(task, mergeQueuedUpdate(current, updated));
             updateTaskInBoard(appStore, task.id, task);
         } catch (err) {
+            optimistic.rollback();
             console.error('Failed to resume task:', err);
         }
     }
@@ -707,6 +719,9 @@
 
         const thisTask = task;
         const thisProjectId = projectId;
+        const optimistic = nextStatus === 'in_progress' && liveExecutionState === 'paused'
+            ? applyOptimisticLifecycle(thisProjectId, thisTask.id, 'resume', nextStatus)
+            : null;
         try {
             let updated: Task;
             if (nextStatus === 'done' && hasChanges) {
@@ -726,11 +741,13 @@
                 updated = await commitAndDone(thisProjectId, thisTask.id, confirmedMessage);
                 diffStatsStore.remove(thisTask.id);
             } else {
-                updated = await moveTask(thisProjectId, thisTask.id, nextStatus);
+                updated = await moveTask(thisProjectId, thisTask.id, nextStatus, optimistic?.scope);
             }
-            Object.assign(thisTask, mergeQueuedUpdate(thisTask, updated));
+            const current = appStore.board?.tasks.find(t => t.id === thisTask.id) ?? thisTask;
+            Object.assign(thisTask, mergeQueuedUpdate(current, updated));
             updateTaskInBoard(appStore, thisTask.id, thisTask);
         } catch (err) {
+            optimistic?.rollback();
             console.error('Failed to move task:', err);
             dialogStore.showToast(t('board.toast.moveFailed', { error: String(err) }), 'error');
         }

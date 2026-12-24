@@ -119,6 +119,24 @@ func (te *TaskExecutor) prepareClaimedExecution(projectID, taskID, overrideServe
 	return te.prepareTaskExecution(projectID, taskID, overrideServerURL, overrideModelName, true)
 }
 
+// Lazy child starts use the same parent config inheritance as StartSubtask().
+func (te *TaskExecutor) prepareLazyClaimedExecution(projectID, taskID, overrideServerURL, overrideModelName string) (*taskExecSetup, error) {
+	task, err := te.store.TaskByID(taskID)
+	if err != nil {
+		return nil, err
+	}
+	if task.ParentTaskID != "" {
+		parent, err := te.store.TaskByID(task.ParentTaskID)
+		if err != nil {
+			return nil, fmt.Errorf("get parent: %w", err)
+		}
+		if err := te.inheritParentModelConfig(projectID, task, parent); err != nil {
+			return nil, err
+		}
+	}
+	return te.prepareClaimedExecution(projectID, taskID, overrideServerURL, overrideModelName)
+}
+
 // prepareUnclaimedExecution is the same setup for a run that has no status to move: the caller leaves the
 // row as the board last saw it.
 func (te *TaskExecutor) prepareUnclaimedExecution(projectID, taskID string) (*taskExecSetup, error) {
@@ -212,6 +230,8 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	// its stale copy cannot land after the "running" this start writes.
 	waitForExecutorExit(taskID, te.cancelExistingExecutor(taskID), executorExitGrace)
 
+	// Claim and register the run under taskMu so an older stop cannot win the transition.
+	te.taskMu.Lock()
 	if claim {
 		// A user-initiated start always clears the flag, so the supervisor will not resume a task the
 		// user restarted.
@@ -220,6 +240,7 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 		task.ExecutionState = types.ExecStateRunning
 		task.Status = types.StatusInProgress
 		if err := te.storeTaskClaiming(task, projectID); err != nil {
+			te.taskMu.Unlock()
 			return nil, err
 		}
 	}
@@ -232,7 +253,6 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	project, err := te.store.Project(projectID)
 	if err != nil {
 		cancel()
-		te.taskMu.Lock()
 		delete(te.tasks, taskID)
 		te.taskMu.Unlock()
 		return nil, fmt.Errorf("get project for sandbox check: %w", err)
@@ -243,17 +263,15 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	// and restart.
 	if project.SandboxNetworkIsolation && te.configStore.IsAgentProvider(serverURL) {
 		cancel()
-		te.taskMu.Lock()
 		delete(te.tasks, taskID)
-		te.taskMu.Unlock()
 		task.ExecutionState = types.ExecStateIdle
 		task.Status = types.StatusBacklog
 		task.UpdatedAt = time.Now().UTC()
 		_ = te.storeTask(task, projectID)
+		te.taskMu.Unlock()
 		return nil, errAgentNeedsNetwork
 	}
 
-	te.taskMu.Lock()
 	execType := "llm"
 	if te.configStore.IsAgentProvider(serverURL) {
 		execType = "agent"

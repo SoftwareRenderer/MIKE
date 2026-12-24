@@ -116,7 +116,7 @@ describe('Stop', () => {
         expect(streamingTaskStore.has('t1')).toBe(false);
         expect(stream.state.entries.map(e => e.id)).toEqual(['u1']);
         expect(stream.state.awaitingResponse).toBe(false);
-        expect(api.stopTask).toHaveBeenCalledWith('p1', 't1');
+        expect(api.stopTask).toHaveBeenCalledWith('p1', 't1', {});
         expect(calls).toContain('markNotStreaming');
         expect(calls).toContain('note:paused:running');
         expect(calls).toContain('reload:paused');

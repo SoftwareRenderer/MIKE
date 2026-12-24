@@ -51,6 +51,10 @@ Returning a mutex would allow callers to store or copy it, potentially leading t
   is itself bounded — a holder still there past that is wedged, and "another fetch is running" is then the true
   answer. Tests: `backend/git/submodules_test.go`.
 - **Execution Ownership**: A prepared execution (`prepareTaskExecution`) is owned by the caller until its loop is launched or it is released via `releasePrepared`. Failing to release a prepared execution leaves the task in a "running" state and delays subsequent stop operations.
+- **Claim and stop share one critical section**: `prepareTaskExecution` holds `taskMu` across the row claim
+  and executor registration; `transitionStoppedTask` takes the same lock across ownership check, row read
+  and write. A replacement run therefore wins over an older stop. `TestStopDoesNotPauseReplacementRun` covers
+  the race.
 
 ## Watched Waits (User Notifications)
 

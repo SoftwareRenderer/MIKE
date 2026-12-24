@@ -5,6 +5,7 @@ import { shouldReplay } from '$lib/utils/queue-ownership';
 import { getBoardCache, refusedSendsCacheKey, removeBoardCache, setBoardCache, dropCachedMessage, cutCachedMessagesFrom } from '../storage';
 import type { PendingSend } from '../utils/pending-sends';
 import type { Task } from '../types';
+import { projectLifecycle, type LifecycleScope } from '$lib/utils/pause-resume';
 // The endpoint calls a queued action replays live under ./raw/, and that layer never imports this one:
 // the dependency between the two runs in one direction.
 import { createProjectRaw, deleteProjectRaw, resetProjectStatsRaw, updateProjectRaw } from './raw/projects';
@@ -526,7 +527,11 @@ export function applyQueuedActionsToBoard(
     forProject?: string,
 ): Task[] {
     const optIdMap = new Map<string, string>();
-    const result = tasks.map(t => ({ ...t })); // shallow copy
+    let result = tasks.map(t => ({ ...t }));
+    const scopeFor = (p: Record<string, any>): LifecycleScope => ({
+        affectedTaskIds: Array.isArray(p.affectedTaskIds) ? p.affectedTaskIds : undefined,
+        ancestorTaskIds: Array.isArray(p.ancestorTaskIds) ? p.ancestorTaskIds : undefined,
+    });
 
     for (const action of actionQueue) {
         const p = action.params;
@@ -579,9 +584,16 @@ export function applyQueuedActionsToBoard(
             case 'moveTask': {
                 const resolvedId = optIdMap.get(taskId) || taskId;
                 const task = result.find(t => t.id === resolvedId);
-                if (task) {
-                    task.status = p.status;
-                    task.moved_at = new Date().toISOString();
+                if (task?.execution_state === 'paused' && p.status === 'in_progress') {
+                    result = projectLifecycle(result, resolvedId, 'resume', scopeFor(p));
+                }
+                const moved = result.find(t => t.id === resolvedId);
+                if (moved) {
+                    moved.status = p.status;
+                    if (moved.execution_state === 'paused' && p.status !== 'in_progress') {
+                        moved.execution_state = p.status === 'done' ? 'completed' : 'idle';
+                    }
+                    moved.moved_at = new Date().toISOString();
                 }
                 break;
             }
@@ -594,8 +606,7 @@ export function applyQueuedActionsToBoard(
             }
 
             case 'startTask':
-            case 'startSubtask':
-            case 'resumeTask': {
+            case 'startSubtask': {
                 const resolvedId = optIdMap.get(taskId) || taskId;
                 const task = result.find(t => t.id === resolvedId);
                 if (task) {
@@ -605,10 +616,21 @@ export function applyQueuedActionsToBoard(
                 break;
             }
 
+            case 'resumeTask': {
+                const resolvedId = optIdMap.get(taskId) || taskId;
+                result = projectLifecycle(result, resolvedId, 'resume', scopeFor(p));
+                break;
+            }
+
             case 'stopTask': {
                 const resolvedId = optIdMap.get(taskId) || taskId;
-                const task = result.find(t => t.id === resolvedId);
-                if (task) task.execution_state = 'idle';
+                result = projectLifecycle(result, resolvedId, 'pause', scopeFor(p));
+                break;
+            }
+
+            case 'sendTaskMessage': {
+                const resolvedId = optIdMap.get(taskId) || taskId;
+                result = projectLifecycle(result, resolvedId, 'send', scopeFor(p));
                 break;
             }
 

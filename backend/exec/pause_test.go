@@ -266,6 +266,221 @@ func TestStartReadySubtasks_ParallelResumeStartsEveryReadyBranch(t *testing.T) {
 	}
 }
 
+func TestRetryTaskLeafChildResumesInProgressParentAndInheritsConfig(t *testing.T) {
+	t.Parallel()
+	te, _, projectID := setupExecutorWithGitForSubtask(t)
+	parentID := "retry-parent"
+	childID := "retry-child"
+	makeTaskRow(t, te.store, projectID, parentID, "", types.StatusInProgress, types.ExecStatePaused)
+	parent := mustTask(t, te.store, parentID)
+	parent.LlamaServerURL = "http://localhost:8080"
+	parent.ModelName = "test-model"
+	if err := te.store.UpdateTask(parent); err != nil {
+		t.Fatal(err)
+	}
+	makeTaskRow(t, te.store, projectID, childID, parentID, types.StatusInProgress, types.ExecStatePaused)
+	child := mustTask(t, te.store, childID)
+	child.LlamaServerURL = ""
+	child.ModelName = ""
+	if err := te.store.UpdateTask(child); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := te.RetryTask(projectID, childID); err != nil {
+		t.Fatalf("resume child: %v", err)
+	}
+	defer te.StopTask(childID)
+	if got := mustTask(t, te.store, parentID); got.ExecutionState != types.ExecStateIdle {
+		t.Errorf("in-progress parent = %s, want idle after child resume", got.ExecutionState)
+	}
+	got := mustTask(t, te.store, childID)
+	if got.LlamaServerURL != parent.LlamaServerURL || got.ModelName != parent.ModelName {
+		t.Errorf("child config = %q/%q, want inherited %q/%q", got.LlamaServerURL, got.ModelName, parent.LlamaServerURL, parent.ModelName)
+	}
+	if liveExecutor(te, childID) == nil {
+		t.Error("leaf child resume did not start through the subtask starter")
+	}
+}
+
+func TestHandleLazyStartPausedLeafResumes(t *testing.T) {
+	t.Parallel()
+	te, _, projectID := setupExecutorWithGitForSubtask(t)
+	mock := newHeldLLMMock()
+	server := httptest.NewServer(mock.Handler())
+	defer server.Close()
+	makeTaskRowWithURL(t, te.store, projectID, "lazy-paused-leaf", "", server.URL, types.StatusInProgress, types.ExecStatePaused)
+	task := mustTask(t, te.store, "lazy-paused-leaf")
+	message := &types.TaskMessage{ID: uuid.New().String(), TaskID: task.ID, ThreadID: task.CurrentThreadID, Role: "user", Content: "resume with this", CreatedAt: time.Now().UTC()}
+	if err := te.store.CreateTaskMessage(message); err != nil {
+		t.Fatal(err)
+	}
+
+	te.handleLazyStart(projectID, task.ID, message.Content, "", "", "", false)
+	mock.waitForArrival(t, 1)
+	if got := mustTask(t, te.store, task.ID); got.ExecutionState != types.ExecStateRunning {
+		t.Errorf("paused leaf state = %s, want running", got.ExecutionState)
+	}
+	messages, err := te.store.TaskMessages(task.ID, task.CurrentThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) == 0 || messages[len(messages)-1].Content != message.Content {
+		t.Error("the sent message was not retained on the resumed leaf")
+	}
+	te.StopTask(task.ID)
+	mock.Release()
+}
+
+func TestHandleLazyStartPausedChildInheritsParentConfig(t *testing.T) {
+	t.Parallel()
+	te, _, projectID := setupExecutorWithGitForSubtask(t)
+	mock := newHeldLLMMock()
+	server := httptest.NewServer(mock.Handler())
+
+	parentID := "lazy-paused-child-parent"
+	childID := "lazy-paused-child"
+	makeTaskRowWithURL(t, te.store, projectID, parentID, "", server.URL, types.StatusInProgress, types.ExecStatePaused)
+	parent := mustTask(t, te.store, parentID)
+	parent.ModelName = "test-model"
+	if err := te.store.UpdateTask(parent); err != nil {
+		t.Fatal(err)
+	}
+	makeTaskRow(t, te.store, projectID, childID, parentID, types.StatusInProgress, types.ExecStatePaused)
+	child := mustTask(t, te.store, childID)
+	child.LlamaServerURL = ""
+	child.ModelName = ""
+	if err := te.store.UpdateTask(child); err != nil {
+		t.Fatal(err)
+	}
+	message := &types.TaskMessage{ID: uuid.New().String(), TaskID: childID, ThreadID: child.CurrentThreadID, Role: "user", Content: "resume this child", CreatedAt: time.Now().UTC()}
+	if err := te.store.CreateTaskMessage(message); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = te.StopTask(childID)
+		mock.Release()
+		server.Close()
+	})
+
+	te.handleLazyStart(projectID, childID, message.Content, "", "", "", false)
+	mock.waitForArrival(t, 1)
+	got := mustTask(t, te.store, childID)
+	if got.LlamaServerURL != server.URL || got.ModelName != parent.ModelName {
+		t.Errorf("child config = %q/%q, want inherited %q/%q", got.LlamaServerURL, got.ModelName, server.URL, parent.ModelName)
+	}
+	if got := mustTask(t, te.store, parentID); got.ExecutionState != types.ExecStateIdle {
+		t.Errorf("in-progress parent = %s, want idle after child send", got.ExecutionState)
+	}
+}
+
+func TestHandleLazyStartPausedParentLeavesMessagePending(t *testing.T) {
+	t.Parallel()
+	te, _, projectID := setupExecutorWithGitForSubtask(t)
+	mock := newHeldLLMMock()
+	server := httptest.NewServer(mock.Handler())
+	defer server.Close()
+	makeTaskRowWithURL(t, te.store, projectID, "lazy-paused-parent", "", server.URL, types.StatusInProgress, types.ExecStatePaused)
+	makeTaskRowWithURL(t, te.store, projectID, "lazy-paused-child", "lazy-paused-parent", server.URL, types.StatusInProgress, types.ExecStatePaused)
+	parent := mustTask(t, te.store, "lazy-paused-parent")
+	message := &types.TaskMessage{ID: uuid.New().String(), TaskID: parent.ID, ThreadID: parent.CurrentThreadID, Role: "user", Content: "wait for the child", CreatedAt: time.Now().UTC()}
+	if err := te.store.CreateTaskMessage(message); err != nil {
+		t.Fatal(err)
+	}
+
+	te.handleLazyStart(projectID, parent.ID, message.Content, "", "", "", false)
+	mock.waitForArrival(t, 1)
+	if liveExecutor(te, parent.ID) != nil {
+		t.Error("a parent with an unfinished child was lazy-started over that child")
+	}
+	if got := mustTask(t, te.store, parent.ID); got.ExecutionState == types.ExecStateRunning {
+		t.Error("the waiting parent is running instead of pending on its child")
+	}
+	if liveExecutor(te, "lazy-paused-child") == nil {
+		t.Error("the ready child was not scheduled after the parent resume")
+	}
+	messages, err := te.store.TaskMessages(parent.ID, parent.CurrentThreadID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) == 0 || messages[len(messages)-1].Content != message.Content {
+		t.Error("the parent message was lost while it waited for its child")
+	}
+	te.StopTask("lazy-paused-child")
+	mock.Release()
+}
+
+func TestResumePausedAncestorsLeavesOtherColumnsUnchanged(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status types.Status
+		want   types.ExecutionState
+	}{
+		{"in progress", types.StatusInProgress, types.ExecStateIdle},
+		{"backlog", types.StatusBacklog, types.ExecStatePaused},
+		{"review", types.StatusReview, types.ExecStatePaused},
+		{"done", types.StatusDone, types.ExecStatePaused},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			te := newSessionCostTestExecutor(t)
+			proj := createProject(t, te.store, "proj-ancestor-"+string(tc.status), tc.name)
+			makeTaskRow(t, te.store, proj.ID, "ancestor", "", tc.status, types.ExecStatePaused)
+			makeTaskRow(t, te.store, proj.ID, "child", "ancestor", types.StatusInProgress, types.ExecStatePaused)
+			if err := te.resumePausedAncestors("child"); err != nil {
+				t.Fatalf("resume ancestors: %v", err)
+			}
+			if got := mustTask(t, te.store, "ancestor"); got.ExecutionState != tc.want {
+				t.Errorf("ancestor state = %s, want %s", got.ExecutionState, tc.want)
+			}
+		})
+	}
+}
+
+func TestPauseBranchReadFailureIsReturned(t *testing.T) {
+	t.Parallel()
+	te := newSessionCostTestExecutor(t)
+	proj := createProject(t, te.store, "proj-pause-read-fault", "Pause Read Fault")
+	makeTaskRow(t, te.store, proj.ID, "pause-read-fault", "", types.StatusInProgress, types.ExecStateIdle)
+	if _, err := te.store.Exec(`DROP TABLE tasks`); err != nil {
+		t.Fatalf("inject branch read fault: %v", err)
+	}
+	if err := te.PauseTaskAndDescendants("pause-read-fault"); err == nil {
+		t.Fatal("pause succeeded with an unreadable branch")
+	}
+}
+
+func TestPauseBranchTransitionFailureIsReturned(t *testing.T) {
+	t.Parallel()
+	te := newSessionCostTestExecutor(t)
+	proj := createProject(t, te.store, "proj-pause-write-fault", "Pause Write Fault")
+	makeTaskRow(t, te.store, proj.ID, "pause-write-parent", "", types.StatusInProgress, types.ExecStateIdle)
+	makeTaskRow(t, te.store, proj.ID, "pause-write-child", "pause-write-parent", types.StatusInProgress, types.ExecStateIdle)
+	if _, err := te.store.Exec(`CREATE TRIGGER fail_pause_child BEFORE UPDATE OF execution_state ON tasks
+		WHEN OLD.id = 'pause-write-child' BEGIN SELECT RAISE(ABORT, 'injected pause failure'); END`); err != nil {
+		t.Fatalf("inject pause write fault: %v", err)
+	}
+	if err := te.PauseTaskAndDescendants("pause-write-parent"); err == nil {
+		t.Fatal("pause hid a descendant transition failure")
+	}
+	if got := mustTask(t, te.store, "pause-write-parent"); got.ExecutionState != types.ExecStatePaused {
+		t.Errorf("parent state = %s, want the successful part of the pause to remain paused", got.ExecutionState)
+	}
+}
+
+func TestResumeBranchTransitionFailureIsReturned(t *testing.T) {
+	t.Parallel()
+	te := newSessionCostTestExecutor(t)
+	proj := createProject(t, te.store, "proj-resume-write-fault", "Resume Write Fault")
+	makeTaskRow(t, te.store, proj.ID, "resume-write-parent", "", types.StatusInProgress, types.ExecStatePaused)
+	makeTaskRow(t, te.store, proj.ID, "resume-write-child", "resume-write-parent", types.StatusInProgress, types.ExecStatePaused)
+	if _, err := te.store.Exec(`CREATE TRIGGER fail_resume_child BEFORE UPDATE OF execution_state ON tasks
+		WHEN OLD.id = 'resume-write-child' BEGIN SELECT RAISE(ABORT, 'injected resume failure'); END`); err != nil {
+		t.Fatalf("inject resume write fault: %v", err)
+	}
+	if _, err := te.StartReadySubtasks(proj.ID, "resume-write-parent"); err == nil {
+		t.Fatal("resume hid a descendant transition failure")
+	}
+}
+
 // pausedChainFixture is newParallelChainFixture's tree with the waiting rows moved to In Progress, where a
 // started parent keeps them: a finished child, a ready leaf, and a sibling waiting on its own ready child.
 func pausedChainFixture(t *testing.T, te *TaskExecutor, projectID string) parallelChainFixture {

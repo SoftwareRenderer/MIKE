@@ -1159,6 +1159,14 @@ type startOutcome struct {
 // arrived through would decide whether the row can run at all. backend/api/task_test.go holds that.
 func (h *TaskHandler) startUnderSchedule(projectID string, task *types.Task, children []types.Task) startOutcome {
 	var out startOutcome
+	if err := h.executor.ResumeForStart(task.ID); err != nil {
+		if len(children) > 0 {
+			out.childStartErr = err
+		} else {
+			out.selfStartErr = err
+		}
+		return out
+	}
 	if len(children) > 0 {
 		// The work is in these children, so they go first and this row waits for them.
 		h.moveAllDescendantsToInProgress(task.ID)

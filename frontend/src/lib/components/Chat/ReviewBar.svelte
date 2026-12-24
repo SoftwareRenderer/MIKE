@@ -27,6 +27,7 @@
         selectedReasoningEffort,
         onMoveTask,
         onStartTask,
+        onResumeTask,
         onCommitAndDone,
         onMoveToDone,
         onModelSelect,
@@ -56,6 +57,7 @@
         selectedReasoningEffort: string;
         onMoveTask?: (status: string) => void;
         onStartTask: () => Promise<void>;
+        onResumeTask: () => Promise<void>;
         onCommitAndDone: () => Promise<void>;
         onMoveToDone: () => Promise<void>;
         onModelSelect: (providerName: string, modelName: string, providerUrl: string, reasoningEffort?: string) => Promise<void>;
@@ -115,7 +117,7 @@
                 </button>
             </div>
         {/if}
-        <button class="btn-commit-done" onclick={onStartTask} disabled={isStarting} title={t('chat.review.resumePausedTip')}>
+        <button class="btn-commit-done" onclick={onResumeTask} disabled={isStarting} title={t('chat.review.resumePausedTip')}>
             {#if isStarting}
                 <Spinner decorative /> {t('chat.review.resuming')}
             {:else}

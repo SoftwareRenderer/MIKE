@@ -73,7 +73,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 			te.sendAndPersistError(task.ID, fmt.Sprintf("Internal error: %v", r), "panic")
 			// This recover catches the panic before executeTask's cleanup does, so that cleanup sees
 			// nothing to recover and only a transition from here takes the row out of flight.
-			te.handleCrashedTask(task.ID, projectID)
+			te.handleCrashedTask(ctx, task.ID)
 		}
 	}()
 
@@ -150,7 +150,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 	stopCancelled := func() {
 		logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("context cancelled")
 		runner.Close()
-		te.handleCancelledTask(task.ID, projectID)
+		te.handleCancelledTask(ctx, task.ID)
 	}
 
 	// A saved session is switched into; otherwise the history is replayed as a transcript.
@@ -948,7 +948,7 @@ func (te *TaskExecutor) validateAgentStart(ctx context.Context, runner *agent.Ag
 				te.failTask(task, projectID, "Agent failed to start (timeout)", "agent_startup_timeout")
 			} else {
 				// The person stopped the task during agent startup
-				te.handleCancelledTask(task.ID, projectID)
+				te.handleCancelledTask(ctx, task.ID)
 				return false
 			}
 		}

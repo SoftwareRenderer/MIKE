@@ -21,12 +21,12 @@ import (
 func (te *TaskExecutor) acquireRunSlots(setup *taskExecSetup) bool {
 	if !te.configStore.IsAgentProvider(setup.serverURL) {
 		if !te.acquireTaskSlot(setup, setup.serverURL) {
-			te.handleCancelledTask(setup.task.ID, setup.projectID)
+			te.handleCancelledTask(setup.ctx, setup.task.ID)
 			return false
 		}
 	}
 	if !te.acquireMemSlot(setup) {
-		te.handleCancelledTask(setup.task.ID, setup.projectID)
+		te.handleCancelledTask(setup.ctx, setup.task.ID)
 		return false
 	}
 	return true
@@ -160,7 +160,7 @@ func (te *TaskExecutor) refreshRunConfig(setup *taskExecSetup, lc *loopContext, 
 				// queue while that provider is saturated.
 				if strings.TrimRight(newURL, "/") != strings.TrimRight(curURL, "/") {
 					if !te.syncTaskSlot(setup, newURL) {
-						te.handleCancelledTask(setup.task.ID, setup.projectID)
+						te.handleCancelledTask(setup.ctx, setup.task.ID)
 						return true
 					}
 				}

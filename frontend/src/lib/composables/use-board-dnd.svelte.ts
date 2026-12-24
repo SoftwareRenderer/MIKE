@@ -1,8 +1,9 @@
 import type { Task } from '$lib/types';
 import { appStore, dialogStore, updateTaskInBoard } from '$lib/stores';
 import { moveTask } from '$lib/api';
-import { ancestorInProgress, willConsolidateIntoParent } from '$lib/utils/task-utils';
+import { ancestorInProgress, mergeQueuedUpdate, willConsolidateIntoParent } from '$lib/utils/task-utils';
 import { t } from '$lib/i18n';
+import { applyOptimisticLifecycle } from '$lib/services/pause-resume.svelte';
 
 /** SectionDragState is what a board section draws while a drag is over it. */
 export interface SectionDragState {
@@ -60,12 +61,18 @@ export function useBoardDnd(getAllTasks: () => Task[], getProjectId: () => strin
                 dialogStore.showToast(t('boardDnd.cannotMoveToBacklog'), 'error');
                 continue;
             }
+            const optimistic = targetStatus === 'in_progress' && task.execution_state === 'paused'
+                ? applyOptimisticLifecycle(getProjectId(), taskId, 'resume', targetStatus)
+                : null;
             try {
-                const updated = await moveTask(getProjectId(), taskId, targetStatus);
+                const updated = await moveTask(getProjectId(), taskId, targetStatus, optimistic?.scope);
                 if (!willConsolidateIntoParent(task, getAllTasks(), targetStatus)) {
-                    updateTaskInBoard(appStore, taskId, updated);
+                    const current = getAllTasks().find(t => t.id === taskId)
+                        ?? (appStore.selectedTask?.id === taskId ? appStore.selectedTask : task);
+                    updateTaskInBoard(appStore, taskId, mergeQueuedUpdate(current, updated));
                 }
             } catch (err) {
+                optimistic?.rollback();
                 console.error('Failed to move task:', err);
                 dialogStore.showToast(t('boardDnd.moveFailed', { error: String(err) }), 'error');
             }

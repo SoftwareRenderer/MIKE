@@ -16,6 +16,7 @@
     import { useMultiSelectActions } from '$lib/composables/use-multi-select-actions.svelte';
     import { useSubtaskHierarchy } from '$lib/composables/use-subtask-hierarchy.svelte';
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
+    import { applyOptimisticLifecycle } from '$lib/services/pause-resume.svelte';
     import { publishColumnTasks, forgetPublishedTasks } from '$lib/extensions/handlers/board';
     import { t } from '$lib/i18n';
 
@@ -108,15 +109,20 @@
 
     /** moveTask sends one move and lands the result on the board. It answers false when the server refused. */
     async function applyMove(task: Task, targetStatus: string): Promise<boolean> {
+        const optimistic = targetStatus === 'in_progress' && task.execution_state === 'paused'
+            ? applyOptimisticLifecycle(projectId, task.id, 'resume', targetStatus)
+            : null;
         try {
-            const updated = await moveTask(projectId, task.id, targetStatus);
+            const updated = await moveTask(projectId, task.id, targetStatus, optimistic?.scope);
             const willConsolidate = willConsolidateIntoParent(task, tasks, targetStatus);
             if (!willConsolidate) {
-                // Offline, `updated` is a partial optimistic result, so it is merged with the existing task
-                updateTaskInBoard(appStore, task.id, mergeQueuedUpdate(task, updated));
+                // Merge partial responses into the optimistic row, not the pre-action copy.
+                const current = appStore.board?.tasks.find(t => t.id === task.id) ?? task;
+                updateTaskInBoard(appStore, task.id, mergeQueuedUpdate(current, updated));
             }
             return true;
         } catch (e) {
+            optimistic?.rollback();
             console.error('Failed to move task:', e);
             dialogStore.showToast(t('board.toast.moveFailed', { error: String(e) }), 'error');
             return false;

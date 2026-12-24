@@ -44,7 +44,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 	onEnqueued, queueDone := te.startGateQueuePoller(te.gate, gateURL, setup.projectID, setup.task.ID, setup.ctx)
 	if _, err := te.gate.Acquire(setup.ctx, gateURL, concurrency, maxRPS, onEnqueued); err != nil {
 		close(queueDone) // cleanup polling goroutine
-		te.handleCancelledTask(setup.task.ID, setup.projectID)
+		te.handleCancelledTask(setup.ctx, setup.task.ID)
 		return streamStopped
 	}
 	close(queueDone)
@@ -252,7 +252,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		callCancel()
 		te.gate.Release(gateURL) // Release gate immediately so other tasks can proceed
 		<-streamDone             // Then wait for goroutine to finish
-		te.handleCancelledTask(setup.task.ID, setup.projectID)
+		te.handleCancelledTask(setup.ctx, setup.task.ID)
 		return streamStopped
 	case <-streamDone:
 		// The stream finished, or every retry was used up.

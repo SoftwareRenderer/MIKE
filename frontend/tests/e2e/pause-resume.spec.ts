@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { getProjectId, createTaskViaApi, navigateToTask, waitForChatForm, ensureTaskStarted, waitForTaskState, isolatedProject, gotoProject, cardInColumn } from './helpers';
+import { getProjectId, createTaskViaApi, navigateToTask, waitForChatForm, ensureTaskStarted, waitForTaskState, isolatedProject, gotoProject, cardInColumn, messageRows, sendMessage } from './helpers';
 
 isolatedProject();
 
@@ -155,5 +155,44 @@ test.describe('Pause / Resume', () => {
       page, projectId, taskId,
       (t) => t?.status === 'in_progress' && t?.execution_state === 'paused',
     );
+  });
+
+  test('sending to a paused task resumes it and keeps the message', async ({ page }) => {
+    test.setTimeout(90000);
+    const taskId = await createTaskViaApi(page, projectId, `stop-test slow-start: send while paused ${Date.now()}`);
+    await navigateToTask(page, taskId);
+    await waitForChatForm(page);
+    await expect(page.locator('.btn-stop')).toBeVisible({ timeout: 15000 });
+
+    await page.locator('.btn-stop').click();
+    await waitForTaskState(
+      page, projectId, taskId,
+      (t) => t?.status === 'in_progress' && t?.execution_state === 'paused',
+    );
+    await page.locator(CHAT_RESUME_BTN).click();
+    await waitForTaskState(
+      page, projectId, taskId,
+      (t) => t?.execution_state === 'running' || t?.execution_state === 'pulling_image',
+    );
+    await page.locator('.btn-stop').click();
+    await waitForTaskState(
+      page, projectId, taskId,
+      (t) => t?.status === 'in_progress' && t?.execution_state === 'paused',
+    );
+
+    const beforeIds = new Set((await messageRows(page, projectId, taskId)).map(row => row.id));
+    const content = `resume by send ${Date.now()} llm-fixture:text`;
+    await sendMessage(page, content);
+    await waitForTaskState(
+      page, projectId, taskId,
+      (t) => t?.status === 'review' && t?.execution_state === 'idle',
+      60000,
+    );
+
+    await expect.poll(async () => {
+      const rows = await messageRows(page, projectId, taskId);
+      return rows.some(row => row.role === 'user' && row.content === content && !beforeIds.has(row.id))
+        && rows.some(row => row.role === 'assistant' && !beforeIds.has(row.id));
+    }).toBe(true);
   });
 });

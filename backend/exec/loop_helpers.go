@@ -256,8 +256,8 @@ func (te *TaskExecutor) sendStopStatusEvent(projectID, taskID string, state type
 	te.appStreamMgr.SendTaskEvent(projectID, taskID, types.TurnStatusEvent(string(state), activity))
 }
 
-// persistStopTransition applies the stop transition to the store.
-func (te *TaskExecutor) persistStopTransition(task *types.Task) bool {
+// storeStopTransition persists without broadcasting; taskMu makes the write atomic with a new run's claim.
+func (te *TaskExecutor) storeStopTransition(task *types.Task) bool {
 	// Only the paused transition carries user-visible output text; idle and
 	// completed keep the row's previous output.
 	var output *string
@@ -265,37 +265,54 @@ func (te *TaskExecutor) persistStopTransition(task *types.Task) bool {
 		o := task.Output
 		output = &o
 	}
-	changed, uerr := te.store.TransitionInFlightTask(task.ID, task.ProjectID, task.ExecutionState, output)
-	if uerr != nil {
-		logging.For(logging.Exec).With(logging.TaskID, task.ID).Warnf("in-flight transition failed: %v", uerr)
+	changed, err := te.store.TransitionInFlightTask(task.ID, task.ProjectID, task.ExecutionState, output)
+	if err != nil {
+		logging.For(logging.Exec).With(logging.TaskID, task.ID).Warnf("in-flight transition failed: %v", err)
 		return false
-	}
-	if changed {
-		te.appStreamMgr.BroadcastTaskUpdated(task.ProjectID, task)
 	}
 	return changed
 }
 
-// handleCancelledTask applies the stop transition for a user-cancelled run.
-func (te *TaskExecutor) handleCancelledTask(taskID, projectID string) {
-	te.finishStoppedTask(taskID, projectID, pausedByUserOutput)
+// stopRunIdentity identifies the ending run; its zero value means no live run.
+type stopRunIdentity struct {
+	ctx context.Context
 }
 
-// handleCrashedTask applies the stop transition for a server fault.
-// The row remains paused and resumable.
-func (te *TaskExecutor) handleCrashedTask(taskID, projectID string) {
-	te.finishStoppedTask(taskID, projectID, crashedOutput)
-}
-
-func (te *TaskExecutor) finishStoppedTask(taskID, projectID, output string) {
+// transitionStoppedTask stops a row only if no newer run owns it. taskMu makes the ownership check and
+// store transition atomic; a zero run identity yields to any registered run.
+func (te *TaskExecutor) transitionStoppedTask(run stopRunIdentity, taskID, output string, notify bool) (bool, error) {
+	te.taskMu.Lock()
+	if state, ok := te.tasks[taskID]; ok && (run.ctx == nil || state.ctx != run.ctx) {
+		te.taskMu.Unlock()
+		return false, nil
+	}
 	fresh, err := te.store.TaskByID(taskID)
 	if err != nil {
-		return
+		te.taskMu.Unlock()
+		return false, err
 	}
+	changed := false
 	if applyStopTransition(fresh, output) {
-		te.persistStopTransition(fresh)
+		changed = te.storeStopTransition(fresh)
 	}
-	te.sendStopStatusEvent(projectID, taskID, fresh.ExecutionState)
+	te.taskMu.Unlock()
+
+	if changed {
+		te.appStreamMgr.BroadcastTaskUpdated(fresh.ProjectID, fresh)
+	}
+	if notify {
+		te.sendStopStatusEvent(fresh.ProjectID, taskID, fresh.ExecutionState)
+	}
+	return changed, nil
+}
+
+func (te *TaskExecutor) handleCancelledTask(ctx context.Context, taskID string) {
+	_, _ = te.transitionStoppedTask(stopRunIdentity{ctx: ctx}, taskID, pausedByUserOutput, true)
+}
+
+// handleCrashedTask leaves the row paused and resumable.
+func (te *TaskExecutor) handleCrashedTask(ctx context.Context, taskID string) {
+	_, _ = te.transitionStoppedTask(stopRunIdentity{ctx: ctx}, taskID, crashedOutput, true)
 }
 
 // modelSwitchResult holds the outputs of applyModelSwitch.

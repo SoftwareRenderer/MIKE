@@ -5,6 +5,8 @@ import { t } from '$lib/i18n';
 
 function renderBar(props: Record<string, unknown> = {}) {
     const onMoveTask = vi.fn();
+    const onStartTask = vi.fn().mockResolvedValue(undefined);
+    const onResumeTask = vi.fn().mockResolvedValue(undefined);
     const utils = render(ReviewBar, {
         props: {
             taskStatus: 'in_progress',
@@ -22,7 +24,8 @@ function renderBar(props: Record<string, unknown> = {}) {
             selectedUrl: '',
             selectedReasoningEffort: '',
             onMoveTask,
-            onStartTask: vi.fn().mockResolvedValue(undefined),
+            onStartTask,
+            onResumeTask,
             onCommitAndDone: vi.fn().mockResolvedValue(undefined),
             onMoveToDone: vi.fn().mockResolvedValue(undefined),
             onModelSelect: vi.fn().mockResolvedValue(undefined),
@@ -33,7 +36,7 @@ function renderBar(props: Record<string, unknown> = {}) {
     const moveButton = () =>
         utils.container.querySelector('.move-buttons .btn-move') as HTMLButtonElement | null;
     const resumeButton = () => utils.container.querySelector('.btn-commit-done') as HTMLButtonElement | null;
-    return { ...utils, bars, moveButton, resumeButton, onMoveTask };
+    return { ...utils, bars, moveButton, resumeButton, onMoveTask, onStartTask, onResumeTask };
 }
 
 afterEach(cleanup);
@@ -50,6 +53,13 @@ describe('ReviewBar paused bar', () => {
         const { bars, moveButton } = renderBar();
         const bar = bars()[0];
         expect(bar.firstElementChild).toBe(moveButton()?.parentElement);
+    });
+
+    it('uses the resume operation rather than the ordinary start action', async () => {
+        const { resumeButton, onStartTask, onResumeTask } = renderBar();
+        await fireEvent.click(resumeButton()!);
+        expect(onResumeTask).toHaveBeenCalledTimes(1);
+        expect(onStartTask).not.toHaveBeenCalled();
     });
 
     it('asks for the backlog column when clicked', async () => {

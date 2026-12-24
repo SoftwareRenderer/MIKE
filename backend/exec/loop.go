@@ -274,7 +274,7 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 		// stopped, so the task is marked stopped here. When a new run took the task over, that run sets the
 		// task's status itself.
 		if setup.ctx.Err() != nil {
-			te.handleCancelledTask(setup.task.ID, setup.projectID)
+			te.handleCancelledTask(setup.ctx, setup.task.ID)
 		}
 		return
 	}
@@ -335,7 +335,7 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 	for {
 		select {
 		case <-setup.ctx.Done():
-			te.handleCancelledTask(setup.task.ID, setup.projectID)
+			te.handleCancelledTask(setup.ctx, setup.task.ID)
 			return
 		default:
 		}
@@ -544,7 +544,7 @@ func (te *TaskExecutor) claimProviderSlot(setup *taskExecSetup, lc *loopContext)
 	if te.syncTaskSlot(setup, curURL) {
 		return false
 	}
-	te.handleCancelledTask(setup.task.ID, setup.projectID)
+	te.handleCancelledTask(setup.ctx, setup.task.ID)
 	return true
 }
 
@@ -727,7 +727,7 @@ idleWait:
 
 		select {
 		case <-setup.ctx.Done():
-			te.handleCancelledTask(setup.task.ID, setup.projectID)
+			te.handleCancelledTask(setup.ctx, setup.task.ID)
 			return idleStopped
 		case req := <-setup.summarizeCh:
 			if !te.acceptManualCompaction(setup, lc, req) {

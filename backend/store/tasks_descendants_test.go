@@ -194,6 +194,48 @@ func TestGetAllDescendantsOfAMissingTaskIsEmpty(t *testing.T) {
 	}
 }
 
+func TestHasPausedAncestorReportsAnUnreadableBranch(t *testing.T) {
+	s := testStore(t)
+	seedProject(t, s, "p1")
+	child := newTask("child", "p1")
+	if err := s.CreateTask(child); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Exec(`DROP TABLE tasks`); err != nil {
+		t.Fatalf("inject ancestor read fault: %v", err)
+	}
+	paused, err := s.HasPausedAncestor("child")
+	if err == nil {
+		t.Fatal("an unreadable ancestor was treated as an unpaused branch")
+	}
+	if paused {
+		t.Fatal("an unreadable ancestor was reported as paused")
+	}
+}
+
+func TestHasPausedAncestorRejectsACycle(t *testing.T) {
+	s := testStore(t)
+	seedProject(t, s, "p1")
+	a, b := newTask("a", "p1"), newTask("b", "p1")
+	if err := s.CreateTask(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CreateTask(b); err != nil {
+		t.Fatal(err)
+	}
+	a.ParentTaskID = "b"
+	if err := s.UpdateTask(a); err != nil {
+		t.Fatal(err)
+	}
+	b.ParentTaskID = "a"
+	if err := s.UpdateTask(b); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.HasPausedAncestor("a"); err == nil {
+		t.Fatal("a parent cycle was treated as an unpaused branch")
+	}
+}
+
 // HandleClearDone uses this set to skip the subtree walk for a Done task that has no child.
 func TestParentTaskIDsNamesOnlyRowsWithAChild(t *testing.T) {
 	s, err := NewStore(t.TempDir() + "/pt.db")

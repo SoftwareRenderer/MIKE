@@ -25,6 +25,7 @@ function renderBar(props: Record<string, unknown> = {}) {
             selectedReasoningEffort: '',
             onMoveTask: vi.fn(),
             onStartTask: vi.fn().mockResolvedValue(undefined),
+            onResumeTask: vi.fn().mockResolvedValue(undefined),
             onCommitAndDone: vi.fn().mockResolvedValue(undefined),
             onMoveToDone: vi.fn().mockResolvedValue(undefined),
             onModelSelect: vi.fn().mockResolvedValue(undefined),

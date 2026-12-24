@@ -13,6 +13,13 @@ function boardTask(id: string, status = 'backlog', projectId = 'p2'): Task {
     return { id, project_id: projectId, title: id, prompt: '', status, execution_state: 'idle' } as Task;
 }
 
+function lifecycleRow(id: string, parentTaskId: string, status: string, executionState: string): Task {
+    const task = boardTask(id, status);
+    task.parent_task_id = parentTaskId || undefined;
+    task.execution_state = executionState;
+    return task;
+}
+
 async function queueModule() {
     const mod = await import('$lib/api/queue');
     return mod;
@@ -114,5 +121,125 @@ describe('the queue replayed onto a board', () => {
 
         // The in-session delete removes the card at once, so a mirror board must not keep it.
         expect(board.map(t => t.id)).toEqual(['t2']);
+    });
+
+    it('projects a queued nested pause onto the captured branch', async () => {
+        const { enqueueAction, applyQueuedActionsToBoard } = await queueModule();
+        await enqueueAction({
+            type: 'stopTask',
+            params: { projectId: 'p2', taskId: 'parent', affectedTaskIds: ['parent', 'child', 'grandchild'] },
+        });
+        const tasks = [
+            lifecycleRow('parent', '', 'in_progress', 'running'),
+            lifecycleRow('child', 'parent', 'in_progress', 'idle'),
+            lifecycleRow('grandchild', 'child', 'in_progress', 'running'),
+            lifecycleRow('other', '', 'in_progress', 'running'),
+        ];
+
+        const board = applyQueuedActionsToBoard(tasks, 'p2');
+
+        expect(board.find(t => t.id === 'parent')?.execution_state).toBe('paused');
+        expect(board.find(t => t.id === 'child')?.execution_state).toBe('paused');
+        expect(board.find(t => t.id === 'grandchild')?.execution_state).toBe('paused');
+        expect(board.find(t => t.id === 'other')?.execution_state).toBe('running');
+    });
+
+    it('projects a queued child resume through its paused parent only', async () => {
+        const { enqueueAction, applyQueuedActionsToBoard } = await queueModule();
+        await enqueueAction({
+            type: 'resumeTask',
+            params: {
+                projectId: 'p2', taskId: 'child', affectedTaskIds: ['child'],
+                ancestorTaskIds: ['parent', 'grandparent'],
+            },
+        });
+        const tasks = [
+            lifecycleRow('grandparent', '', 'review', 'paused'),
+            lifecycleRow('parent', 'grandparent', 'in_progress', 'paused'),
+            lifecycleRow('child', 'parent', 'in_progress', 'paused'),
+            lifecycleRow('sibling', 'parent', 'in_progress', 'paused'),
+        ];
+
+        const board = applyQueuedActionsToBoard(tasks, 'p2');
+
+        expect(board.find(t => t.id === 'child')?.execution_state).toBe('idle');
+        expect(board.find(t => t.id === 'parent')?.execution_state).toBe('idle');
+        expect(board.find(t => t.id === 'grandparent')?.execution_state).toBe('paused');
+        expect(board.find(t => t.id === 'sibling')?.execution_state).toBe('paused');
+    });
+
+    it('projects a queued send to a paused parent as pending work, not a running child', async () => {
+        const { enqueueAction, applyQueuedActionsToBoard } = await queueModule();
+        await enqueueAction({
+            type: 'sendTaskMessage',
+            params: {
+                projectId: 'p2', taskId: 'parent', content: 'continue',
+                affectedTaskIds: ['parent', 'child'], ancestorTaskIds: [],
+            },
+        });
+        const tasks = [
+            lifecycleRow('parent', '', 'in_progress', 'paused'),
+            lifecycleRow('child', 'parent', 'in_progress', 'paused'),
+        ];
+
+        const board = applyQueuedActionsToBoard(tasks, 'p2');
+
+        expect(board.find(t => t.id === 'parent')?.execution_state).toBe('idle');
+        expect(board.find(t => t.id === 'child')?.execution_state).toBe('idle');
+        expect(board.some(t => t.execution_state === 'running')).toBe(false);
+    });
+
+    it('leaves a queued send to a live executor as a forwarded message', async () => {
+        const { enqueueAction, applyQueuedActionsToBoard } = await queueModule();
+        await enqueueAction({
+            type: 'sendTaskMessage',
+            params: { projectId: 'p2', taskId: 'parent', content: 'continue' },
+        });
+        const tasks = [
+            lifecycleRow('parent', '', 'in_progress', 'running'),
+            lifecycleRow('child', 'parent', 'in_progress', 'paused'),
+        ];
+
+        const board = applyQueuedActionsToBoard(tasks, 'p2');
+
+        expect(board.find(t => t.id === 'parent')?.execution_state).toBe('running');
+        expect(board.find(t => t.id === 'child')?.execution_state).toBe('paused');
+    });
+
+    it('replays pause and child resume in queue order with their captured scopes', async () => {
+        const { enqueueAction, applyQueuedActionsToBoard } = await queueModule();
+        await enqueueAction({
+            type: 'stopTask',
+            params: { projectId: 'p2', taskId: 'parent', affectedTaskIds: ['parent', 'child', 'sibling'] },
+        });
+        await enqueueAction({
+            type: 'resumeTask',
+            params: { projectId: 'p2', taskId: 'child', affectedTaskIds: ['child'], ancestorTaskIds: ['parent'] },
+        });
+        const tasks = [
+            lifecycleRow('parent', '', 'in_progress', 'running'),
+            lifecycleRow('child', 'parent', 'in_progress', 'idle'),
+            lifecycleRow('sibling', 'parent', 'in_progress', 'idle'),
+        ];
+
+        const board = applyQueuedActionsToBoard(tasks, 'p2');
+
+        expect(board.find(t => t.id === 'parent')?.execution_state).toBe('idle');
+        expect(board.find(t => t.id === 'child')?.execution_state).toBe('idle');
+        expect(board.find(t => t.id === 'sibling')?.execution_state).toBe('paused');
+    });
+
+    it('keeps old queued lifecycle actions readable through the cached-tree fallback', async () => {
+        const { enqueueAction, applyQueuedActionsToBoard } = await queueModule();
+        await enqueueAction({ type: 'stopTask', params: { projectId: 'p2', taskId: 'parent' } });
+        const tasks = [
+            lifecycleRow('parent', '', 'in_progress', 'running'),
+            lifecycleRow('child', 'parent', 'in_progress', 'idle'),
+        ];
+
+        const board = applyQueuedActionsToBoard(tasks, 'p2');
+
+        expect(board.find(t => t.id === 'parent')?.execution_state).toBe('paused');
+        expect(board.find(t => t.id === 'child')?.execution_state).toBe('paused');
     });
 });
