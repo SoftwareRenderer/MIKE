@@ -462,6 +462,20 @@ export function buildEntriesFromMessages(
     return { entries, checkpointHashes };
 }
 
+/** Insert a row-backed hint at its server instant, before queued sends. */
+function placeRowBackedHint(merged: ChatEntry[], hint: ChatEntry): void {
+    const created = hint.createdAt ? Date.parse(hint.createdAt) : NaN;
+    if (!Number.isFinite(created)) {
+        merged.push(hint);
+        return;
+    }
+    const firstQueued = merged.findIndex(e => e.queued);
+    const limit = firstQueued >= 0 ? firstQueued : merged.length;
+    const later = merged.findIndex((e, index) =>
+        index < limit && !!e.createdAt && Date.parse(e.createdAt) > created);
+    merged.splice(later >= 0 ? later : limit, 0, hint);
+}
+
 /**
  * Combine the DB rows of a task with the entries the browser already shows. The DB wins for every row it has,
  * and a live entry stays only when the DB provably lacks it: a tool_call event is sent once, and the rows carry
@@ -531,6 +545,7 @@ export function mergeLoadedHistory(
         if (isRowCopy(e, dbEntries, e === lastLive)) continue;
 
         if (e.buildLog?.done) placeFinishedBuildBox(merged, e);
+        else if (e.kind === 'compaction_hint') placeRowBackedHint(merged, e);
         else merged.push(e);
     }
 

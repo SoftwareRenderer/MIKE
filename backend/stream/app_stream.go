@@ -252,8 +252,6 @@ func (asm *AppStreamManager) SetSandboxNetworkStatsProvider(fn func(projectID, t
 	asm.mu.Unlock()
 }
 
-// -- Broadcast methods --
-
 func (asm *AppStreamManager) sendBoardPayload(projectID string, frame map[string]any) {
 	asm.mu.RLock()
 	targets := asm.subscribers(projectSubs, projectID)
@@ -334,12 +332,12 @@ func (asm *AppStreamManager) sendTaskPayload(projectID, taskID string, frame map
 		settles = extractToolID(out.data)
 	}
 
-	// Handing the frame to the subscribers and adding it to the replay buffer are one step, as is taking
-	// the task (see subscribeTask). A frame therefore reaches a connection exactly once: it was buffered
-	// before that connection held the task, so the replay carries it, or it arrives over the socket.
+	// Classify before taking the hub lock. Delivery and buffering remain one locked step, so a frame
+	// reaches a connection once through replay or the socket.
+	content := contentFrame(out.data, out.bucket)
 	asm.mu.Lock()
 	asm.deliver(asm.subscribers(taskSubs, key), out.data, out.bucket)
-	asm.bufferTaskLocked(key, out.data, toolID, settles, out.bucket)
+	asm.bufferTaskLocked(key, out.data, toolID, settles, out.bucket, content)
 	asm.mu.Unlock()
 }
 
@@ -371,8 +369,6 @@ func (asm *AppStreamManager) BroadcastProjectCounts() {
 		asm.BroadcastAll(frame.data, frame.bucket)
 	}
 }
-
-// -- One-shot event broadcasts: board, explorer, diff, extension --
 
 // Broadcast sends a board_refresh event to a project and project_counts to all clients.
 func (asm *AppStreamManager) Broadcast(projectID string) {
@@ -473,7 +469,6 @@ func (asm *AppStreamManager) BroadcastTaskUpdated(projectID string, task *types.
 		"task": TaskForBrowser(task),
 	}))
 	asm.BroadcastProjectCounts()
-	// Done is the status the reading measures.
 	if task != nil && task.Status == types.StatusDone {
 		asm.broadcastStorageUsage()
 		asm.broadcastProjectTaskSpace(projectID)
