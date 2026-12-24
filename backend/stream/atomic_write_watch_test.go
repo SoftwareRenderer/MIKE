@@ -86,7 +86,7 @@ func TestProjectWatcherReportsAtomicSave(t *testing.T) {
 	}
 	events := watcherRecorder(t, dir)
 
-	if err := fsutil.WriteFileAtomic(target, []byte("saved by the editor\n")); err != nil {
+	if _, err := fsutil.WriteFileAtomic(target, []byte("saved by the editor\n")); err != nil {
 		t.Fatal(err)
 	}
 

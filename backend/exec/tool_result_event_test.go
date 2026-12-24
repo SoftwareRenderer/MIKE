@@ -227,6 +227,34 @@ func TestBuildToolResultEvent_Frame(t *testing.T) {
 	}
 }
 
+func TestWriteResultByteCountContract(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{"", "hé🙂"} {
+		t.Run(content, func(t *testing.T) {
+			n := int64(len([]byte(content)))
+			stored := toolResultData("write result", true, false, 0, &n)
+			if got, ok := stored["bytes_written"]; !ok || got != n {
+				t.Errorf("stored bytes_written = %v (present %t), want %d", got, ok, n)
+			}
+			event := buildToolResultEvent(toolResultFrame{
+				toolName: types.ToolWriteFile, success: true, rawArgs: `{"path":"note.txt","content":"` + content + `"}`, bytesWritten: &n,
+			})
+			if got, ok := event["bytes_written"]; !ok || got != n {
+				t.Errorf("event bytes_written = %v (present %t), want %d", got, ok, n)
+			}
+		})
+	}
+
+	stored := toolResultData("write failed", false, false, 0, nil)
+	if _, ok := stored["bytes_written"]; ok {
+		t.Error("an unconfirmed write persisted a byte count")
+	}
+	event := buildToolResultEvent(toolResultFrame{toolName: types.ToolWriteFile, success: false})
+	if _, ok := event["bytes_written"]; ok {
+		t.Error("an unconfirmed write emitted a byte count")
+	}
+}
+
 // lastChars returns the tail of s, for a failure message that must show what survived.
 func lastChars(s string, n int) string {
 	if len(s) > n {

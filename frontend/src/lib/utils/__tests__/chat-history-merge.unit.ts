@@ -19,7 +19,6 @@ function makeCallbacks(): StreamHandlerCallbacks {
         loadHistory: vi.fn(),
         updateActiveThread: vi.fn(),
         updateThreadUrl: vi.fn(),
-        // These drives stream a live turn; a case that means otherwise says so.
         runInFlight: () => true,
         onNewError: vi.fn(),
     };
@@ -355,6 +354,54 @@ describe('mergeLoadedHistory — identity', () => {
         const merged = mergeLoadedHistory(buildEntriesFromMessages(messages).entries, messages.map(m => m.id), live, false);
 
         expect(merged.map(e => e.id)).toEqual(['u1', 'a1', 'live-0']);
+    });
+});
+
+describe('mergeLoadedHistory — a replayed row outside the newest window', () => {
+    it('places a row-backed compaction hint by its server instant', () => {
+        const messages = [
+            { ...userRow('u1', 'older'), created_at: '2026-09-10T10:00:00Z' },
+            { ...userRow('u2', 'newer'), created_at: '2026-09-10T10:02:00Z' },
+            assistantRow('a2', { content: 'answer', created_at: '2026-09-10T10:03:00Z' }),
+        ];
+        const live = liveEntries([
+            { type: 'hint', data: {
+                id: 'hint-1', role: 'user', kind: 'compaction_hint', content: 'context hint',
+                created_at: '2026-09-10T10:01:00Z',
+            } },
+        ]);
+
+        const merged = mergeLoadedHistory(
+            buildEntriesFromMessages(messages).entries,
+            messages.map(m => m.id),
+            live,
+            true,
+        );
+
+        expect(merged.map(e => e.id)).toEqual(['u1', 'hint-1', 'u2', 'a2']);
+    });
+
+    it('keeps an unaccepted send below the hint', () => {
+        const messages = [
+            { ...userRow('u1', 'older'), created_at: '2026-09-10T10:00:00Z' },
+            { ...userRow('u2', 'newer'), created_at: '2026-09-10T10:02:00Z' },
+        ];
+        const live = liveEntries([
+            { type: 'hint', data: {
+                id: 'hint-1', role: 'user', kind: 'compaction_hint', content: 'context hint',
+                created_at: '2026-09-10T10:01:00Z',
+            } },
+        ]);
+        live.push({ id: 'queued-1', role: 'user', content: 'next', isStreaming: false, queued: true });
+
+        const merged = mergeLoadedHistory(
+            buildEntriesFromMessages(messages).entries,
+            messages.map(m => m.id),
+            live,
+            true,
+        );
+
+        expect(merged.map(e => e.id)).toEqual(['u1', 'hint-1', 'u2', 'queued-1']);
     });
 });
 

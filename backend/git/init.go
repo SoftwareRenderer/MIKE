@@ -21,7 +21,7 @@ func InitRepository(dir string, id Identity) error {
 	if _, err := Run(dir, "init"); err != nil {
 		return fmt.Errorf("git init: %w", err)
 	}
-	if err := fsutil.WriteFileAtomic(filepath.Join(dir, ReadmeName), []byte("# "+filepath.Base(dir)+"\n")); err != nil {
+	if _, err := fsutil.WriteFileAtomic(filepath.Join(dir, ReadmeName), []byte("# "+filepath.Base(dir)+"\n")); err != nil {
 		return fmt.Errorf("write %s: %w", ReadmeName, err)
 	}
 	if _, err := Run(dir, "add", ReadmeName); err != nil {
