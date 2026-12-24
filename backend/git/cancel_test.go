@@ -100,15 +100,14 @@ func TestGitConstructorSetsWaitDelay(t *testing.T) {
 	}
 }
 
-// TestCloneContextHonoursAnAlreadyCancelledContext pins that CloneContext passes its context to the
-// process, rather than building the command without one.
-func TestCloneContextHonoursAnAlreadyCancelledContext(t *testing.T) {
+// TestCloneContextWithProgressHonoursAnAlreadyCancelledContext verifies that the clone uses the caller's context.
+func TestCloneContextWithProgressHonoursAnAlreadyCancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	out, err := CloneContext(ctx, seedSourceRepo(t), filepath.Join(t.TempDir(), "dst"), nil, nil)
+	out, err := CloneContextWithProgress(ctx, seedSourceRepo(t), filepath.Join(t.TempDir(), "dst"), nil, nil)
 	if err == nil {
-		t.Fatalf("CloneContext ran a clone under an already-cancelled context (out=%q)", out)
+		t.Fatalf("CloneContextWithProgress ran a clone under an already-cancelled context (out=%q)", out)
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("error = %v, want it to wrap context.Canceled", err)

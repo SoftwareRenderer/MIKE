@@ -41,7 +41,9 @@ func TestHandleCloneStreamsProgress(t *testing.T) {
 	}
 
 	sawProgress := false
-	var lastPct int
+	sawReceived := false
+	sawRate := false
+	lastPct := -1
 	var statuses []string
 	for i, ev := range events {
 		switch ev["type"] {
@@ -54,10 +56,24 @@ func TestHandleCloneStreamsProgress(t *testing.T) {
 			if pct < 0 || pct > 100 {
 				t.Fatalf("event %d: percent out of range: %v", i, ev)
 			}
-			if int(pct) <= lastPct {
-				t.Fatalf("progress not strictly increasing at event %d: %v", i, events)
+			if int(pct) < lastPct {
+				t.Fatalf("progress decreased at event %d: %v", i, events)
 			}
 			lastPct = int(pct)
+			if value, exists := ev["received_bytes"]; exists {
+				received, ok := value.(float64)
+				if !ok || received < 0 {
+					t.Fatalf("event %d: invalid received bytes: %v", i, ev)
+				}
+				sawReceived = true
+			}
+			if value, exists := ev["bytes_per_second"]; exists {
+				rate, ok := value.(float64)
+				if !ok || rate < 0 {
+					t.Fatalf("event %d: invalid bytes per second: %v", i, ev)
+				}
+				sawRate = true
+			}
 		case "status":
 			if m, ok := ev["message"].(string); ok {
 				statuses = append(statuses, m)
@@ -71,6 +87,9 @@ func TestHandleCloneStreamsProgress(t *testing.T) {
 	}
 	if !sawProgress {
 		t.Fatal("no progress events")
+	}
+	if !sawReceived || !sawRate {
+		t.Errorf("clone stream did not carry both transfer measurements (received=%v rate=%v)", sawReceived, sawRate)
 	}
 	// A percentage says how far, never what for: the phase line the percentage came from has to
 	// reach the reader as its own frame, or the board can only show a bar with no words.

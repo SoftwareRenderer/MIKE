@@ -111,15 +111,13 @@ function refuseQueuedGitCredentials(gitUrl?: string): void {
     }
 }
 
-/** CloneEvent is one terminal event of POST /api/projects/clone, one JSON object per SSE frame. */
 type CloneEvent =
     | { type: 'status'; message: string }
-    | { type: 'progress'; percent: number }
+    | { type: 'progress'; percent: number; received_bytes?: number; bytes_per_second?: number }
     | { type: 'done'; project: Project }
     | { type: 'error'; message: string; detail: string };
 
-/** CloneUpdate is one report from a clone in flight: the percentage it reached, or the line the server said. */
-type CloneUpdate = { percent?: number; status?: string };
+type CloneUpdate = { percent?: number; receivedBytes?: number; bytesPerSecond?: number; status?: string };
 
 /** CloneFailure is a clone that stopped: `detail` is git's own output kept as lines, which a flattened sentence loses. */
 export class CloneFailure extends Error implements CloneFailureInfo {
@@ -132,10 +130,11 @@ export class CloneFailure extends Error implements CloneFailureInfo {
     }
 }
 
-/**
- * parseCloneEvent parses a single SSE `data:` frame payload from the clone endpoint. Returns null for a frame that
- * is not one of these events; `cloneProject` drops what comes back null.
- */
+function optionalCloneMeasurement(value: unknown): number | undefined {
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+}
+
+// parseCloneEvent parses one clone SSE frame; invalid or unknown frames return null.
 function parseCloneEvent(data: string): CloneEvent | null {
     if (!data.startsWith('{')) return null;
     try {
@@ -144,7 +143,12 @@ function parseCloneEvent(data: string): CloneEvent | null {
             case 'status':
                 return { type: 'status', message: String(obj.message ?? '') };
             case 'progress':
-                return { type: 'progress', percent: Number(obj.percent ?? 0) };
+                return {
+                    type: 'progress',
+                    percent: Number(obj.percent ?? 0),
+                    received_bytes: optionalCloneMeasurement(obj.received_bytes),
+                    bytes_per_second: optionalCloneMeasurement(obj.bytes_per_second),
+                };
             case 'done':
                 return { type: 'done', project: obj.project as Project };
             case 'error':
@@ -157,9 +161,7 @@ function parseCloneEvent(data: string): CloneEvent | null {
     }
 }
 
-/** cloneProject clones a repository into a new project, reporting the percentage and the server's
- *  own lines through onUpdate while online. Offline the action is queued and replayed through the
- *  synchronous create endpoint. */
+// cloneProject reports stream updates online and queues offline clones for synchronous creation.
 export async function cloneProject(
     targetDir: string,
     gitUrl: string,
@@ -211,7 +213,10 @@ async function cloneProjectRaw(
         const event = parseCloneEvent(frame.data);
         if (!event) continue;
         if (event.type === 'progress') {
-            onUpdate?.({ percent: event.percent });
+            const update: CloneUpdate = { percent: event.percent };
+            if (event.received_bytes !== undefined) update.receivedBytes = event.received_bytes;
+            if (event.bytes_per_second !== undefined) update.bytesPerSecond = event.bytes_per_second;
+            onUpdate?.(update);
         } else if (event.type === 'status') {
             if (event.message) onUpdate?.({ status: event.message });
         } else if (event.type === 'done') {
