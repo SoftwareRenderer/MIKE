@@ -231,16 +231,24 @@ func askQuestionResults(pending []types.ChatToolCall, results []toolResult) map[
 func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 	setupCopy := *shared
 	setup := &setupCopy
+	if setup.state != nil {
+		setup.state.closePreparation()
+	}
 
 	var lc *loopContext
 	defer func() {
-		close(setup.done) // signal executor exit for ForwardUserMessage type-switch
+		if setup.state != nil {
+			setup.state.closeDone()
+		} else if setup.done != nil {
+			close(setup.done)
+		}
 		// Signal exit last, even if the cleanup below panics: a caller waiting on it (StopTask) then
 		// knows every write of this defer has landed.
 		defer func() {
-			// A prepared setup carries the closure that ends the wait; a setup built without one (a test's)
-			// owns its channel outright.
-			if setup.finish != nil {
+			// Prepared setups share exit channels with executionState; test setups may own them.
+			if setup.state != nil {
+				setup.state.closeFinished()
+			} else if setup.finish != nil {
 				setup.finish()
 			} else if setup.finished != nil {
 				close(setup.finished)
@@ -930,18 +938,33 @@ func logStatsSpeed(taskID, model string, processedTokens, predictedTokens, promp
 // toolResultFrame is what one finished tool call says about itself. Each field is the frame key it is
 // written under; streamed and messageID are read only for the two tools whose output is previewed.
 type toolResultFrame struct {
-	toolID      string
-	toolName    string
-	result      string
-	success     bool
-	interrupted bool
-	duration    int64
-	args        map[string]any
-	rawArgs     string
-	path        string
-	sandbox     bool
-	streamed    bool
-	messageID   string
+	toolID       string
+	toolName     string
+	result       string
+	success      bool
+	interrupted  bool
+	duration     int64
+	args         map[string]any
+	rawArgs      string
+	path         string
+	sandbox      bool
+	streamed     bool
+	messageID    string
+	bytesWritten *int64
+}
+
+// toolResultData is the persisted tool_result shape. bytesWritten is present only when a writer confirmed it.
+func toolResultData(result string, success, interrupted bool, duration int64, bytesWritten *int64) map[string]any {
+	data := map[string]any{
+		"output":      result,
+		"success":     success,
+		"interrupted": interrupted,
+		"duration":    duration,
+	}
+	if bytesWritten != nil {
+		data["bytes_written"] = *bytesWritten
+	}
+	return data
 }
 
 // buildToolResultEvent builds the data payload of a WSTypeToolResult event. bash and read_file send a preview
@@ -969,6 +992,9 @@ func buildToolResultEvent(f toolResultFrame) map[string]any {
 		data["message_id"] = f.messageID
 	} else {
 		data["output"] = f.result
+	}
+	if f.bytesWritten != nil {
+		data["bytes_written"] = *f.bytesWritten
 	}
 
 	return data

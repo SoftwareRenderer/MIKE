@@ -11,8 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"mike/pkg/bridge/protocol"
@@ -48,9 +50,14 @@ type Client struct {
 }
 
 // pendingReq is one request that is waiting for its answer.
+type pendingResult struct {
+	frame *protocol.Frame
+	err   error
+}
+
 type pendingReq struct {
 	chunkCh   chan *protocol.Frame // chunk frames arrive here
-	done      chan *protocol.Frame // result/error frame arrives here
+	done      chan pendingResult   // result/error frame or terminal transport error arrives here
 	chunkOnce sync.Once            // prevent double-close
 	doneOnce  sync.Once            // prevent double-close
 }
@@ -69,6 +76,21 @@ func (p *pendingReq) closeDone() {
 type BashResultHolder struct {
 	outputCh chan []byte
 	exitCode chan int32
+	errMu    sync.Mutex
+	err      error
+}
+
+// Err reports a terminal transport error after the output and exit-code streams end.
+func (b *BashResultHolder) Err() error {
+	b.errMu.Lock()
+	defer b.errMu.Unlock()
+	return b.err
+}
+
+func (b *BashResultHolder) setErr(err error) {
+	b.errMu.Lock()
+	b.err = err
+	b.errMu.Unlock()
 }
 
 // NewClient creates a Client over the two pipes of a "podman exec" of the bridge: requests go to stdin,
@@ -141,12 +163,47 @@ func lspCallCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 func (c *Client) writeFrame(frame *protocol.Frame) error {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
-	return protocol.WriteFrame(c.conn, frame)
+	return transportError(protocol.WriteFrame(c.conn, frame))
 }
 
-// ErrWriteStalled reports that a frame could not be handed to the bridge before the deadline — the peer
-// stopped reading. The caller decides whether to retire the client.
-var ErrWriteStalled = errors.New("bridge write stalled past its deadline")
+// Transport errors distinguish bridge failures from application refusals.
+var (
+	ErrTransport        = errors.New("bridge transport error")
+	ErrClientClosed     = errors.New("client closed")
+	ErrConnectionClosed = errors.New("connection closed")
+	ErrBrokenPipe       = errors.New("broken pipe")
+	// ErrWriteStalled reports that a frame could not be handed to the bridge before the deadline.
+	ErrWriteStalled = errors.New("bridge write stalled past its deadline")
+)
+
+// Dispatch markers distinguish unsent requests from unknown outcomes.
+var (
+	ErrNotDispatched  = errors.New("bridge request not dispatched")
+	ErrOutcomeUnknown = errors.New("bridge outcome unknown")
+)
+
+// IsTransportError reports whether err identifies a bridge transport failure.
+func IsTransportError(err error) bool {
+	return errors.Is(err, ErrTransport) ||
+		errors.Is(err, ErrClientClosed) ||
+		errors.Is(err, ErrConnectionClosed) ||
+		errors.Is(err, ErrBrokenPipe) ||
+		errors.Is(err, ErrWriteStalled)
+}
+
+func transportError(err error) error {
+	if err == nil {
+		return nil
+	}
+	switch {
+	case errors.Is(err, io.ErrClosedPipe), errors.Is(err, syscall.EPIPE):
+		return fmt.Errorf("%w: %w", ErrBrokenPipe, err)
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, net.ErrClosed):
+		return fmt.Errorf("%w: %w", ErrConnectionClosed, err)
+	default:
+		return fmt.Errorf("%w: %w", ErrTransport, err)
+	}
+}
 
 // errStreamOverflow reports that frames arrived faster than this process could queue them. The lost bytes
 // cannot be recovered, so the request fails; a short body is not an answer.
@@ -177,7 +234,12 @@ func (c *Client) writeFrameCtx(ctx context.Context, frame *protocol.Frame) error
 // readLoop reads frames from the connection and dispatches them to pending requests and to the LSP
 // notification channel.
 func (c *Client) readLoop() {
+	var readErr error
 	defer func() {
+		if readErr == nil {
+			readErr = io.ErrUnexpectedEOF
+		}
+		terminal := transportError(readErr)
 		c.mu.Lock()
 		// The connection is marked dead before the errors are delivered: a request that arrives after
 		// this point fails fast (see `waitForCtx()`) instead of being registered as pending and waiting
@@ -185,7 +247,7 @@ func (c *Client) readLoop() {
 		close(c.readDone)
 		for _, p := range c.pending {
 			select {
-			case p.done <- protocol.NewError(0, "connection closed"):
+			case p.done <- pendingResult{err: terminal}:
 			default:
 			}
 			p.closeChunk()
@@ -197,7 +259,8 @@ func (c *Client) readLoop() {
 	for {
 		frame, err := protocol.ReadFrame(c.conn)
 		if err != nil {
-			return // connection closed
+			readErr = err
+			return
 		}
 
 		c.mu.Lock()
@@ -213,7 +276,7 @@ func (c *Client) readLoop() {
 					logging.For(logging.Bridge).Warnf("chunk channel full for MsgID=%d, failing the request", frame.MsgID)
 					p.closeChunk()
 					select {
-					case p.done <- protocol.NewError(frame.MsgID, errStreamOverflow.Error()):
+					case p.done <- pendingResult{frame: protocol.NewError(frame.MsgID, errStreamOverflow.Error())}:
 					default:
 					}
 					delete(c.pending, frame.MsgID)
@@ -221,7 +284,7 @@ func (c *Client) readLoop() {
 			case protocol.TypeResult, protocol.TypeError:
 				p.closeChunk()
 				select {
-				case p.done <- frame:
+				case p.done <- pendingResult{frame: frame}:
 				default:
 				}
 			}
@@ -284,7 +347,7 @@ func (c *Client) waitForCtx(ctx context.Context, frame *protocol.Frame, timeout 
 				return nil, nil, fmt.Errorf("%w: stream carried %d bytes, limit %d",
 					protocol.ErrResponseTooLarge, chunkBytes, protocol.MaxReadBytes)
 			}
-		case final := <-p.done:
+		case result, ok := <-p.done:
 			// readLoop closes the chunk channel before it answers, so a chunk still queued here belongs to
 			// this body: returning on the answer alone can hand back a prefix of a streamed file as a
 			// success.
@@ -295,7 +358,11 @@ func (c *Client) waitForCtx(ctx context.Context, frame *protocol.Frame, timeout 
 				return nil, nil, fmt.Errorf("%w: stream carried %d bytes, limit %d",
 					protocol.ErrResponseTooLarge, chunkBytes, protocol.MaxReadBytes)
 			}
+			final, err := pendingFrame(result, ok)
 			c.cleanup(msgID)
+			if err != nil {
+				return nil, chunks, err
+			}
 			return final, chunks, nil
 		case <-timeoutC:
 			c.cleanup(msgID)
@@ -311,8 +378,12 @@ waitDone:
 	// cancellation here and never returned, which is what the caller wants: a cancelled call has nothing
 	// downstream that reads a partial stream.
 	select {
-	case final := <-p.done:
+	case result, ok := <-p.done:
+		final, err := pendingFrame(result, ok)
 		c.cleanup(msgID)
+		if err != nil {
+			return nil, chunks, err
+		}
 		return final, chunks, nil
 	case <-timeoutC:
 		c.cleanup(msgID)
@@ -321,6 +392,16 @@ waitDone:
 		c.cleanup(msgID)
 		return nil, nil, ctx.Err()
 	}
+}
+
+func pendingFrame(result pendingResult, ok bool) (*protocol.Frame, error) {
+	if result.err != nil {
+		return nil, result.err
+	}
+	if !ok || result.frame == nil {
+		return nil, ErrConnectionClosed
+	}
+	return result.frame, nil
 }
 
 // drainQueued collects the frames a chunk channel still holds. Receiving from a closed channel yields its
@@ -350,16 +431,16 @@ func drainQueued(ch chan *protocol.Frame, into []*protocol.Frame) ([]*protocol.F
 func (c *Client) register(msgID uint32) (*pendingReq, error) {
 	p := &pendingReq{
 		chunkCh: make(chan *protocol.Frame, 64),
-		done:    make(chan *protocol.Frame, 1),
+		done:    make(chan pendingResult, 1),
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return nil, errors.New("client closed")
+		return nil, ErrClientClosed
 	}
 	if c.readDoneClosed() {
-		return nil, errors.New("connection closed")
+		return nil, ErrConnectionClosed
 	}
 	c.pending[msgID] = p
 	return p, nil
@@ -477,14 +558,14 @@ func (c *Client) Bash(ctx context.Context, command string, timeout int64) (*Bash
 		// the end of the output rather than wait on a channel nobody writes.
 		close(holder.outputCh)
 		close(holder.exitCode)
-		return nil, err
+		return nil, fmt.Errorf("%w: %w", ErrNotDispatched, err)
 	}
 
 	if err := c.writeFrame(frame); err != nil {
 		c.cleanup(msgID)
 		close(holder.outputCh)
 		close(holder.exitCode)
-		return nil, fmt.Errorf("send bash request: %w", err)
+		return nil, fmt.Errorf("send bash request: %w: %w", ErrOutcomeUnknown, err)
 	}
 
 	// The agent kills the command only when it receives this frame, and nothing waits for the answer.
@@ -517,7 +598,13 @@ func (c *Client) Bash(ctx context.Context, command string, timeout int64) (*Bash
 			case chunk, ok := <-p.chunkCh:
 				if !ok {
 					select {
-					case final := <-p.done:
+					case result, ok := <-p.done:
+						final, err := pendingFrame(result, ok)
+						if err != nil {
+							holder.setErr(fmt.Errorf("%w: %w", ErrOutcomeUnknown, err))
+							holder.exitCode <- 1
+							return
+						}
 						if final.Type == protocol.TypeResult {
 							result, err := protocol.ParseBashResult(final.Payload)
 							if err != nil {

@@ -6,21 +6,13 @@ import (
 	"mike/pkg/logging"
 )
 
-// The cleanup that runs when a task loop exits.
-// The order is a contract:
+// executeTask cleanup order is a contract: done signal, session cost, task slot, panic recovery,
+// setup removal, ports, then the finished signal last. executionState.closeDone and closeFinished
+// provide the signals for prepared runs; test setups may close their own channels. recover stays in
+// the deferred closure to report the correct unwound function.
 //
-//  1. close(setup.done)          — stop taking user messages
-//  2. persistSessionCost         — save accumulated cost
-//  3. releaseTaskSlot            — release per-provider running-task slot
-//  4. recoverTaskFromPanic       — handle panics and transition row state
-//  5. forgetTaskSetup            — drop tasks-map entry if not an agent
-//  6. releaseAssignedPorts       — clear host port forwards
-//  7. close(setup.finished)      — LAST, signal that all writes above have landed
-//
-// recover() stays in executeTask's deferred closure to report the correct unwound function.
-//
-// The stream and sandbox container are not cleaned up here: the broadcaster lives until
-// clients disconnect, and the container lives until task deletion or memory supervisor reclaim.
+// The stream and sandbox container are not cleaned up here: the broadcaster lives until clients
+// disconnect, and the container lives until task deletion or memory supervisor reclaim.
 
 // persistSessionCost writes the run's accumulated price to the row. It runs after every priced call, not
 // only at the ordered exit above: a chat that reopens a task reads the badge from the row, and a loop

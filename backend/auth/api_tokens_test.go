@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"errors"
 	"strings"
@@ -61,7 +62,9 @@ func TestAPITokenIssueAndValidate(t *testing.T) {
 
 	// Only the digest is on disk, so the row cannot be replayed as the credential.
 	var stored string
-	if err := s.QueryRow(`SELECT token_hash FROM api_tokens WHERE id = ?`, issued.ID).Scan(&stored); err != nil {
+	if err := s.QueryRow(`SELECT token_hash FROM api_tokens WHERE id = ?`, func(row *sql.Row) error {
+		return row.Scan(&stored)
+	}, issued.ID); err != nil {
 		t.Fatalf("read row: %v", err)
 	}
 	sum := sha256.Sum256([]byte(secret))

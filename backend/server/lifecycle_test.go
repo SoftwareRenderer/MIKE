@@ -27,7 +27,7 @@ func TestShutdownOrderIsWhatWeDeclared(t *testing.T) {
 			t.Errorf("stage %d has no name; add it to stageNames", int(st))
 			continue
 		}
-		if err := s.reg(st, stageNames[st], record(stageNames[st]))(); err != nil {
+		if err := s.reg(st, stageNames[st], record(stageNames[st])); err != nil {
 			t.Fatalf("register %s: %v", stageNames[st], err)
 		}
 	}
@@ -67,10 +67,10 @@ func TestShutdownOrderIsWhatWeDeclared(t *testing.T) {
 func TestRegistrationRefusesAStepItCannotRun(t *testing.T) {
 	t.Run("the same stage twice", func(t *testing.T) {
 		s := &Server{}
-		if err := s.reg(stageDatabase, "database", func() {})(); err != nil {
+		if err := s.reg(stageDatabase, "database", func() {}); err != nil {
 			t.Fatalf("first registration: %v", err)
 		}
-		err := s.reg(stageDatabase, "database", func() {})()
+		err := s.reg(stageDatabase, "database", func() {})
 		if err == nil {
 			t.Fatal("a second registration of the same stage was accepted")
 		}
@@ -79,9 +79,22 @@ func TestRegistrationRefusesAStepItCannotRun(t *testing.T) {
 		}
 	})
 
+	t.Run("an invalid stage", func(t *testing.T) {
+		for _, st := range []stage{-1, stageCount} {
+			s := &Server{}
+			err := s.reg(st, "invalid", func() {})
+			if err == nil {
+				t.Fatalf("stage %d was accepted", st)
+			}
+			if !strings.Contains(err.Error(), "outside the declared sequence") {
+				t.Errorf("stage %d error = %v, want an invalid-stage refusal", st, err)
+			}
+		}
+	})
+
 	t.Run("a nil step", func(t *testing.T) {
 		s := &Server{}
-		err := s.reg(stageTerminalSessions, "terminal sessions", nil)()
+		err := s.reg(stageTerminalSessions, "terminal sessions", nil)
 		if err == nil {
 			t.Fatal("a nil step was accepted")
 		}
@@ -94,12 +107,28 @@ func TestRegistrationRefusesAStepItCannotRun(t *testing.T) {
 	})
 }
 
+func TestCleanupFailedConstructionRunsShutdownAndStoreClose(t *testing.T) {
+	s := &Server{}
+	var ran []string
+	if err := s.reg(stageDetachedWork, "detached work", func() { ran = append(ran, "detached") }); err != nil {
+		t.Fatalf("register detached work: %v", err)
+	}
+	if err := s.reg(stageDatabase, "database", func() { ran = append(ran, "database") }); err != nil {
+		t.Fatalf("register database: %v", err)
+	}
+
+	cleanupFailedConstruction(s, func() { ran = append(ran, "store") })
+	if got, want := strings.Join(ran, ","), "detached,database,store"; got != want {
+		t.Errorf("cleanup order = %q, want %q", got, want)
+	}
+}
+
 // TestShutdownRunsOnlyWhatWasRegistered skips a component a test never built, which has no step, rather than
 // failing the sequence.
 func TestShutdownRunsOnlyWhatWasRegistered(t *testing.T) {
 	var ran []string
 	s := &Server{}
-	if err := s.reg(stageTerminalSessions, "terminal sessions", func() { ran = append(ran, "terminal sessions") })(); err != nil {
+	if err := s.reg(stageTerminalSessions, "terminal sessions", func() { ran = append(ran, "terminal sessions") }); err != nil {
 		t.Fatalf("register: %v", err)
 	}
 	if err := s.Shutdown(); err != nil {
@@ -160,7 +189,9 @@ func TestShutdownCancelsTheBaseForEverythingStillRunning(t *testing.T) {
 	// The server owns this base; Shutdown() is its only cancellation, not the test's end.
 	base, cancel := context.WithCancel(context.Background())
 	s.base, s.baseCancel = base, cancel
-	s.reg(stageDetachedWork, "detached work", cancel)
+	if err := s.reg(stageDetachedWork, "detached work", cancel); err != nil {
+		t.Fatalf("register detached work: %v", err)
+	}
 
 	detached, _ := s.Detached()
 	if detached.Err() != nil {

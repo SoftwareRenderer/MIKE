@@ -143,7 +143,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 				}
 			}
 			if path != "" {
-				te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolProgress, Data: map[string]any{"tool_id": tc.ID, "bytes_written": len(tc.Function.Arguments), "path": path}})
+				te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolProgress, Data: map[string]any{"tool_id": tc.ID, "path": path}})
 			}
 		}
 		// Persist the tool_call message before execution, so it survives a page refresh. ToolResult stays
@@ -182,6 +182,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 		// ask is written inside the protected closure below: a panic there leaves the call failed with no
 		// question to settle.
 		var ask *mcpAsk
+		var bytesWritten *int64
 		toolStart := time.Now()
 		streamed := false
 		// skipped: nothing ran, so nothing was committed, touched or put up for review.
@@ -208,7 +209,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 			// runToolProtected holds the worktree lock for this block and turns a panic into a failed result,
 			// so the tool_result below is always sent and stored.
 			result, success = te.runToolProtected(setup.task.ID, tc.Function.Name, func() (string, bool) {
-				result, success, asked := te.executeToolAsking(toolCtx, tc.Function.Name, args, setup.worktreePath, setup.task, state, func(toolID string, text string) {
+				result, success, ask, bytesWritten = te.executeToolAsking(toolCtx, tc.Function.Name, args, setup.worktreePath, setup.task, state, func(toolID string, text string) {
 					streamed = true
 					te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolOutput, Data: map[string]any{"tool_id": tc.ID, "text": text}})
 				})
@@ -225,13 +226,15 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 				case types.ToolBash:
 					lc.noteShellMayHaveChangedFiles()
 				}
-				ask = asked
 				return result, success
 			})
 			if interrupted() {
 				// A killed call answers what a skipped one does, and its partial output goes with the stop.
 				result, success, wasInterrupted = interruptedToolResult, false, true
 			}
+		}
+		if !success || wasInterrupted {
+			bytesWritten = nil
 		}
 		toolDuration := time.Since(toolStart).Milliseconds()
 		result = toolResultText(result)
@@ -240,17 +243,12 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 			toolID: tc.ID, toolName: tc.Function.Name, result: result, success: success,
 			interrupted: wasInterrupted, duration: toolDuration, args: args,
 			rawArgs: tc.Function.Arguments, path: extractPathFromArgs(tc.Function.Arguments),
-			sandbox: isSandboxed, streamed: streamed, messageID: toolCallMsgID,
+			sandbox: isSandboxed, streamed: streamed, messageID: toolCallMsgID, bytesWritten: bytesWritten,
 		})})
-		toolResults = append(toolResults, toolResult{toolCallID: tc.ID, output: result, messageID: toolCallMsgID, args: args, rawArgs: tc.Function.Arguments, success: success, duration: toolDuration, mcpAsk: ask})
+		toolResults = append(toolResults, toolResult{toolCallID: tc.ID, output: result, messageID: toolCallMsgID, args: args, rawArgs: tc.Function.Arguments, success: success, duration: toolDuration, mcpAsk: ask, bytesWritten: bytesWritten})
 
 		// Update tool_call message with result after execution completes.
-		resultJSON, _ := json.Marshal(map[string]any{
-			"output":      result,
-			"success":     success,
-			"interrupted": wasInterrupted,
-			"duration":    toolDuration,
-		})
+		resultJSON, _ := json.Marshal(toolResultData(result, success, wasInterrupted, toolDuration, bytesWritten))
 		if err := te.store.UpdateTaskMessageToolResult(toolCallMsgID, string(resultJSON)); err != nil {
 			// The row keeps an empty result, which the chat renders as still running.
 			logging.For(logging.Tools).Warnf("FAILED to persist tool_result for msg=%s tool=%s: %v", toolCallMsgID, tc.Function.Name, err)
@@ -345,7 +343,7 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 					// Re-broadcast so the UI shows the answer in place.
 					te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolResult, Data: buildToolResultEvent(toolResultFrame{
 						toolID: tr.toolCallID, toolName: name, result: tr.output, success: tr.success,
-						duration: tr.duration, args: tr.args, rawArgs: tr.rawArgs, messageID: tr.messageID,
+						duration: tr.duration, args: tr.args, rawArgs: tr.rawArgs, messageID: tr.messageID, bytesWritten: tr.bytesWritten,
 					})})
 				}
 				autoAnswered = !unanswered

@@ -61,8 +61,25 @@ func NewStore(dbPath string) (*Store, error) {
 	}
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
+		if db != nil {
+			_ = db.Close()
+		}
 		return nil, fmt.Errorf("open db: %w", err)
 	}
+	return initStore(db, dbPath)
+}
+
+// initStore closes db if initialization fails.
+func initStore(db *sql.DB, dbPath string) (s *Store, retErr error) {
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		if err := db.Close(); err != nil {
+			logging.For(logging.Store).Warnf("close database after initialization failure: %v", err)
+		}
+	}()
+
 	// One connection, so PRAGMA settings (foreign_keys, journal_mode) apply to all operations.
 	// s.mu already serializes access, so pooling adds nothing.
 	db.SetMaxOpenConns(1)
@@ -85,7 +102,7 @@ func NewStore(dbPath string) (*Store, error) {
 	if err := ensureIncrementalAutovacuum(db); err != nil {
 		logging.For(logging.Store).Warnf("database is not in incremental autovacuum: %v", err)
 	}
-	s := &Store{db: db}
+	s = &Store{db: db}
 	var added []string
 	for _, init := range []struct {
 		label string
@@ -170,18 +187,26 @@ func (s *Store) Exec(query string, args ...any) (sql.Result, error) {
 	return s.db.Exec(query, args...)
 }
 
-// Query runs a raw SQL query that returns rows. See Exec.
-func (s *Store) Query(query string, args ...any) (*sql.Rows, error) {
+// Query runs scan while holding the read lock and closes rows before unlocking.
+func (s *Store) Query(query string, scan func(*sql.Rows) error, args ...any) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.db.Query(query, args...)
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	if err := scan(rows); err != nil {
+		return err
+	}
+	return rows.Err()
 }
 
-// QueryRow runs a raw SQL query that returns a single row. See Exec.
-func (s *Store) QueryRow(query string, args ...any) *sql.Row {
+// QueryRow runs scan with the row under the read lock; the callback must call Scan.
+func (s *Store) QueryRow(query string, scan func(*sql.Row) error, args ...any) error {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.db.QueryRow(query, args...)
+	return scan(s.db.QueryRow(query, args...))
 }
 
 // initSchema runs the DDL, which creates what is missing and adds columns to tables that predate this

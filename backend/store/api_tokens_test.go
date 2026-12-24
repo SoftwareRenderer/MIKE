@@ -28,7 +28,9 @@ func TestAPITokenStoresOnlyTheDigest(t *testing.T) {
 	wantHash := hex.EncodeToString(sum[:])
 
 	var stored string
-	if err := s.QueryRow(`SELECT token_hash FROM api_tokens WHERE id = ?`, "tok-1").Scan(&stored); err != nil {
+	if err := s.QueryRow(`SELECT token_hash FROM api_tokens WHERE id = ?`, func(row *sql.Row) error {
+		return row.Scan(&stored)
+	}, "tok-1"); err != nil {
 		t.Fatalf("read token_hash: %v", err)
 	}
 	if stored != wantHash {

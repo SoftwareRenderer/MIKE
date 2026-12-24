@@ -1217,7 +1217,10 @@ const catalog = {
     'app.task.subtasksAutoMergeDesc': 'Subtasks created under this task will auto-merge into it',
     'app.task.autoStartFailed': 'Task created, but auto-start failed.',
     'app.task.createFailed': 'Could not create task: {error}',
+    'app.task.finalizeFilesFailed': 'The selected files could not be attached to the new task.',
+    'app.task.retryFiles': 'Retry file attachment',
     'app.task.queuedOffline': 'Offline — task creation and start are queued. It will run once you are back online.',
+    'app.task.filesQueuedOffline': 'Offline — file attachment is queued. It will finish once you are back online.',
     'app.task.discardTitle': 'Discard task?',
     'app.task.discardMessage': 'Your task description has not been saved. If you close now, your changes will be lost.',
 
@@ -1612,6 +1615,11 @@ const catalog = {
     'attachments.truncatedText': '… {kb} KB of {name} not included',
     'attachments.uploadedFile': 'Uploaded {name} to {path}',
     'attachments.uploadFailed': 'Could not upload {name}',
+    'attachments.deferFailed': 'Could not keep {name} for the new task',
+    'attachments.fileEmpty': 'Could not keep {name}: the file is empty',
+    'attachments.fileTooLarge': 'Could not keep {name}: it exceeds the {limit} MB file limit',
+    'attachments.pendingFilesMissing': 'The selected files are no longer available for this task.',
+    'attachments.initialMessageMissing': 'The new task has no opening message to attach the files to.',
     'attachments.fileNeedsTask': {
         one: '{count} file needs a running task to be attached to',
         other: '{count} files need a running task to be attached to',

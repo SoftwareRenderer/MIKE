@@ -57,14 +57,6 @@ export type DecodeImage = (file: File) => Promise<DecodedImage | null>;
  */
 const ATTACHABLE_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
-/**
- * ATTACHABLE_IMAGE_ACCEPT is that set in the form a picker's `accept` takes. Only a surface that can carry
- * *nothing else* uses it: a message input classifies whatever arrives (image, inlined text, or a file
- * written into the task's environment), so restricting its picker would grey out entries the handler already
- * understands. The create-task modal has no environment to upload into, so its picker offers images only.
- */
-export const ATTACHABLE_IMAGE_ACCEPT = [...ATTACHABLE_IMAGE_TYPES].join(',');
-
 /** TEXT_APPLICATION_TYPES are the `application/*` types whose bytes are text; anything else there is a file. */
 const TEXT_APPLICATION_TYPES = new Set([
     'application/json',

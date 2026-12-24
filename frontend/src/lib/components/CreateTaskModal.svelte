@@ -2,10 +2,11 @@
     import { onMount } from 'svelte';
     import type { Provider, Task } from '$lib/types';
     import { AGENT_URL_PREFIX, isAgentProvider } from '$lib/types';
-    import { createTask, getTask, enqueueAction, getOfflineStatus, generateId, startTask, isTransientError, getLocalBranches } from '$lib/api';
+    import { createTask, getTask, enqueueAction, getOfflineStatus, generateId, startTask, isTransientError, getLocalBranches, flushQueueNow, getDroppedActions } from '$lib/api';
     import { appStore, uiStore, dialogStore, removeTaskFromBoard, updateTaskInBoard, appendTaskToBoard } from '$lib/stores';
     import { t } from '$lib/i18n';
-    import { ATTACHABLE_IMAGE_ACCEPT, imageSrc } from '$lib/utils/attachments';
+    import { imageSrc } from '$lib/utils/attachments';
+    import { savePendingCreateFiles, setPendingCreateTaskId, clearPendingCreateFiles, type PendingCreateFile } from '$lib/storage';
     import { useImageAttachments } from '$lib/composables/use-image-attachments.svelte';
     import BaseModal from './BaseModal.svelte';
     import ModelSelector from './Chat/ModelSelector.svelte';
@@ -81,6 +82,7 @@
     // replaces it (see utils/subtask-status).
     let parentStatus = $state<string | undefined>(undefined);
     let attachments = $state<Array<{ mimeType: string; data: string }>>([]);
+    let pendingFiles = $state.raw<PendingCreateFile[]>([]);
     let fileInput: HTMLInputElement | null = $state(null);
 
     let branchDraft = $state('');
@@ -114,11 +116,18 @@
         setValue: (v) => { prompt = v; },
         held: () => attachments.length,
         addImages: (accepted) => { attachments = [...attachments, ...accepted]; },
+        deferFile: (file) => {
+            pendingFiles = [...pendingFiles, { id: generateId(), name: file.name, file }];
+        },
         hasTask: () => false,
     });
 
     function removeAttachment(index: number) {
         attachments = attachments.filter((_, i) => i !== index);
+    }
+
+    function removePendingFile(id: string) {
+        pendingFiles = pendingFiles.filter(file => file.id !== id);
     }
 
     let providers: Provider[] = $state([]);
@@ -246,8 +255,21 @@
         const startWhenCreated = autoStart;
         if (!projectId || !prompt.trim()) return;
         loading = true;
+        const id = generateId();
+        const hasPendingFiles = pendingFiles.length > 0;
+        const finalizationId = hasPendingFiles ? generateId() : '';
+        const originalPrompt = prompt.trim();
+        const originalAttachments = attachments.map(att => ({ ...att }));
+        if (hasPendingFiles) {
+            const saved = await savePendingCreateFiles(id, pendingFiles);
+            if (!saved) {
+                loading = false;
+                dialogStore.showToast(t('attachments.deferFailed', { name: pendingFiles[0]?.name ?? '' }), 'error');
+                return;
+            }
+        }
         const taskData: Record<string, unknown> = {
-            prompt: prompt.trim(),
+            prompt: originalPrompt,
             auto_commit: autoMerge, // auto-commit is prerequisite for auto-merge
             operating_mode: operatingMode,
             auto_merge: autoMerge,
@@ -256,8 +278,8 @@
         if (!parentId && branchDraft.trim()) {
             taskData.base_ref = branchDraft.trim();
         }
-        if (attachments.length > 0) {
-            taskData.attachments = JSON.stringify(attachments);
+        if (originalAttachments.length > 0) {
+            taskData.attachments = JSON.stringify(originalAttachments);
         }
         if (selectedModel) taskData.model_name = selectedModel;
         if (selectedUrl) taskData.llama_server_url = selectedUrl;
@@ -268,22 +290,32 @@
         taskData.status = subtaskStatusFor(parentStatus);
 
         const isOfflineNow = getOfflineStatus();
-        // The card is drawn at once, so the modal closes at once.
-        const id = generateId();
         // The optimistic id travels in taskData so getQueuedTaskIds() can find it.
-        const taskDataWithId = { ...taskData, id, title: (taskData.prompt as string)?.slice(0, 80) || '' };
+        const taskDataWithId = { ...taskData, id, title: originalPrompt.slice(0, 80) || '' };
         // Same column as the reply will use, plus the badge that goes with it.
         const optimisticTask = { ...taskDataWithId, execution_state: subtaskExecutionStateFor(parentStatus), created_at: new Date().toISOString(), queued: true } as any;
+        const finalizeParams = {
+            projectId,
+            taskId: id,
+            clientTaskId: id,
+            finalizationId,
+            prompt: originalPrompt,
+            attachments: originalAttachments,
+            startWhenCreated,
+        };
 
-        const queueStartIfEnabled = async () => {
-            if (startWhenCreated) {
+        // Finalization owns the optional start so a refused upload cannot start the task.
+        const queueFollowingCreate = async () => {
+            if (hasPendingFiles) {
+                await enqueueAction({ type: 'finalizeCreateTask', params: finalizeParams });
+            } else if (startWhenCreated) {
                 await enqueueAction({ type: 'startTask', params: { projectId, taskId: id } });
             }
         };
         if (isOfflineNow) {
             const queued = await enqueueAction({ type: 'createTask', params: { projectId, taskData: taskDataWithId, clientToken: id } });
             (optimisticTask as any).actionId = queued.id;
-            await queueStartIfEnabled();
+            await queueFollowingCreate();
         }
         appendTaskToBoard(appStore, optimisticTask);
         uiStore.showCreateTask = false;
@@ -292,9 +324,7 @@
         loading = false;
 
         if (isOfflineNow) {
-            // The line-task flow always announces the queue; the board announces only when a start is
-            // queued with the create.
-            if (lineTaskFlow || startWhenCreated) {
+            if (lineTaskFlow || startWhenCreated || hasPendingFiles) {
                 dialogStore.showToast(t('app.task.queuedOffline'));
             }
             return;
@@ -307,25 +337,60 @@
             if (!isTransientError(err)) {
                 const reason = err instanceof Error ? err.message : String(err);
                 removeTaskFromBoard(appStore, id);
+                if (hasPendingFiles) await clearPendingCreateFiles(id);
                 dialogStore.showToast(t('app.task.createFailed', { error: reason }), 'error');
                 return;
             }
             // Nothing marks the app offline here: the failed request already reported its own reason.
             const queued = await enqueueAction({ type: 'createTask', params: { projectId, taskData: taskDataWithId, clientToken: id } });
             (optimisticTask as any).actionId = queued.id;
-            await queueStartIfEnabled();
+            await queueFollowingCreate();
             if (announceOffline) dialogStore.showToast(t('app.task.queuedOffline'));
+        };
+
+        const finalizeCreatedTask = async (realTask: Task) => {
+            if (!hasPendingFiles) {
+                startTaskIfEnabled(projectId, realTask.id, startWhenCreated);
+                return;
+            }
+            await setPendingCreateTaskId(id, realTask.id);
+            await enqueueAction({
+                type: 'finalizeCreateTask',
+                params: { ...finalizeParams, taskId: realTask.id },
+            });
+            await flushQueueNow();
+            const refused = getDroppedActions().find(action =>
+                action.type === 'finalizeCreateTask' && action.params.clientTaskId === id);
+            if (refused) {
+                dialogStore.showToast(t('app.task.finalizeFilesFailed'), 'error', undefined, {
+                    label: t('app.task.retryFiles'),
+                    run: () => {
+                        void enqueueAction({
+                            type: 'finalizeCreateTask',
+                            params: { ...finalizeParams, taskId: realTask.id },
+                        }).then(() => flushQueueNow());
+                    },
+                });
+            } else if (getOfflineStatus()) {
+                dialogStore.showToast(t('app.task.filesQueuedOffline'));
+            }
         };
 
         if (lineTaskFlow) {
             // The line-task variant needs the real id to open the floating task.
+            let realTask: Task;
             try {
-                const realTask = await createTask(projectId, taskData, id);
-                replaceOptimisticTask(id, realTask);
-                startTaskIfEnabled(projectId, realTask.id, startWhenCreated);
-                onOpenTask?.(realTask);
+                realTask = await createTask(projectId, taskData, id);
             } catch (err) {
                 await handleCreateFailure(err, true);
+                return;
+            }
+            replaceOptimisticTask(id, realTask);
+            onOpenTask?.(realTask);
+            try {
+                await finalizeCreatedTask(realTask);
+            } catch {
+                dialogStore.showToast(t('app.task.finalizeFilesFailed'), 'error');
             }
             return;
         }
@@ -335,8 +400,14 @@
         // already holds it.
         createTask(projectId, taskData, id).then((realTask) => {
             replaceOptimisticTask(id, realTask);
-            startTaskIfEnabled(projectId, realTask.id, startWhenCreated);
-        }).catch((err) => handleCreateFailure(err, startWhenCreated));
+            if (hasPendingFiles) {
+                void finalizeCreatedTask(realTask).catch(() => {
+                    dialogStore.showToast(t('app.task.finalizeFilesFailed'), 'error');
+                });
+            } else {
+                startTaskIfEnabled(projectId, realTask.id, startWhenCreated);
+            }
+        }).catch((err) => handleCreateFailure(err, startWhenCreated || hasPendingFiles));
     }
 
     /**
@@ -344,7 +415,7 @@
      * description is not blank, and answers true when the modal may close.
      */
     async function requestClose(): Promise<boolean> {
-        if (prompt.trim()) {
+        if (prompt.trim() || pendingFiles.length > 0) {
             if (dialogStore.confirmationSlot.pending) return false;
             const confirmed = await dialogStore.showConfirm({
                 title: t('app.task.discardTitle'),
@@ -358,6 +429,7 @@
     }
 
     function closeModal() {
+        pendingFiles = [];
         onClose();
     }
 
@@ -386,7 +458,7 @@
     <label for="task-description">
         <span class="label-row">
             {t('app.task.description')}
-            <button type="button" class="btn-attach" onclick={() => fileInput?.click()} aria-label={t('chat.common.attachImage')} title={t('chat.common.attachImage')}>
+            <button type="button" class="btn-attach" onclick={() => fileInput?.click()} aria-label={t('chat.common.attachFile')} title={t('chat.common.attachFile')}>
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/>
                 </svg>
@@ -402,11 +474,21 @@
                 {/each}
             </div>
         {/if}
+        {#if pendingFiles.length > 0}
+            <div class="task-attachments pending-files">
+                {#each pendingFiles as pending (pending.id)}
+                    <div class="task-attachment-chip pending-file-chip" title={pending.name}>
+                        <span class="pending-file-name">{pending.name}</span>
+                        <button class="remove-attachment" onclick={() => removePendingFile(pending.id)} aria-label={t('app.remove')} title={t('app.remove')}>&times;</button>
+                    </div>
+                {/each}
+            </div>
+        {/if}
         <textarea bind:this={promptTextarea} id="task-description" class="image-drop-target" class:is-drop-target={intake.isOver} bind:value={prompt} placeholder={t('app.task.descriptionPlaceholder')} rows="5" required oninput={() => { handlePromptInput(); mention.handleInput(); }} onkeydown={handlePromptKeydown} onpaste={intake.handlePaste} ondragenter={intake.handleDragEnter} ondragover={intake.handleDragOver} ondragleave={intake.handleDragLeave} ondrop={intake.handleDrop}></textarea>
         <!-- Anchor for sandboxed UI extensions (e.g. GitHub issue importer) -->
         <div class="ext-anchor" {@attach mountCreateTaskFrame()}></div>
     </label>
-    <input type="file" accept={ATTACHABLE_IMAGE_ACCEPT} multiple bind:this={fileInput} onchange={intake.handlePicked} style="display:none" />
+    <input type="file" multiple bind:this={fileInput} onchange={intake.handlePicked} style="display:none" />
     {#if hasProviders}
         <div class="model-select-row">
             <span id="model-label" class="model-label" style="margin:0">{t('app.model')}</span>
@@ -542,6 +624,20 @@
         width: 100%;
         height: 100%;
         object-fit: cover;
+    }
+    .pending-file-chip {
+        width: auto;
+        max-width: 220px;
+        height: 32px;
+        display: flex;
+        align-items: center;
+        padding: 4px 22px 4px 8px;
+    }
+    .pending-file-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: var(--text-sm);
     }
     .task-attachment-chip .remove-attachment {
         position: absolute;

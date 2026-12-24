@@ -51,6 +51,8 @@ type mergeOrchestrator struct {
 	// remoteOf names the repository a project's origin points at. Production reads it with git; a test
 	// answers the name it wants.
 	remoteOf func(dir string) (git.Remote, bool)
+	// detached parents network work beyond the initiating request.
+	detached func() (context.Context, context.CancelFunc)
 	// Tasks whose merge conflict came from a commit-and-done click. In-memory because only the
 	// click knows it was a click; a conflict found at task start means "keep working".
 	commitDone struct {
@@ -76,6 +78,7 @@ func (te *TaskExecutor) newMergeOrchestrator() *mergeOrchestrator {
 		secrets:            te.secrets,
 		openPR:             te.openPR,
 		remoteOf:           git.OriginRemote,
+		detached:           te.detached,
 	}
 	m.commitDone.tasks = make(map[string]struct{})
 	return m
@@ -119,8 +122,8 @@ func (te *TaskExecutor) GenerateCommitMessage(ctx context.Context, task *types.T
 }
 
 // StreamCommitMessage streams the generated commit message as SSE events.
-func (te *TaskExecutor) StreamCommitMessage(s *httputil.SSE, taskID string, task *types.Task) {
-	te.merge.StreamCommitMessage(s, taskID, task)
+func (te *TaskExecutor) StreamCommitMessage(ctx context.Context, s *httputil.SSE, taskID string, task *types.Task) {
+	te.merge.StreamCommitMessage(ctx, s, taskID, task)
 }
 
 // branchChildFrom settles the branch a task forks from; "" means the project baseline. It reads the
@@ -414,7 +417,7 @@ func (m *mergeOrchestrator) generateCommitMessageLLM(ctx context.Context, task *
 }
 
 // StreamCommitMessage streams the message as SSE events.
-func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, task *types.Task) {
+func (m *mergeOrchestrator) StreamCommitMessage(ctx context.Context, s *httputil.SSE, taskID string, task *types.Task) {
 	fallback := task.Title
 	if fallback == "" {
 		fallback = "file changes"
@@ -451,7 +454,7 @@ func (m *mergeOrchestrator) StreamCommitMessage(s *httputil.SSE, taskID string, 
 	}
 
 	var sb strings.Builder
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	writeSSE := func(event, data string) {

@@ -20,6 +20,7 @@ import (
 	"mike/backend/stream"
 	"mike/backend/types"
 
+	"mike/pkg/bridge"
 	"mike/pkg/bridge/protocol"
 	"mike/pkg/logging"
 	"mike/pkg/textedit"
@@ -98,10 +99,10 @@ func (te *TaskExecutor) newToolRunner() *toolRunner {
 // call works on the host, and a sandboxed task with no callbacks is refused instead
 // (toolEnv.hostGuard). ctx cancels long-running tools (bash) when the task stops, and outputCallback,
 // if non-nil, receives incremental output from the streaming tools.
-func (r *toolRunner) run(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool, *mcpAsk) {
+func (r *toolRunner) run(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool, *mcpAsk, *int64) {
 	env := newToolEnv(state, worktreePath, task, outputCallback)
 	result, success := r.dispatch(ctx, name, args, env)
-	return result, success, env.mcpAsk
+	return result, success, env.mcpAsk, env.bytesWritten
 }
 
 // dispatch runs one call through the owner of its name.
@@ -171,6 +172,8 @@ type toolEnv struct {
 	// mcpAsk is set by an MCP call the server would not run until a person answers it. The turn settles
 	// it as a question, not a failure.
 	mcpAsk *mcpAsk
+	// bytesWritten is set only by a successful write_file call.
+	bytesWritten *int64
 }
 
 // newToolEnv takes the one snapshot every callback the call then uses comes from.
@@ -184,13 +187,11 @@ func newToolEnv(state *executionState, worktreePath string, task *types.Task, ou
 	}
 }
 
-// recoverBridge detects bridge errors and attempts automatic recovery. It reports whether recovery
-// succeeded and the callbacks were refreshed, and reads the live state to do it: recovery is where
-// the snapshot is known to be stale.
-func (e *toolEnv) recoverBridge(errStr string) bool {
-	if !strings.Contains(errStr, "broken pipe") &&
-		!strings.Contains(errStr, "client closed") &&
-		!strings.Contains(errStr, "connection closed") {
+// recoverBridge refreshes stale sandbox callbacks after a transport failure.
+// Unknown bash outcomes are not retried.
+func (e *toolEnv) recoverBridge(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, bridge.ErrOutcomeUnknown) || !bridge.IsTransportError(err) {
 		return false
 	}
 	recover := e.state.sandbox().recoverBridge
@@ -226,19 +227,20 @@ func (e *toolEnv) hostRead() readFunc {
 
 func (e *toolEnv) hostWrite() writeFunc {
 	if err := e.hostGuard("write files"); err != nil {
-		return func(_ context.Context, p, c string) error { return err }
+		return func(_ context.Context, p, c string) (int64, error) { return 0, err }
 	}
-	return func(_ context.Context, p, c string) error {
+	return func(_ context.Context, p, c string) (int64, error) {
 		norm := normalizePath(e.state.projectName, p)
 		if !filepath.IsAbs(norm) {
 			norm = filepath.Join(e.worktreePath, norm)
 		}
 		if err := os.MkdirAll(filepath.Dir(norm), 0o700); err != nil {
-			return err
+			return 0, err
 		}
 		// Atomic: an interrupted write costs the temporary, never the file. Both watchers skip
 		// fsutil's temporary names.
-		return fsutil.WriteFileAtomic(norm, []byte(c))
+		n, err := fsutil.WriteFileAtomic(norm, []byte(c))
+		return int64(n), err
 	}
 }
 
@@ -266,7 +268,7 @@ func (r *toolRunner) runReadFile(ctx context.Context, args map[string]any, env *
 	path, _ := args["path"].(string)
 	data, err := env.reader()(ctx, path)
 	if err != nil {
-		if env.recoverBridge(err.Error()) {
+		if env.recoverBridge(err) {
 			if data, err = env.reader()(ctx, path); err != nil {
 				return failed(err)
 			}
@@ -320,17 +322,20 @@ func (r *toolRunner) runWriteFile(ctx context.Context, args map[string]any, env 
 	path, _ := args["path"].(string)
 	content, _ := args["content"].(string)
 	write := env.writer()
-	if err := write(ctx, path, content); err != nil {
-		if env.recoverBridge(err.Error()) {
+	n, err := write(ctx, path, content)
+	if err != nil {
+		if env.recoverBridge(err) {
 			write = env.writer()
-			if err := write(ctx, path, content); err != nil {
+			n, err = write(ctx, path, content)
+			if err != nil {
 				return failed(err)
 			}
 		} else {
 			return failed(err)
 		}
 	}
-	return fmt.Sprintf("Wrote %d bytes to %s", len(content), path), true
+	env.bytesWritten = &n
+	return fmt.Sprintf("Wrote %d bytes to %s", n, path), true
 }
 
 func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *toolEnv) (string, bool) {
@@ -351,7 +356,7 @@ func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *
 	// the replacement runs under its per-file lock. The callback is nil when the task is not sandboxed.
 	if edit := env.sb.edit; edit != nil {
 		if err := edit(ctx, path, edits); err != nil {
-			if env.recoverBridge(err.Error()) {
+			if env.recoverBridge(err) {
 				if err := edit(ctx, path, edits); err != nil {
 					return failed(err)
 				}
@@ -365,7 +370,7 @@ func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *
 	read := env.reader()
 	data, err := read(ctx, path)
 	if err != nil {
-		if env.recoverBridge(err.Error()) {
+		if env.recoverBridge(err) {
 			read = env.reader()
 			if data, err = read(ctx, path); err != nil {
 				return failed(err)
@@ -383,10 +388,10 @@ func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *
 		return failed(err)
 	}
 	write := env.writer()
-	if err := write(ctx, path, result); err != nil {
-		if env.recoverBridge(err.Error()) {
+	if _, err := write(ctx, path, result); err != nil {
+		if env.recoverBridge(err) {
 			write = env.writer()
-			if err := write(ctx, path, result); err != nil {
+			if _, err := write(ctx, path, result); err != nil {
 				return failed(err)
 			}
 		} else {
@@ -434,7 +439,8 @@ func (r *toolRunner) runBash(ctx context.Context, args map[string]any, env *tool
 	}
 
 	out, err := run(env.sb.exec, env.sb.execStream)
-	if err != nil && env.recoverBridge(err.Error()) {
+	// Retry only proven pre-dispatch failures; later failures have unknown outcomes.
+	if err != nil && errors.Is(err, bridge.ErrNotDispatched) && !errors.Is(err, bridge.ErrOutcomeUnknown) && env.recoverBridge(err) {
 		refreshed := env.state.sandbox()
 		out, err = run(refreshed.exec, refreshed.execStream)
 	}
@@ -539,13 +545,14 @@ func (r *toolRunner) runLSPRename(ctx context.Context, args map[string]any, env 
 // toolResult holds one executed tool call's outcome. Incomplete calls (empty ID/name) are skipped during
 // execution, so toolResults is not index-aligned with lc.pendingToolCalls.
 type toolResult struct {
-	toolCallID string
-	output     string
-	messageID  string         // persisted tool_call message ID
-	args       map[string]any // parsed tool args
-	rawArgs    string         // raw tool args JSON
-	success    bool
-	duration   int64
+	toolCallID   string
+	output       string
+	messageID    string         // persisted tool_call message ID
+	args         map[string]any // parsed tool args
+	rawArgs      string         // raw tool args JSON
+	success      bool
+	duration     int64
+	bytesWritten *int64
 	// mcpAsk is set when an MCP server would not run the call until a person answers it. The turn
 	// settles it as a question; answering it completes the call instead of ending the turn.
 	mcpAsk *mcpAsk

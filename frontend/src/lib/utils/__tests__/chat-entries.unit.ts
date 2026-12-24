@@ -381,6 +381,15 @@ describe('buildEntriesFromMessages', () => {
         expect(byId('t2')!.interrupted).toBe(false);
     });
 
+    it('restores confirmed write bytes from the stored result', () => {
+        const messages = [
+            { id: 'a1', role: 'assistant', content: 'thinking', created_at: '2025-01-01T00:00:00Z' },
+            { id: 'tc1', role: 'tool_call', content: '', created_at: '2025-01-01T00:00:01Z', tool_calls: JSON.stringify({ tool_id: 't1', tool_name: 'write_file', args: { path: 'note.txt', content: 'hé🙂' } }), tool_result: JSON.stringify({ output: 'Wrote 7 bytes', success: true, bytes_written: 7 }) },
+        ];
+        const { entries } = buildEntriesFromMessages(messages);
+        expect(entries[0].toolCalls![0].bytesWritten).toBe(7);
+    });
+
     it('parses string attachments', () => {
         const messages = [
             { id: 'u1', role: 'user', content: 'see image', created_at: '2025-01-01T00:00:00Z', attachments: JSON.stringify([{ mimeType: 'image/png', data: 'base64data' }]) },

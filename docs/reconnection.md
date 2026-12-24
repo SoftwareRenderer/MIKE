@@ -18,14 +18,15 @@ Since a reconnection is a new connection, the server doesn't know what the clien
 - **Purpose**: Replays the most recent frames of a task's turn to the client upon subscription.
 - **Limit**: Replays are capped at half the connection queue's budget to avoid blocking live frames.
 - **Consistency**: A task's frames are delivered exactly once through a locking mechanism (`asm.mu` and `taskBufMu`).
-- **Content vs state**: `bufferContentFrames` names the frames that form a conversation row — the token and tool
-  frames, `user_message`, `summarization`, `advisory` and `error`. `DurableThrough` drops every one of them,
-  because the client reads them back from the store. What no row answers stays: a tool call still running,
-  and the newest frame of each state bucket.
-- **A frame that writes a row belongs in that table**, not in the state buckets: a state frame replays to every
-  subscriber, so a note held that way surfaces below the newest row the client's own read proved exists. A
-  client that declared it holds no rows (`NoRows`) is owed the buffer whole, trim and all.
-  `go test ./backend/stream/ -run TestDurabilityTrim` fails when a row-writing frame is missing from the table.
+- **Content vs state**: `bufferContentFrames` names the frames that always form a conversation row — the token
+  and tool frames, `user_message`, `summarization`, `advisory` and `error`. A `hint` is content only when its
+  payload carries both its row `id` and `created_at`; a live-only hint has neither and remains a state value.
+  `DurableThrough` drops content frames, because the client reads them back from the store. What no row answers
+  stays: a tool call still running, and the newest frame of each state bucket.
+- **A frame that writes a row belongs in the content classification**, not in the state buckets: a state frame
+  replays to every subscriber, so a note held that way surfaces below the newest row the client's own read proved
+  exists. A client that declared it holds no rows (`NoRows`) is owed the buffer whole, trim and all.
+  `go test ./backend/stream/ -run TestDurabilityTrim` fails when a row-writing frame is classified as state.
 
 ## The Reconnecting Banner Waits a Grace Period
 
@@ -70,12 +71,16 @@ Each view determines if it is "behind" by asking the server for a sync digest (`
 ### Where a merged transcript puts what no row holds
 
 `mergeLoadedHistory` (`frontend/src/lib/utils/chat-entries.ts`) rebuilds the transcript from the rows, then puts
-back what the browser holds that no row describes. All of that is newer than every row the read proved to
-exist, so it goes at the bottom.
+back what the browser holds that no row describes. Entries with no stored row are newer than every row the read
+proved to exist, so they go at the bottom.
 
-One thing is not: the sandbox **build/pull box** ran *ahead* of the turn whose rows the same read brought back.
-A finished box therefore returns to the instant the browser opened it, which lands it among the rows rather than
-after them. Compare those instants as times, never as strings. A row is second-precision and the box is the
+A replayed or live row-backed `compaction_hint` is the first exception: when the bounded read did not include its
+row, the hint still returns to its server `created_at` position between the older and newer rows, before an
+unaccepted send. `chat-history-merge.unit.ts` holds that case.
+
+The sandbox **build/pull box** is the other exception: it ran *ahead* of the turn whose rows the same read brought
+back. A finished box therefore returns to the instant the browser opened it, which lands it among the rows rather
+than after them. Compare those instants as times, never as strings. A row is second-precision and the box is the
 browser's millisecond clock, and a build usually opens in the same second as the send that started the run.
 
 The box stays browser-only either way: no row is written for it. A page refresh loses it, and so does a read
@@ -342,6 +347,14 @@ Writes performed while offline are stored in the `offline-queue`.
 - **Flushing**: The queue is flushed immediately upon reconnection.
 - **A read the queue is about to change waits for it.** `waitForFlush()` guards `refreshBoard()`, `silentRefresh()` and the board read in `selectProject()`, which is how boot lands on a project. The replay's answer is the newer row, so a board fetched before that answer paints a value the server has already replaced. Nothing repairs the paint: the action has left the queue, so `applyQueuedActionsToBoard` does not re-derive it. `offline-send-queue.spec.ts` holds both halves of that ordering open to pin it.
 - **Persistence**: Queue entries are stored locally; those containing secrets (e.g., API keys) are refused and never persisted.
+- **Create-task files have a second store.** Binary files selected in the Create Task modal live as `File`
+  values in IndexedDB `pending-create-files`, keyed by the optimistic task ID. The JSON offline queue carries
+  only the create/finalization metadata, never those bytes. After creation, `finalizeCreateTask` initializes
+  the worktree, uploads each file with a stable `upload_id`, appends the returned paths to the task prompt and
+  opening user message, and starts only after that succeeds. The real task ID is written into both the pending
+  record and the queued finalization when create succeeds, so a transient finalization failure can be replayed
+  after a reload without addressing the optimistic ID. A refused finalization leaves the files for retry and
+  does not start the turn.
 - **The pace after a failed send is a wait with an alarm.** `stopAtFirstTransientError` doubles
   `replayRetryDelayMs` and arms `replayWake` at `replayHeldUntil`. The attempt that alarm makes is made
   *by the queue itself*: the reason it would otherwise obey, `httpUnreachable`, is the one that failed send
@@ -385,6 +398,10 @@ The server does not time out slow clients. Instead:
 - **Unit Tests for the recovery reads and the queue's own retry**: `bounded-read.unit.ts`,
   `task-sync.unit.ts` and `queue-replay-alarm.unit.ts`. The first two hold the deadline on the reads a screen
   reconciles with; the third sends a failed write again with nothing else happening in the tab.
+- **Unit Tests for create-task files**: `storage-pending-create-files.unit.ts` holds blob-safe storage and ID
+  aliases, `queue-finalize-create.unit.ts` holds create/finalize replay and transient retry, and
+  `create-task-files.unit.ts` holds upload identity, prompt finalization and auto-start. The modal's online and
+  offline action ordering is in `create-task-modal-files.unit.svelte.ts`.
 - **Unit Tests for what an explorer remembers**: `storage-explorer-records.unit.ts`,
   `explorer-records.unit.ts` and `explorer-core.unit.svelte.ts`.
   `editor-pane-scroll-restore.unit.svelte.ts` and `editor-scroll-restore.unit.ts` hand a pane its saved offset

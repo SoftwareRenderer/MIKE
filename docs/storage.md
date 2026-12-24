@@ -4,7 +4,13 @@ The general rules that reach this subsystem are in `AGENTS.md → Code Style`. T
 outside it, how the schema is created, and how an older database is completed by it.
 
 SQLite, one connection (`SetMaxOpenConns(1)`) so the `PRAGMA`s apply everywhere; `store.Store.mu` is the
-serialisation point. Tests: `backend/store/` (`store_test.go`, `schema_test.go`, `schema_upgrade_test.go`,
+serialisation point. `NewStore` closes the handle on every initialization error; callers close a successfully
+opened store. Reads that cross the package boundary use `Store.Query`/`Store.QueryRow` callbacks: the callback
+scans while `mu` is read-locked, `Query` closes its rows before unlocking, and `QueryRow` requires the callback
+to call `Scan`. A callback must not call back into the store. Tests: `TestQueryHoldsTheStoreLockThroughScan`,
+`TestQueryRowHoldsTheStoreLockThroughScan`, and `TestQueryClosesRowsWhenScanStopsEarly`.
+
+The other store tests are in `backend/store/` (`store_test.go`, `schema_test.go`, `schema_upgrade_test.go`,
 `sessions_test.go`).
 
 ## One transaction per section that must land entirely

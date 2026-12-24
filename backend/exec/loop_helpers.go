@@ -216,21 +216,47 @@ func applyStopTransition(task *types.Task, output string) bool {
 // executorExitGrace is the timeout for waiting for an executor to finish writing.
 const executorExitGrace = 3 * time.Second
 
-// cancelExistingExecutor cancels the registered executor for taskID.
-// Agent executors are closed to stop their event loops.
-func (te *TaskExecutor) cancelExistingExecutor(taskID string) *executionState {
+func (te *TaskExecutor) cancelExistingExecutorExcept(taskID string, keep *executionState) *executionState {
 	te.taskMu.Lock()
 	defer te.taskMu.Unlock()
 	state, exists := te.tasks[taskID]
-	if !exists {
+	if !exists || state == keep {
 		return nil
 	}
 	if state.agentRunner != nil && !state.runnerClosed {
 		state.agentRunner.Close()
 		state.runnerClosed = true
 	}
-	state.cancel()
+	if state.cancel != nil {
+		state.cancel()
+	}
 	return state
+}
+
+// waitForExecutionExit joins cancelled work. Preparation must finish before handoff so stop
+// transitions follow all writes.
+func (te *TaskExecutor) waitForExecutionExit(taskID string, state *executionState) {
+	if state == nil {
+		return
+	}
+	te.taskMu.Lock()
+	preparing := state.preparing
+	te.taskMu.Unlock()
+	if preparing && state.preparationDone != nil {
+		waitForPreparationExit(taskID, state, executorExitGrace)
+	}
+	waitForExecutorExit(taskID, state, executorExitGrace)
+}
+
+func waitForPreparationExit(taskID string, state *executionState, timeout time.Duration) {
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-state.preparationDone:
+	case <-timer.C:
+		logging.For(logging.Exec).With(logging.TaskID, taskID).Infof("preparation still running after %s; waiting for cancellation", timeout)
+		<-state.preparationDone
+	}
 }
 
 // waitForExecutorExit blocks until the executor finishes writing or the timeout expires.
@@ -383,8 +409,9 @@ func (te *TaskExecutor) applyModelSwitch(mc *modelConfig, task *types.Task, proj
 func (te *TaskExecutor) broadcastDiffIfGitCmd(projectID, taskID string, task *types.Task) {
 	te.taskMu.Lock()
 	state := te.tasks[taskID]
+	preparing := state != nil && state.preparing
 	te.taskMu.Unlock()
-	if state != nil {
+	if state != nil && !preparing {
 		te.checkAndBroadcastDiff(projectID, taskID, task, state)
 	}
 }

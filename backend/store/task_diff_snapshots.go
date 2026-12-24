@@ -36,8 +36,11 @@ func (s *Store) DiffSnapshot(taskID string) (*TaskDiffSnapshot, error) {
 	var createdAt string
 	err := s.QueryRow(
 		`SELECT `+taskDiffSnapshotColumns+` FROM task_diff_snapshots WHERE task_id = ?`,
+		func(row *sql.Row) error {
+			return row.Scan(&snap.TaskID, &snap.ProjectID, &snap.BaseCommit, &snap.BranchTip, &snap.StatsJSON, &snap.DiffJSON, &createdAt)
+		},
 		taskID,
-	).Scan(&snap.TaskID, &snap.ProjectID, &snap.BaseCommit, &snap.BranchTip, &snap.StatsJSON, &snap.DiffJSON, &createdAt)
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

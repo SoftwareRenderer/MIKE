@@ -131,10 +131,119 @@ func TestIsAliveFalseAfterClose(t *testing.T) {
 		t.Fatal("IsAlive() returned true after Close — client is closed and unusable")
 	}
 
-	if _, _, err := client.ReadFile(t.Context(), "x"); err == nil || !strings.Contains(err.Error(), "client closed") {
-		t.Fatalf("ReadFile on closed client: err=%v, want 'client closed'", err)
+	_, _, err := client.ReadFile(t.Context(), "x")
+	if !errors.Is(err, ErrClientClosed) || !IsTransportError(err) {
+		t.Fatalf("ReadFile on closed client: err=%v, want ErrClientClosed transport error", err)
 	}
 	_ = agentReadPr.Close()
+}
+
+func TestTransportErrorClassification(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		cause error
+		want  error
+	}{
+		{name: "closed pipe", cause: io.ErrClosedPipe, want: ErrBrokenPipe},
+		{name: "EOF", cause: io.EOF, want: ErrConnectionClosed},
+		{name: "other write failure", cause: errors.New("write failed"), want: ErrTransport},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := transportError(tc.cause)
+			if !errors.Is(err, tc.want) {
+				t.Errorf("transportError(%v) = %v, want it to wrap %v", tc.cause, err, tc.want)
+			}
+			if !IsTransportError(err) {
+				t.Errorf("IsTransportError(%v) = false", err)
+			}
+		})
+	}
+	if IsTransportError(errors.New("application refusal")) {
+		t.Error("an application refusal must not be classified as a transport error")
+	}
+	if err := transportError(nil); err != nil {
+		t.Errorf("transportError(nil) = %v, want nil", err)
+	}
+}
+
+func TestBashDispatchErrorMarkers(t *testing.T) {
+	t.Parallel()
+	t.Run("registration refusal", func(t *testing.T) {
+		requestRead, requestWrite := io.Pipe()
+		responseRead, responseWrite := io.Pipe()
+		client := NewClient(requestWrite, responseRead)
+		t.Cleanup(func() {
+			_ = client.Close()
+			_ = requestRead.Close()
+			_ = requestWrite.Close()
+			_ = responseRead.Close()
+			_ = responseWrite.Close()
+		})
+		if err := client.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		_, err := client.Bash(t.Context(), "echo hello", 5)
+		if !errors.Is(err, ErrNotDispatched) || !errors.Is(err, ErrClientClosed) {
+			t.Errorf("Bash error = %v, want ErrNotDispatched and ErrClientClosed", err)
+		}
+		if errors.Is(err, ErrOutcomeUnknown) {
+			t.Errorf("Bash error = %v, must not mark a refused registration as unknown", err)
+		}
+	})
+
+	t.Run("write after registration", func(t *testing.T) {
+		requestRead, requestWrite := io.Pipe()
+		responseRead, responseWrite := io.Pipe()
+		_ = requestWrite.Close()
+		client := NewClient(requestWrite, responseRead)
+		t.Cleanup(func() {
+			_ = client.Close()
+			_ = requestRead.Close()
+			_ = requestWrite.Close()
+			_ = responseRead.Close()
+			_ = responseWrite.Close()
+		})
+		_, err := client.Bash(t.Context(), "echo hello", 5)
+		if !errors.Is(err, ErrOutcomeUnknown) || !errors.Is(err, ErrBrokenPipe) {
+			t.Errorf("Bash error = %v, want ErrOutcomeUnknown and ErrBrokenPipe", err)
+		}
+		if errors.Is(err, ErrNotDispatched) {
+			t.Errorf("Bash error = %v, a failed write must not claim pre-dispatch", err)
+		}
+	})
+}
+
+func TestBashReportsTerminalTransportError(t *testing.T) {
+	t.Parallel()
+	requestRead, requestWrite := io.Pipe()
+	responseRead, responseWrite := io.Pipe()
+	client := NewClient(requestWrite, responseRead)
+	t.Cleanup(func() {
+		_ = client.Close()
+		_ = requestRead.Close()
+		_ = requestWrite.Close()
+		_ = responseRead.Close()
+		_ = responseWrite.Close()
+	})
+	go func() {
+		if _, err := protocol.ReadFrame(requestRead); err == nil {
+			_ = responseWrite.Close()
+		}
+	}()
+
+	holder, err := client.Bash(t.Context(), "echo hello", 5)
+	if err != nil {
+		t.Fatalf("Bash: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, holder.Output())
+	if code := <-holder.ExitCode(); code != 1 {
+		t.Errorf("exit code = %d, want 1 after transport failure", code)
+	}
+	if !errors.Is(holder.Err(), ErrConnectionClosed) || !errors.Is(holder.Err(), ErrOutcomeUnknown) {
+		t.Errorf("holder.Err() = %v, want ErrConnectionClosed and ErrOutcomeUnknown", holder.Err())
+	}
 }
 
 // askDeadClient asks a client whose readLoop has exited to do one thing, and holds the claim both

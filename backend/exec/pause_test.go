@@ -315,7 +315,9 @@ func TestHandleLazyStartPausedLeafResumes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	te.handleLazyStart(projectID, task.ID, message.Content, "", "", "", false)
+	if !te.startLazy(projectID, task.ID, message.Content, "", "", "", false) {
+		t.Fatal("lazy start was refused")
+	}
 	mock.waitForArrival(t, 1)
 	if got := mustTask(t, te.store, task.ID); got.ExecutionState != types.ExecStateRunning {
 		t.Errorf("paused leaf state = %s, want running", got.ExecutionState)
@@ -362,7 +364,9 @@ func TestHandleLazyStartPausedChildInheritsParentConfig(t *testing.T) {
 		server.Close()
 	})
 
-	te.handleLazyStart(projectID, childID, message.Content, "", "", "", false)
+	if !te.startLazy(projectID, childID, message.Content, "", "", "", false) {
+		t.Fatal("lazy start was refused")
+	}
 	mock.waitForArrival(t, 1)
 	got := mustTask(t, te.store, childID)
 	if got.LlamaServerURL != server.URL || got.ModelName != parent.ModelName {
@@ -387,7 +391,9 @@ func TestHandleLazyStartPausedParentLeavesMessagePending(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	te.handleLazyStart(projectID, parent.ID, message.Content, "", "", "", false)
+	if !te.startLazy(projectID, parent.ID, message.Content, "", "", "", false) {
+		t.Fatal("lazy start was refused")
+	}
 	mock.waitForArrival(t, 1)
 	if liveExecutor(te, parent.ID) != nil {
 		t.Error("a parent with an unfinished child was lazy-started over that child")

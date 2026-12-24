@@ -3,7 +3,6 @@ package exec
 import (
 	"context"
 	"fmt"
-	"sync"
 	"time"
 
 	"mike/backend/errs"
@@ -33,21 +32,78 @@ func (te *TaskExecutor) taskBranchAndWorktree(projectID string, task *types.Task
 	return worktreePath, baseRef, branch, nil
 }
 
-// releasePrepared gives back a task prepared for execution that will never run: the context is
-// cancelled, the executor entry goes, and the exit channel closes. Cancelling alone leaves the row
-// reading as running, because an entry is what a run is, and leaves anyone already waiting on finished
-// to sleep the whole exit grace for a write that will never arrive.
+// releaseExecution cancels a refused preparation and removes only its own map entry.
+// Its exit channels close once.
+func (te *TaskExecutor) releaseExecution(taskID string, state *executionState) {
+	if state == nil {
+		return
+	}
+	if state.cancel != nil {
+		state.cancel()
+	}
+	te.taskMu.Lock()
+	if te.tasks[taskID] == state {
+		delete(te.tasks, taskID)
+	}
+	te.taskMu.Unlock()
+	state.closePreparation()
+	state.closeDone()
+	state.closeFinished()
+}
+
+// releasePrepared cancels a refused setup and closes its exit channels. Cancellation alone leaves
+// the row running and waiters blocked.
 func (te *TaskExecutor) releasePrepared(setup *taskExecSetup) {
 	if setup == nil {
 		return
 	}
-	setup.cancel()
+	if setup.state != nil {
+		te.releaseExecution(setup.task.ID, setup.state)
+		return
+	}
+	if setup.cancel != nil {
+		setup.cancel()
+	}
 	te.taskMu.Lock()
 	if state, ok := te.tasks[setup.task.ID]; ok && state.ctx == setup.ctx {
 		delete(te.tasks, setup.task.ID)
 	}
 	te.taskMu.Unlock()
-	setup.finish()
+	if setup.finish != nil {
+		setup.finish()
+	} else if setup.finished != nil {
+		close(setup.finished)
+	}
+}
+
+func contextExited(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	select {
+	case <-ctx.Done():
+		return true
+	default:
+		return false
+	}
+}
+
+func newExecutionState(ctx context.Context, cancel context.CancelFunc, preparing bool) *executionState {
+	state := &executionState{
+		ctx:             ctx,
+		cancel:          cancel,
+		userMsgChan:     make(chan stream.UserMessage, 16),
+		msgWake:         make(chan struct{}, 1),
+		summarizeCh:     make(chan *summarizeRequest, 16),
+		preparing:       preparing,
+		preparationDone: make(chan struct{}),
+		done:            make(chan struct{}),
+		finished:        make(chan struct{}),
+	}
+	if !preparing {
+		state.closePreparation()
+	}
+	return state
 }
 
 // taskExecSetup holds the shared state prepared for task execution.
@@ -61,6 +117,7 @@ type taskExecSetup struct {
 	worktreePath string
 	serverURL    string
 	modelName    string
+	state        *executionState
 	// ctx and cancel are the run's pair, shared with the executionState of the same ID: ctx bounds every
 	// wait the loop takes, and cancel is what StopTask, a takeover and releasePrepared end the run with.
 	ctx                     context.Context
@@ -111,16 +168,16 @@ var ErrTaskAlreadyRunning = errs.Conflict("task already running")
 // sandboxed project — so it declares a conflict and its sentence reaches the browser.
 var errAgentNeedsNetwork = errs.Conflict("agent requires network to be enabled")
 
-// prepareClaimedExecution sets up the shared infrastructure for one task execution — worktree creation,
-// branch watching, sandbox configuration — and claims the row as running. StartTask and handleLazyStart
-// both use it. It returns nil when the task is already actively running, which the caller checks as
-// execSetup == nil.
+// prepareClaimedExecution prepares the worktree and claims the row as running.
+// It returns an error if another executor is active.
 func (te *TaskExecutor) prepareClaimedExecution(projectID, taskID, overrideServerURL, overrideModelName string) (*taskExecSetup, error) {
-	return te.prepareTaskExecution(projectID, taskID, overrideServerURL, overrideModelName, true)
+	te.cancelPreparingExecution(taskID)
+	ctx, cancel := detachedContext(te.detached)
+	return te.prepareTaskExecution(ctx, cancel, projectID, taskID, overrideServerURL, overrideModelName, true, nil)
 }
 
-// Lazy child starts use the same parent config inheritance as StartSubtask().
-func (te *TaskExecutor) prepareLazyClaimedExecution(projectID, taskID, overrideServerURL, overrideModelName string) (*taskExecSetup, error) {
+// Lazy child starts inherit the parent config without replacing the registered preparation state.
+func (te *TaskExecutor) prepareLazyClaimedExecution(projectID, taskID, overrideServerURL, overrideModelName string, state *executionState) (*taskExecSetup, error) {
 	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return nil, err
@@ -134,19 +191,49 @@ func (te *TaskExecutor) prepareLazyClaimedExecution(projectID, taskID, overrideS
 			return nil, err
 		}
 	}
-	return te.prepareClaimedExecution(projectID, taskID, overrideServerURL, overrideModelName)
+	return te.prepareTaskExecution(state.ctx, state.cancel, projectID, taskID, overrideServerURL, overrideModelName, true, state)
 }
 
 // prepareUnclaimedExecution is the same setup for a run that has no status to move: the caller leaves the
 // row as the board last saw it.
 func (te *TaskExecutor) prepareUnclaimedExecution(projectID, taskID string) (*taskExecSetup, error) {
-	return te.prepareTaskExecution(projectID, taskID, "", "", false)
+	te.cancelPreparingExecution(taskID)
+	ctx, cancel := detachedContext(te.detached)
+	return te.prepareTaskExecution(ctx, cancel, projectID, taskID, "", "", false, nil)
 }
 
-// prepareTaskExecution is the shared setup. claim moves the row to in_progress/running and takes it from any
-// earlier executor of this task; only the two entry points above choose it, so no caller picks it
-// positionally.
-func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerURL, overrideModelName string, claim bool) (*taskExecSetup, error) {
+// prepareTaskExecution shares setup between normal and lazy starts. claim moves the row to in_progress/running.
+// A lazy caller retains cleanup until setup succeeds or launches the run.
+func (te *TaskExecutor) prepareTaskExecution(ctx context.Context, cancel context.CancelFunc, projectID, taskID, overrideServerURL, overrideModelName string, claim bool, state *executionState) (setup *taskExecSetup, retErr error) {
+	if state != nil {
+		ctx = state.ctx
+		cancel = state.cancel
+	} else if ctx == nil {
+		ctx, cancel = detachedContext(te.detached)
+	} else if cancel == nil {
+		ctx, cancel = context.WithCancel(ctx)
+	}
+	if err := ctx.Err(); err != nil {
+		cancel()
+		return nil, err
+	}
+	defer func() {
+		if err := ctx.Err(); err != nil {
+			retErr = err
+		}
+		if retErr == nil {
+			return
+		}
+		if state == nil {
+			if setup != nil {
+				te.releasePrepared(setup)
+			} else {
+				cancel()
+			}
+		}
+		setup = nil
+	}()
+
 	task, err := te.store.TaskByID(taskID)
 	if err != nil {
 		return nil, err
@@ -164,9 +251,10 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	// A row left as running by a crashed executor or a restarted server is not a live run.
 	if task.ExecutionState == types.ExecStateRunning {
 		te.taskMu.Lock()
-		_, activelyRunning := te.tasks[taskID]
+		current, activelyRunning := te.tasks[taskID]
+		ownPreparation := state != nil && current == state && state.preparing
 		te.taskMu.Unlock()
-		if activelyRunning {
+		if activelyRunning && !ownPreparation {
 			return nil, ErrTaskAlreadyRunning
 		}
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("stale running state detected, resetting")
@@ -201,6 +289,9 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	if err != nil {
 		return nil, err
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	task.Branch = branch
 	// BaseRef is the merge target and the diff baseline, so it is set on first start and kept after:
@@ -208,9 +299,15 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	if task.BaseRef == "" {
 		task.BaseRef = baseRef
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	te.pinBaselineAndWatch(projectID, task)
 
 	if task.CurrentThreadID != "" {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		thread, terr := te.store.Thread(task.CurrentThreadID)
 		if terr == nil && thread.GitBranch != "" && thread.GitBranch != branch {
 			_ = te.worktreeMgr.GitRunInWorktree(taskID, "checkout", "-B", thread.GitBranch)
@@ -228,32 +325,42 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	}
 	// Cancel any earlier executor for this task and let it finish writing before claiming the row, so
 	// its stale copy cannot land after the "running" this start writes.
-	waitForExecutorExit(taskID, te.cancelExistingExecutor(taskID), executorExitGrace)
+	previous := te.cancelExistingExecutorExcept(taskID, state)
+	te.waitForExecutionExit(taskID, previous)
 
 	// Claim and register the run under taskMu so an older stop cannot win the transition.
 	te.taskMu.Lock()
+	clearPrevious := func() {
+		if previous == nil {
+			return
+		}
+		if current, ok := te.tasks[taskID]; ok && current == previous {
+			delete(te.tasks, taskID)
+		}
+	}
 	if claim {
+		if contextExited(ctx) {
+			clearPrevious()
+			te.taskMu.Unlock()
+			return nil, ctx.Err()
+		}
 		// A user-initiated start always clears the flag, so the supervisor will not resume a task the
 		// user restarted.
 		task.MemorySupervisorPaused = false
 		_ = te.store.SetMemorySupervisorPaused(taskID, false)
 		task.ExecutionState = types.ExecStateRunning
 		task.Status = types.StatusInProgress
-		if err := te.storeTaskClaiming(task, projectID); err != nil {
+		err := te.storeTaskClaiming(task, projectID)
+		if err != nil {
+			clearPrevious()
 			te.taskMu.Unlock()
 			return nil, err
 		}
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	userMsgChan := make(chan stream.UserMessage, 16)
-	msgWake := make(chan struct{}, 1)
-	summarizeCh := make(chan *summarizeRequest, 16)
-
 	project, err := te.store.Project(projectID)
 	if err != nil {
-		cancel()
-		delete(te.tasks, taskID)
+		clearPrevious()
 		te.taskMu.Unlock()
 		return nil, fmt.Errorf("get project for sandbox check: %w", err)
 	}
@@ -262,8 +369,12 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	// branch — the task is being prepared for work, not deleted — so the person can enable the network
 	// and restart.
 	if project.SandboxNetworkIsolation && te.configStore.IsAgentProvider(serverURL) {
-		cancel()
-		delete(te.tasks, taskID)
+		if err := ctx.Err(); err != nil {
+			clearPrevious()
+			te.taskMu.Unlock()
+			return nil, err
+		}
+		clearPrevious()
 		task.ExecutionState = types.ExecStateIdle
 		task.Status = types.StatusBacklog
 		task.UpdatedAt = time.Now().UTC()
@@ -272,20 +383,11 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 		return nil, errAgentNeedsNetwork
 	}
 
-	execType := "llm"
-	if te.configStore.IsAgentProvider(serverURL) {
-		execType = "agent"
+	if state == nil {
+		state = newExecutionState(ctx, cancel, false)
 	}
-	doneCh := make(chan struct{})
-	finishedCh := make(chan struct{})
-	// One closure beside the channel, handed to every owner of it: the loop that ran and a caller that
-	// gives the preparation back both end the wait, and neither may close it twice.
-	var finishOnce sync.Once
-	finish := func() { finishOnce.Do(func() { close(finishedCh) }) }
-	te.tasks[taskID] = &executionState{ctx: ctx, cancel: cancel, userMsgChan: userMsgChan, msgWake: msgWake, summarizeCh: summarizeCh, projectName: project.Name, sandboxEnabled: project.SandboxEnabled, executorType: execType, done: doneCh, finished: finishedCh}
-	te.taskMu.Unlock()
-
-	setup := &taskExecSetup{
+	setup = &taskExecSetup{
+		state:          state,
 		task:           task,
 		project:        project,
 		projectID:      projectID,
@@ -294,15 +396,38 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 		modelName:      modelName,
 		ctx:            ctx,
 		cancel:         cancel,
-		userMsgChan:    userMsgChan,
-		msgWake:        msgWake,
-		summarizeCh:    summarizeCh,
+		userMsgChan:    state.userMsgChan,
+		msgWake:        state.msgWake,
+		summarizeCh:    state.summarizeCh,
 		sandboxEnabled: project.SandboxEnabled,
 		sandboxOpts:    sandbox.ProjectOpts(project),
-		done:           doneCh,
-		finished:       finishedCh,
-		finish:         finish,
+		done:           state.done,
+		finished:       state.finished,
+		finish:         state.closeFinished,
 	}
+
+	if contextExited(ctx) {
+		clearPrevious()
+		te.taskMu.Unlock()
+		return setup, ctx.Err()
+	}
+	if current, exists := te.tasks[taskID]; exists && current != state && (current.ctx == nil || !contextExited(current.ctx)) {
+		te.taskMu.Unlock()
+		return setup, ErrTaskAlreadyRunning
+	}
+	execType := "llm"
+	if te.configStore.IsAgentProvider(serverURL) {
+		execType = "agent"
+	}
+	state.projectName = project.Name
+	state.sandboxEnabled = project.SandboxEnabled
+	state.executorType = execType
+	te.tasks[taskID] = state
+	te.taskMu.Unlock()
+	if !state.preparing {
+		state.closePreparation()
+	}
+
 	if te.summarize != nil {
 		setup.initialSummarizeRequest = te.summarize.takeManualRequest(taskID)
 	}

@@ -2,6 +2,7 @@ package extensions
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
@@ -126,7 +127,9 @@ func TestNoWritePathLeavesASecretInTheClear(t *testing.T) {
 func assertRowHoldsNoPlaintext(t *testing.T, es *ExtensionStore, id, secret string) {
 	t.Helper()
 	var rawConfig string
-	if err := es.db.QueryRow(`SELECT config FROM extensions WHERE id = ?`, id).Scan(&rawConfig); err != nil {
+	if err := es.db.QueryRow(`SELECT config FROM extensions WHERE id = ?`, func(row *sql.Row) error {
+		return row.Scan(&rawConfig)
+	}, id); err != nil {
 		t.Fatalf("query raw config: %v", err)
 	}
 	if strings.Contains(rawConfig, secret) {
@@ -167,7 +170,9 @@ func TestConfigEncryption_NoKey(t *testing.T) {
 		t.Error("the secret was stored in the clear")
 	}
 	var raw string
-	if err := es.db.QueryRow(`SELECT config FROM extensions WHERE id = ?`, "nokey-ext").Scan(&raw); err != nil {
+	if err := es.db.QueryRow(`SELECT config FROM extensions WHERE id = ?`, func(row *sql.Row) error {
+		return row.Scan(&raw)
+	}, "nokey-ext"); err != nil {
 		t.Fatalf("query raw config: %v", err)
 	}
 	if strings.Contains(raw, "plain-without-key") {

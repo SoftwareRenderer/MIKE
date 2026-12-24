@@ -181,7 +181,7 @@ func (r *toolRunner) handleLSPRename(ctx context.Context, args map[string]any, w
 		if err != nil {
 			return "", fmt.Errorf("apply edits to %s: %w", rel, err)
 		}
-		if err := write(ctx, rel, newContent); err != nil {
+		if _, err := write(ctx, rel, newContent); err != nil {
 			return "", fmt.Errorf("write %s: %w", rel, err)
 		}
 		fileSummary = append(fileSummary, fmt.Sprintf("%s (%d edit%s)", rel, len(edits[uri]), git.PluralS(len(edits[uri]))))

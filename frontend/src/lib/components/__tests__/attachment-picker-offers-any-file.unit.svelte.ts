@@ -152,15 +152,16 @@ describe('the mobile message editor', () => {
 });
 
 describe('the task description', () => {
-    it('offers images only, and says a file has to wait for the task', async () => {
+    it('offers every file type and holds a binary file for the new task', async () => {
         const { container } = render(CreateTaskModal, { props: { projectId: 'p1', onClose: () => {} } });
 
         const input = await waitFor(() => fileInputIn(container));
-        expect(input.getAttribute('accept')).toBe('image/png,image/jpeg,image/gif,image/webp');
+        expect(input.hasAttribute('accept')).toBe(false);
 
         pickInto(input, [archive()]);
 
-        await waitFor(() => expect(uploadTaskFile).not.toHaveBeenCalled());
-        await waitFor(() => expect(dialogStore.toast?.message).toContain(t('attachments.fileNeedsTask', { count: 1 })));
+        await waitFor(() => expect(container.textContent).toContain('bundle.zip'));
+        expect(uploadTaskFile).not.toHaveBeenCalled();
+        expect(dialogStore.toast?.message ?? '').not.toContain(t('attachments.fileNeedsTask', { count: 1 }));
     });
 });

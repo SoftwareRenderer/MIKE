@@ -21,7 +21,7 @@ func compactionNotesPath(taskID string) string {
 
 // compactionHintText is persisted as a user row so a restarted run reads the same instruction.
 func compactionHintText(taskID string) string {
-	return fmt.Sprintf("Context compaction will interrupt this conversation on the next turn. Before then, write/update relevant facts you need to continue in %s using your file tools. If there are no notes to write, continue normally.", compactionNotesPath(taskID))
+	return fmt.Sprintf("Context compaction will interrupt this conversation on the next turn. Before then, write relevant facts you need to continue in %s using your file tools. Ensure the content is up to date; trim facts that don't support upcoming work. If there are no notes to write, continue normally.", compactionNotesPath(taskID))
 }
 
 // compactionHintStatus finds the hint that still governs the conversation. A real user message after
@@ -144,8 +144,7 @@ func (s *summarizeOrchestrator) startIdleCompaction(projectID string, task *type
 		}()
 
 		s.lazyStart(projectID, task.ID, "", "", "", "", false)
-		// If another executor won the start race, give it the request instead of leaving it in the
-		// handoff map. A normal lazy start consumes the map entry in prepareTaskExecution.
+		// A running executor consumes the request if another start won the race.
 		if s.pendingManualRequest(task.ID) == req {
 			if state := s.runningState(task.ID); state != nil {
 				s.manualRequests.mu.Lock()
@@ -213,7 +212,9 @@ func (s *summarizeOrchestrator) resumeBlockedMessage(projectID, taskID string) {
 		}
 		return
 	}
-	s.lazyStart(projectID, taskID, "", "", "", "", false)
+	if !s.lazyStart(projectID, taskID, "", "", "", "", false) {
+		s.resumeBlockedMessage(projectID, taskID)
+	}
 }
 
 // retireCompactionHint removes a hint whose request was cancelled, so a restart cannot revive it as

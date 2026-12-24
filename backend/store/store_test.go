@@ -1,8 +1,12 @@
 package store
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,4 +179,106 @@ func mustPerm(t *testing.T, path string) os.FileMode {
 		t.Fatalf("stat %s: %v", path, err)
 	}
 	return info.Mode().Perm()
+}
+
+func TestQueryHoldsTheStoreLockThroughScan(t *testing.T) {
+	s := testStore(t)
+	var key string
+	if err := s.Query(`SELECT key FROM config ORDER BY key LIMIT 1`, func(rows *sql.Rows) error {
+		if !rows.Next() {
+			return sql.ErrNoRows
+		}
+		if err := rows.Scan(&key); err != nil {
+			return err
+		}
+		if s.mu.TryLock() {
+			s.mu.Unlock()
+			t.Error("Query released the store lock before the row scan finished")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if key == "" {
+		t.Fatal("query returned no config key")
+	}
+	if !s.mu.TryLock() {
+		t.Error("Query did not release the store lock")
+	} else {
+		s.mu.Unlock()
+	}
+
+	// An early callback return must still release the only pooled connection.
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := s.db.ExecContext(ctx, `UPDATE config SET value = value WHERE key = ?`, key); err != nil {
+		t.Fatalf("statement after an early row callback: %v", err)
+	}
+}
+
+func TestQueryRowHoldsTheStoreLockThroughScan(t *testing.T) {
+	s := testStore(t)
+	var value string
+	if err := s.QueryRow(`SELECT value FROM config WHERE key = 'providers'`, func(row *sql.Row) error {
+		if err := row.Scan(&value); err != nil {
+			return err
+		}
+		if s.mu.TryLock() {
+			s.mu.Unlock()
+			t.Error("QueryRow released the store lock before the row scan finished")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("query row: %v", err)
+	}
+	if !s.mu.TryLock() {
+		t.Error("QueryRow did not release the store lock")
+	} else {
+		s.mu.Unlock()
+	}
+}
+
+func TestQueryClosesRowsWhenScanStopsEarly(t *testing.T) {
+	s := testStore(t)
+	want := errors.New("stop scanning")
+	if err := s.Query(`SELECT key FROM config`, func(rows *sql.Rows) error {
+		return want
+	}); !errors.Is(err, want) {
+		t.Fatalf("query error = %v, want the callback error", err)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if _, err := s.db.ExecContext(ctx, `UPDATE config SET value = value WHERE key = 'providers'`); err != nil {
+		t.Fatalf("statement after an early callback error: %v", err)
+	}
+}
+
+func TestInitStoreFailureClosesDatabase(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "init.db")
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Exec(`CREATE VIEW projects AS SELECT 1 AS id`); err != nil {
+		t.Fatalf("create conflicting view: %v", err)
+	}
+	if db.Stats().OpenConnections == 0 {
+		t.Fatal("the fault-injection setup did not open a connection")
+	}
+
+	s, err := initStore(db, dbPath)
+	if err == nil {
+		if s != nil {
+			_ = s.Close()
+		}
+		t.Fatal("initStore succeeded with a view where the schema needs a table")
+	}
+	if !strings.Contains(err.Error(), "init schema") {
+		t.Fatalf("initStore error = %v, want the schema initialization failure", err)
+	}
+	if got := db.Stats().OpenConnections; got != 0 {
+		t.Errorf("open connections after initialization failure = %d, want 0", got)
+	}
 }

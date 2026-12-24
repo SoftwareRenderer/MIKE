@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"mike/backend/types"
+
+	"mike/pkg/bridge"
 )
 
 // TestExecuteTool_BridgeRecoveryRetriesEachToolCall: bridgeCases run the same retry over every
@@ -41,27 +43,33 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 		}
 	}
 	workingWrite := func(dir string) writeFunc {
-		return func(_ context.Context, path, content string) error {
-			return os.WriteFile(filepath.Join(dir, path), []byte(content), 0644)
+		return func(_ context.Context, path, content string) (int64, error) {
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0644); err != nil {
+				return 0, err
+			}
+			return int64(len(content)), nil
 		}
 	}
 	// dying is a callback on the connection that died: it fails every time, so a retry that reused
 	// the snapshot the dispatch took keeps failing and the case goes red.
-	dyingRead := func(marker string, a *bridgeAttempts) readFunc {
+	dyingRead := func(bridgeErr error, a *bridgeAttempts) readFunc {
 		return func(_ context.Context, _ string) ([]byte, error) {
 			a.failed++
-			return nil, fmt.Errorf("read: %s", marker)
+			return nil, fmt.Errorf("read: %w", bridgeErr)
 		}
 	}
-	dyingWrite := func(marker string, a *bridgeAttempts, dir string) writeFunc {
+	dyingWrite := func(bridgeErr error, a *bridgeAttempts, dir string) writeFunc {
 		// Unlike the reader, the writer is the callback the call was dispatched with, so the retry
 		// runs through this one: it refuses once, as a connection that died does, then writes.
-		return func(_ context.Context, path, content string) error {
+		return func(_ context.Context, path, content string) (int64, error) {
 			a.failed++
 			if a.failed == 1 {
-				return fmt.Errorf("%s", marker)
+				return 0, fmt.Errorf("write: %w", bridgeErr)
 			}
-			return os.WriteFile(filepath.Join(dir, path), []byte(content), 0o644)
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0o644); err != nil {
+				return 0, err
+			}
+			return int64(len(content)), nil
 		}
 	}
 
@@ -76,7 +84,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 				}
 			},
 			install: func(_ *testing.T, st *executionState, dir string, a *bridgeAttempts) {
-				st.sandboxRead = dyingRead("broken pipe", a)
+				st.sandboxRead = dyingRead(bridge.ErrBrokenPipe, a)
 				st.recoverBridge = func() bool { a.recovered = true; st.sandboxRead = workingRead(dir); return true }
 			},
 			want: func(t *testing.T, _, result string, a *bridgeAttempts) {
@@ -100,7 +108,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 			install: func(_ *testing.T, st *executionState, dir string, a *bridgeAttempts) {
 				// "client closed" is what Client.Close() answers with, when a sandbox was
 				// recreated (an operating-mode change) and a call still holds the old client.
-				st.sandboxRead = dyingRead("client closed", a)
+				st.sandboxRead = dyingRead(bridge.ErrClientClosed, a)
 				st.recoverBridge = func() bool { a.recovered = true; st.sandboxRead = workingRead(dir); return true }
 			},
 			want: func(t *testing.T, _, result string, _ *bridgeAttempts) {
@@ -120,7 +128,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 			},
 			install: func(_ *testing.T, st *executionState, dir string, a *bridgeAttempts) {
 				// "connection closed" is what the readLoop hands pending requests when it exits.
-				st.sandboxRead = dyingRead("connection closed", a)
+				st.sandboxRead = dyingRead(bridge.ErrConnectionClosed, a)
 				st.recoverBridge = func() bool { a.recovered = true; st.sandboxRead = workingRead(dir); return true }
 			},
 			want: func(t *testing.T, _, result string, _ *bridgeAttempts) {
@@ -136,7 +144,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 				return map[string]any{"path": "test.txt", "content": "hello"}
 			},
 			install: func(_ *testing.T, st *executionState, dir string, a *bridgeAttempts) {
-				st.sandboxWrite = dyingWrite("broken pipe", a, dir)
+				st.sandboxWrite = dyingWrite(bridge.ErrBrokenPipe, a, dir)
 				st.recoverBridge = func() bool { a.recovered = true; st.sandboxWrite = workingWrite(dir); return true }
 			},
 			want: func(t *testing.T, dir, result string, a *bridgeAttempts) {
@@ -162,7 +170,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 			install: func(_ *testing.T, st *executionState, _ string, a *bridgeAttempts) {
 				st.sandboxExec = func(_ context.Context, _ string, _ int64) (string, error) {
 					a.failed++
-					return "", fmt.Errorf("bash: send bash request: write header: write |1: broken pipe")
+					return "", fmt.Errorf("bash: send bash request: %w: %w", bridge.ErrNotDispatched, bridge.ErrBrokenPipe)
 				}
 				st.recoverBridge = func() bool {
 					a.recovered = true
@@ -190,7 +198,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 			install: func(_ *testing.T, st *executionState, _ string, a *bridgeAttempts) {
 				st.sandboxExecStream = func(_ context.Context, _ string, _ int64, _ func(string)) (string, error) {
 					a.failed++
-					return "", fmt.Errorf("bash: send bash request: write header: write |1: broken pipe")
+					return "", fmt.Errorf("bash: send bash request: %w: %w", bridge.ErrNotDispatched, bridge.ErrBrokenPipe)
 				}
 				st.recoverBridge = func() bool {
 					a.recovered = true
@@ -258,7 +266,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 				}
 			},
 			install: func(_ *testing.T, st *executionState, dir string, a *bridgeAttempts) {
-				st.sandboxRead = dyingRead("broken pipe", a)
+				st.sandboxRead = dyingRead(bridge.ErrBrokenPipe, a)
 				st.sandboxWrite = workingWrite(dir)
 				st.recoverBridge = func() bool {
 					a.recovered = true
@@ -293,7 +301,7 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 			},
 			install: func(_ *testing.T, st *executionState, dir string, a *bridgeAttempts) {
 				st.sandboxRead = workingRead(dir)
-				st.sandboxWrite = dyingWrite("broken pipe", a, dir)
+				st.sandboxWrite = dyingWrite(bridge.ErrBrokenPipe, a, dir)
 				st.recoverBridge = func() bool {
 					a.recovered = true
 					st.sandboxRead = workingRead(dir)
@@ -425,7 +433,7 @@ func TestExecuteTool_RecoveryReturnsFalse(t *testing.T) {
 
 	state := &executionState{
 		sandboxRead: func(_ context.Context, path string) ([]byte, error) {
-			return nil, fmt.Errorf("broken pipe")
+			return nil, bridge.ErrBrokenPipe
 		},
 		recoverBridge: func() bool {
 			return false // recovery failed
@@ -438,5 +446,39 @@ func TestExecuteTool_RecoveryReturnsFalse(t *testing.T) {
 	}
 	if result != "Error: broken pipe" {
 		t.Errorf("unexpected error: %q", result)
+	}
+}
+
+func TestExecuteTool_Bash_DoesNotRetryUnknownOutcome(t *testing.T) {
+	t.Parallel()
+	te := newBareTestExecutor(t)
+
+	execAttempts := 0
+	recoveryCalled := false
+	state := &executionState{
+		sandboxExec: func(_ context.Context, _ string, _ int64) (string, error) {
+			execAttempts++
+			return "partial output", fmt.Errorf("bash: %w: %w", bridge.ErrOutcomeUnknown, bridge.ErrBrokenPipe)
+		},
+		recoverBridge: func() bool {
+			recoveryCalled = true
+			return true
+		},
+	}
+
+	result, ok := te.executeTool(t.Context(), "bash", map[string]any{
+		"command": "echo uncertain",
+	}, "/tmp/worktree", &types.Task{}, state, nil)
+	if ok {
+		t.Fatalf("expected failure for an unknown outcome, got success: %s", result)
+	}
+	if execAttempts != 1 {
+		t.Errorf("exec attempts = %d, want 1; an uncertain command must not be rerun", execAttempts)
+	}
+	if recoveryCalled {
+		t.Fatal("recoverBridge must not be called for an unknown outcome")
+	}
+	if !strings.Contains(result, "outcome unknown") || !strings.Contains(result, "partial output") {
+		t.Errorf("result = %q, want the unknown outcome and captured output", result)
 	}
 }

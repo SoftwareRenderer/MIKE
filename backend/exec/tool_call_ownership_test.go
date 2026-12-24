@@ -1,6 +1,7 @@
 package exec
 
 import (
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -93,5 +94,35 @@ func TestStoppedTurnDoesNotDispatchItsRemainingToolCalls(t *testing.T) {
 	}
 	if got := run.llm.streamCalls(); got != 1 {
 		t.Errorf("streaming LLM calls = %d after a stop, want 1", got)
+	}
+}
+
+func TestWriteResultPersistsConfirmedBytes(t *testing.T) {
+	t.Parallel()
+	content := "hé🙂"
+	run := newInterruptRun(t, &types.Task{Title: "Write bytes", Prompt: "Work"},
+		toolCallsScript(scriptToolCall{
+			id: "call_write", name: "write_file", args: `{"path":"bytes.txt","content":"` + content + `"}`,
+		}),
+		textScript("done"),
+	)
+
+	rows := run.awaitResultRows(t, 1)
+	var result struct {
+		BytesWritten *int64 `json:"bytes_written"`
+	}
+	if err := json.Unmarshal([]byte(rows[0].ToolResult), &result); err != nil {
+		t.Fatalf("decode stored write result: %v", err)
+	}
+	want := int64(len([]byte(content)))
+	if result.BytesWritten == nil || *result.BytesWritten != want {
+		t.Errorf("stored bytes_written = %v, want %d", result.BytesWritten, want)
+	}
+	data, err := os.ReadFile(filepath.Join(run.worktreePath, "bytes.txt"))
+	if err != nil {
+		t.Fatalf("read written file: %v", err)
+	}
+	if int64(len(data)) != want {
+		t.Errorf("file size = %d, want %d", len(data), want)
 	}
 }

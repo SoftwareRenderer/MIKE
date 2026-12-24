@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"os"
 	"path/filepath"
@@ -88,8 +89,9 @@ func TestSessionStoresHashOnly(t *testing.T) {
 	sum := sha256.Sum256([]byte(rawToken))
 	wantHash := hex.EncodeToString(sum[:])
 	var storedToken, storedHash string
-	if err := s.QueryRow(`SELECT token, token_hash FROM sessions WHERE id = ?`, "sess-hash").
-		Scan(&storedToken, &storedHash); err != nil {
+	if err := s.QueryRow(`SELECT token, token_hash FROM sessions WHERE id = ?`, func(row *sql.Row) error {
+		return row.Scan(&storedToken, &storedHash)
+	}, "sess-hash"); err != nil {
 		t.Fatalf("read row: %v", err)
 	}
 	if storedHash != wantHash {
@@ -188,7 +190,9 @@ func TestSessionLastSeenThrottle(t *testing.T) {
 	lastSeen := func() int64 {
 		t.Helper()
 		var v int64
-		if err := s.QueryRow(`SELECT COALESCE(last_seen, 0) FROM sessions WHERE id = ?`, "sess-seen").Scan(&v); err != nil {
+		if err := s.QueryRow(`SELECT COALESCE(last_seen, 0) FROM sessions WHERE id = ?`, func(row *sql.Row) error {
+			return row.Scan(&v)
+		}, "sess-seen"); err != nil {
 			t.Fatalf("read last_seen: %v", err)
 		}
 		return v

@@ -64,7 +64,7 @@ func isKebabCaseTitle(title string) bool {
 // the model's create_task tool both come through here, so a task is named the same way whoever asked.
 func (te *TaskExecutor) NameTaskAsync(projectID, taskID string) {
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), namingTimeout)
+		ctx, cancel := detachedTimeout(te.detached, namingTimeout)
 		defer cancel()
 		te.nameTask(ctx, projectID, taskID)
 	}()

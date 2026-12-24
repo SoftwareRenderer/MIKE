@@ -35,6 +35,11 @@ import (
 // collaborator it is faking.
 func newTestExecutorWith(t testing.TB, deps Deps) *TaskExecutor {
 	t.Helper()
+	if deps.Detached == nil {
+		deps.Detached = func() (context.Context, context.CancelFunc) {
+			return context.WithCancel(t.Context())
+		}
+	}
 	if deps.AppStreamMgr == nil {
 		deps.AppStreamMgr = newTestStreamMgr(t, deps.Store, deps.WorktreeMgr)
 	}
@@ -111,10 +116,10 @@ func newTestExecutorWithConfig(t testing.TB, autoMerge, subtasksAutoMerge bool) 
 	return newTestExecutorWith(t, Deps{Store: s, ConfigStore: cs})
 }
 
-// executeTool dispatches one tool call and drops the question an MCP server asked instead of running
-// it. The turn keeps that third value (executeToolAsking); a test of one tool has no turn to give it to.
+// executeTool dispatches one tool call and drops the question and confirmed write count.
+// The turn keeps those values (executeToolAsking); a test of one tool has no turn to give them to.
 func (te *TaskExecutor) executeTool(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool) {
-	result, ok, _ := te.executeToolAsking(ctx, name, args, worktreePath, task, state, outputCallback)
+	result, ok, _, _ := te.executeToolAsking(ctx, name, args, worktreePath, task, state, outputCallback)
 	return result, ok
 }
 

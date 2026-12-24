@@ -56,6 +56,176 @@ func setupExecutorWithGit(t *testing.T) (*TaskExecutor, string, string, string) 
 	return te, repoDir, projectID, initialSHA
 }
 
+type blockingErrContext struct {
+	context.Context
+	entered chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	calls   int
+	blockAt int
+}
+
+func (c *blockingErrContext) Err() error {
+	c.mu.Lock()
+	c.calls++
+	call := c.calls
+	c.mu.Unlock()
+	if call == c.blockAt {
+		close(c.entered)
+		<-c.release
+	}
+	return c.Context.Err()
+}
+
+func TestPrepareTaskExecutionFollowsDetachedParent(t *testing.T) {
+	te, _, projectID, _ := setupExecutorWithGit(t)
+	parent, cancelParent := context.WithCancel(t.Context())
+	defer cancelParent()
+	te.detached = func() (context.Context, context.CancelFunc) {
+		return context.WithCancel(parent)
+	}
+
+	const taskID = "task-detached-parent"
+	if err := te.store.CreateTask(&types.Task{
+		ID: taskID, ProjectID: projectID, Title: "Test task", Prompt: "Test prompt",
+		Status: types.StatusInProgress, LlamaServerURL: "http://localhost:8080", ModelName: "test-model",
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	setup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
+	if err != nil {
+		t.Fatalf("prepare task execution: %v", err)
+	}
+	defer te.releasePrepared(setup)
+
+	blocked := make(chan struct{})
+	go func() {
+		<-setup.ctx.Done()
+		close(blocked)
+	}()
+	cancelParent()
+	select {
+	case <-blocked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancelling the detached parent did not stop the prepared run")
+	}
+}
+
+func TestStopTaskCancelsLazyStartBeforePreparationWrites(t *testing.T) {
+	te, _, projectID, _ := setupExecutorWithGit(t)
+	const taskID = "task-stop-lazy-preparation"
+	if err := te.store.CreateTask(&types.Task{
+		ID: taskID, ProjectID: projectID, Title: "Test task", Prompt: "Test prompt",
+		Status: types.StatusInProgress, ExecutionState: types.ExecStateRunning,
+		LlamaServerURL: "http://localhost:8080", ModelName: "test-model",
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+
+	base, cancel := context.WithCancel(t.Context())
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(func() {
+		unblock()
+		cancel()
+		_ = te.StopTask(taskID)
+	})
+	ctx := &blockingErrContext{
+		Context: base, entered: entered, release: release, blockAt: 3,
+	}
+	state := newExecutionState(ctx, cancel, true)
+	te.taskMu.Lock()
+	te.tasks[taskID] = state
+	te.taskMu.Unlock()
+	go te.handleLazyStart(state, projectID, taskID, "hello", "", "", "", false)
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("lazy start did not reach preparation")
+	}
+	stopped := make(chan error, 1)
+	go func() { stopped <- te.StopTask(taskID) }()
+	select {
+	case <-base.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("StopTask did not cancel the preparing start")
+	}
+	unblock()
+	select {
+	case err := <-stopped:
+		if err != nil {
+			t.Fatalf("StopTask: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("StopTask did not join the cancelled lazy start")
+	}
+
+	row, err := te.store.TaskByID(taskID)
+	if err != nil {
+		t.Fatalf("read task: %v", err)
+	}
+	if row.ExecutionState != types.ExecStatePaused {
+		t.Errorf("execution state = %q, want paused", row.ExecutionState)
+	}
+	worktreePath, err := te.worktreeMgr.WorktreePath(taskID)
+	if err != nil {
+		t.Fatalf("worktree path: %v", err)
+	}
+	if _, err := os.Stat(worktreePath); !os.IsNotExist(err) {
+		t.Errorf("worktree exists after cancelled preparation: %v", err)
+	}
+	te.taskMu.Lock()
+	_, active := te.tasks[taskID]
+	te.taskMu.Unlock()
+	if active {
+		t.Error("lazy start left registration behind")
+	}
+}
+
+func TestLazyStartSetupFailureReleasesPreparingState(t *testing.T) {
+	te, _, projectID, _ := setupExecutorWithGit(t)
+	const taskID = "task-lazy-setup-failure"
+	if err := te.store.CreateTask(&types.Task{
+		ID: taskID, ProjectID: projectID, Title: "Test task", Prompt: "Test prompt",
+		Status: types.StatusReview, ExecutionState: types.ExecStateIdle, ModelName: "test-model",
+	}); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(func() {
+		cancel()
+		_ = te.StopTask(taskID)
+	})
+	state := newExecutionState(ctx, cancel, true)
+	te.taskMu.Lock()
+	te.tasks[taskID] = state
+	te.taskMu.Unlock()
+	go te.handleLazyStart(state, projectID, taskID, "hello", "", "", "", false)
+
+	select {
+	case <-state.finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("failed lazy preparation did not close its exit channel")
+	}
+	te.taskMu.Lock()
+	_, active := te.tasks[taskID]
+	te.taskMu.Unlock()
+	if active {
+		t.Error("failed lazy preparation left its state registered")
+	}
+	row, err := te.store.TaskByID(taskID)
+	if err != nil {
+		t.Fatalf("read task: %v", err)
+	}
+	if row.ExecutionState != types.ExecStateFailed {
+		t.Errorf("execution state = %q, want failed", row.ExecutionState)
+	}
+}
+
 // TestPrepareTaskExecution_BaseRefIsWrittenOnce checks both halves of one decision: the base ref is
 // recorded from the branch on the first run and never rewritten afterwards — a restart that replaced the
 // stored commit with the branch name loses the point the task diverged from.
@@ -574,6 +744,88 @@ func TestForwardUserMessage_BlocksLazyStartDuringSummarize(t *testing.T) {
 	te.summarize.blockedMessages.mu.Unlock()
 	if !hasBlocked {
 		t.Fatal("blocked message should be tracked")
+	}
+}
+
+func TestForwardUserMessageDeliversWhenRunningStateWinsPreparationRace(t *testing.T) {
+	te, _, projectID, _ := setupExecutorWithGit(t)
+	const taskID = "task-forward-running-wins"
+	const content = "hello"
+
+	preparingCtx, cancelPreparing := context.WithCancel(t.Context())
+	preparing := newExecutionState(preparingCtx, cancelPreparing, true)
+	te.taskMu.Lock()
+	te.tasks[taskID] = preparing
+	te.taskMu.Unlock()
+
+	runningCtx, cancelRunning := context.WithCancel(t.Context())
+	running := newExecutionState(runningCtx, cancelRunning, false)
+	running.executorType = "llm"
+
+	detachedEntered := make(chan struct{})
+	releaseDetached := make(chan struct{})
+	var releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(releaseDetached) }) }
+	var detachedMu sync.Mutex
+	detachedCalls := 0
+	te.detached = func() (context.Context, context.CancelFunc) {
+		detachedMu.Lock()
+		detachedCalls++
+		call := detachedCalls
+		detachedMu.Unlock()
+		if call == 1 {
+			close(detachedEntered)
+			<-releaseDetached
+		}
+		return context.WithCancel(t.Context())
+	}
+
+	forwarded := make(chan struct{})
+	go func() {
+		te.ForwardUserMessage(projectID, taskID, stream.UserMessage{
+			Content:   content,
+			ServerURL: "http://localhost:8080/v1",
+		})
+		close(forwarded)
+	}()
+	t.Cleanup(func() {
+		unblock()
+		te.taskMu.Lock()
+		if te.tasks[taskID] == preparing {
+			te.tasks[taskID] = running
+		}
+		te.taskMu.Unlock()
+		select {
+		case <-forwarded:
+		case <-time.After(2 * time.Second):
+			t.Error("forwarding did not finish during cleanup")
+		}
+		cancelPreparing()
+		cancelRunning()
+	})
+
+	select {
+	case <-detachedEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("forwarding did not reach lazy-start registration")
+	}
+	te.taskMu.Lock()
+	te.tasks[taskID] = running
+	te.taskMu.Unlock()
+	unblock()
+
+	select {
+	case um := <-running.userMsgChan:
+		if um.Content != content {
+			t.Errorf("forwarded content = %q, want %q", um.Content, content)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("user message was dropped when the running state won the registration race")
+	}
+	select {
+	case <-forwarded:
+	case <-time.After(2 * time.Second):
+		t.Fatal("forwarding did not return")
 	}
 }
 

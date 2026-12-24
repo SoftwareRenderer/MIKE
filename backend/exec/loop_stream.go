@@ -141,15 +141,6 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 				flusher.appendToolCall(tc.ID, tc.Function.Name, te.toolDisplayName(tc.Function.Name), path, tc.Function.Arguments, argLen, actualPrevLen, (lc.sandboxEnabled && isSandboxableTool(tc.Function.Name)) || isLSPTool(tc.Function.Name))
 			}
 		}
-		// Throttled progress updates for write_file (1 per 2 seconds)
-		if time.Since(lastProgressSend) > 2*time.Second {
-			for _, tc := range lc.pendingToolCalls {
-				if tc.Function.Name == types.ToolWriteFile && tc.Function.Arguments != "" {
-					te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeToolProgress, Data: map[string]any{"tool_id": tc.ID, "bytes_written": len(tc.Function.Arguments), "path": lc.toolPath(tc.ID, tc.Function.Arguments)}})
-					lastProgressSend = time.Now()
-				}
-			}
-		}
 	}
 	// usageCb publishes live token stats. It reads the snapshot, never lc.usage: that field is set only
 	// once ChatStream returns, so mid-stream it holds nil (first turn) or the previous turn's numbers.
