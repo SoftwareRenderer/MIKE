@@ -141,8 +141,13 @@
         }
     }
 
+    function hapticTick() {
+        if (typeof navigator.vibrate === 'function') navigator.vibrate(5);
+    }
+
     /** handleShortcutKey sends the key's escape sequence over the WebSocket. */
     function handleKey(key: string) {
+        hapticTick();
         const ctrl = modCtrl;
         const alt = modAlt;
         modCtrl = false;
@@ -163,6 +168,7 @@
     }
 
     function toggleModifier(mod: 'ctrl' | 'alt') {
+        hapticTick();
         if (mod === 'ctrl') modCtrl = !modCtrl;
         else modAlt = !modAlt;
     }
