@@ -75,6 +75,23 @@ function rejectsRunFrame(s: typeof StreamState.prototype.state, suppressEvents: 
     return suppressEvents || s.turnEnded;
 }
 
+/** Insert a stored hint by its row instant, before an unaccepted send. Equal instants keep arrival order. */
+function insertHintEntry(s: typeof StreamState.prototype.state, entry: ChatEntry): void {
+    const firstQueued = s.entries.findIndex(e => e.queued);
+    const created = entry.createdAt ? Date.parse(entry.createdAt) : NaN;
+    let insertAt = firstQueued >= 0 ? firstQueued : s.entries.length;
+
+    if (Number.isFinite(created)) {
+        const later = s.entries.findIndex((e, index) => {
+            if (firstQueued >= 0 && index >= firstQueued) return false;
+            return !!e.createdAt && Date.parse(e.createdAt) > created;
+        });
+        if (later >= 0) insertAt = later;
+    }
+
+    s.entries = [...s.entries.slice(0, insertAt), entry, ...s.entries.slice(insertAt)];
+}
+
 /** endedRunStates holds the `status` states that end a run: the client's copy of `terminalTurnStates`
  * (backend/stream/app_stream.go), which the two must keep agreeing. `cancelled` is absent — a run
  * replaced by a message keeps its own entries for the frames that answer them. */
@@ -505,7 +522,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     }
                     // The backend row id is kept so loadHistory() dedupes against the stored row. Without
                     // `severity` and `kind` a live note is drawn differently from the reloaded row.
-                    s.entries = [...s.entries, { id: data.id || genId(), role: data.role, content: data.content, kind: data.kind, severity: data.severity, isStreaming: false, createdAt: data.created_at }];
+                    const entry: ChatEntry = { id: data.id || genId(), role: data.role, content: data.content, kind: data.kind, severity: data.severity, isStreaming: false, createdAt: data.created_at };
+                    insertHintEntry(s, entry);
                 }
                 break;
             }
