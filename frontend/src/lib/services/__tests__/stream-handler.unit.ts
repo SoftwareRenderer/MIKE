@@ -490,6 +490,38 @@ describe('createStreamHandler', () => {
         expect(stream.state.entries[0].kind).toBe('memory_pressure');
     });
 
+    it('places a row-backed hint by its server timestamp', () => {
+        const { stream, handleEvent } = setup();
+        stream.state.entries = [
+            { id: 'older', role: 'assistant', content: 'older', isStreaming: false, createdAt: '2026-01-01T00:00:00Z' },
+            { id: 'newer', role: 'assistant', content: 'newer', isStreaming: false, createdAt: '2026-01-01T00:02:00Z' },
+        ];
+
+        handleEvent({
+            type: 'hint',
+            data: {
+                id: 'hint-1', role: 'user', kind: 'compaction_hint', content: 'context hint',
+                created_at: '2026-01-01T00:01:00Z',
+            },
+        }, false);
+
+        expect(stream.state.entries.map(e => e.id)).toEqual(['older', 'hint-1', 'newer']);
+    });
+
+    it('keeps a queued send below a row-backed hint', () => {
+        const { stream, handleEvent } = setup();
+        stream.state.entries = [
+            { id: 'queued-1', role: 'user', content: 'next', isStreaming: false, queued: true },
+        ];
+
+        handleEvent({
+            type: 'hint',
+            data: { id: 'hint-1', role: 'user', kind: 'compaction_hint', content: 'context hint', created_at: '2026-01-01T00:01:00Z' },
+        }, false);
+
+        expect(stream.state.entries.map(e => e.id)).toEqual(['hint-1', 'queued-1']);
+    });
+
     it('hint event without an id falls back to genId', () => {
         const { stream, handleEvent } = setup();
         handleEvent({ type: 'hint', data: { role: 'user', content: 'retry hint', created_at: '2026-01-01T00:00:00Z' } }, false);

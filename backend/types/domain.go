@@ -206,7 +206,7 @@ type TaskMessage struct {
 	GitCommitHash    string    `json:"git_commit_hash,omitempty"`
 	IsLoopHint       bool      `json:"is_loop_hint,omitzero"` // injected loop hint: kept out of the rebuilt LLM context
 	AssistantMsgID   string    `json:"-"`                     // assistant row a tool_call row belongs to; rebuild-internal (groupTaskMessages), never sent to the client
-	Kind             string    `json:"kind,omitempty"`        // Role-specific kind; advisory rows use "diagnostics", "merge_conflict", "auto_answer", or "context_cut" to title the note.
+	Kind             string    `json:"kind,omitempty"`        // Role-specific kind; advisory rows use "diagnostics", "merge_conflict", "auto_answer", or "context_cut", and compaction hints use "compaction_hint".
 	CreatedAt        time.Time `json:"created_at"`
 }
 

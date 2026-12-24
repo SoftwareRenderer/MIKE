@@ -7,7 +7,7 @@ description: Structured planning workflow for any coding task. Use at the start 
 
 ## Rules
 
-- NEVER write code, create files, or run commands before a TODO.md is approved.
+- NEVER modify the project before a TODO.md is approved.
 - NEVER assume missing information. Ask instead.
 - NEVER skip steps. Follow phases in order.
 - NEVER go off-plan. If new work is discovered, add it to TODO.md and ask for approval before doing it.

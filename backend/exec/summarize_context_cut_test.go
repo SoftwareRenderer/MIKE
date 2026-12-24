@@ -73,6 +73,8 @@ func TestContextCutNoteIsReadBesideItsMarker(t *testing.T) {
 	lc.mc.serverURL = server.URL
 
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	answerCompactionHint(t, te, setup, lc, "notes written")
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	rows := mustMessages(t, te, setup.task.ID, "thread-1")
 	marker, note := summarizationIndex(t, rows), cutNoteIndex(t, rows)
@@ -104,6 +106,8 @@ func TestSummarizationRedatesNothingThatPredatesIt(t *testing.T) {
 		}
 	}
 
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	answerCompactionHint(t, te, setup, lc, "notes written")
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	rows := mustMessages(t, te, setup.task.ID, "thread-1")
@@ -139,6 +143,8 @@ func TestContextCutNoteIsStoredAfterTheSummaryItExplains(t *testing.T) {
 		types.ChatMessage{Role: "tool", ToolCallID: "c1", Content: "the read that filled the window"},
 	)
 
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	answerCompactionHint(t, te, setup, lc, "notes written")
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	rows := mustMessages(t, te, setup.task.ID, "thread-1")

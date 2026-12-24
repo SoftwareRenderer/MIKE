@@ -143,6 +143,10 @@ type loopContext struct {
 	reportedPrompt int
 	// summarizedAtLen is the conversation length a summarization last produced.
 	summarizedAtLen int
+	// manualCompaction is the request waiting for the hinted notes turn to finish.
+	manualCompaction *summarizeRequest
+	// compactionHintFailedLen suppresses an immediate retry after a failed compaction.
+	compactionHintFailedLen int
 	// pendingAdvisories holds lsp notes collected during tool execution
 	pendingAdvisories        []advisory
 	touchedFiles             []string
@@ -288,6 +292,32 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 	}
 
 	lc = te.newLoopContext(setup)
+	if req := setup.initialSummarizeRequest; req != nil {
+		if req.ctx.Err() != nil {
+			if req.resultCh != nil {
+				req.resultCh <- req.ctx.Err()
+			}
+		} else {
+			// Keep the request even when a real user row superseded the hint. That user gets the
+			// first turn; the next idle pass issues a fresh hint for the manual request.
+			lc.manualCompaction = req
+		}
+	}
+	// A restart can find the hint answered but its summary not yet written. Finish that deferred
+	// compaction before making another call; a manual request stays idle unless new input arrives.
+	if answered, pending := compactionHintStatus(lc.messages, setup.task.ID); pending && answered {
+		manual := lc.manualCompaction != nil
+		proceed := nextCallProceeds
+		if manual {
+			proceed = compactionOnly
+		}
+		_, activeModel := lc.mc.get()
+		te.summarize.summarizeNow(setup, lc, activeModel, proceed)
+		if manual {
+			te.finishIdleTask(setup)
+			return
+		}
+	}
 
 	// Publish the ledger, so a call priced outside this loop adds to the number the loop writes instead
 	// of being replaced by it.
@@ -572,80 +602,146 @@ const (
 	idleStopped
 )
 
+// acceptManualCompaction keeps a manual request on the live context until its hinted notes turn
+// has answered. A cancelled request is answered here rather than being applied to the conversation.
+func (te *TaskExecutor) acceptManualCompaction(setup *taskExecSetup, lc *loopContext, req *summarizeRequest) bool {
+	if req.ctx.Err() != nil {
+		if req.ctx.Err() == context.Canceled {
+			logging.For(logging.Summarize).With(logging.TaskID, setup.task.ID).Infof("summarization cancelled")
+		}
+		if req.resultCh != nil {
+			req.resultCh <- req.ctx.Err()
+		}
+		return false
+	}
+	logging.For(logging.Summarize).With(logging.TaskID, setup.task.ID).Infof("manual summarization requested")
+	if old := lc.manualCompaction; old != nil && old != req {
+		old.cancel()
+		if old.resultCh != nil {
+			old.resultCh <- context.Canceled
+		}
+	}
+	lc.manualCompaction = req
+	lc.compactionHintFailedLen = 0
+	return true
+}
+
+// resumeForUserMessage folds a real message into the conversation and starts its turn. Context
+// changes are handled by the idle wait because they do not start a model call.
+func (te *TaskExecutor) resumeForUserMessage(setup *taskExecSetup, lc *loopContext, um stream.UserMessage) idleOutcome {
+	te.foldQueuedUserMessage(setup, lc, um)
+	if um.ModelName != "" && !te.configStore.IsAgentProvider(um.ServerURL) {
+		te.adoptMessageModel(setup, lc, um)
+	}
+	if te.reclaimRunning(setup, lc) {
+		return idleStopped
+	}
+	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Processing new message"))
+	return idleResume
+}
+
+// resumeForCompactionHint gives the persisted hint one model turn. The following turn can compact.
+func (te *TaskExecutor) resumeForCompactionHint(setup *taskExecSetup, lc *loopContext) idleOutcome {
+	if te.reclaimRunning(setup, lc) {
+		return idleStopped
+	}
+	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Processing compaction"))
+	return idleResume
+}
+
 // waitForIdleInput blocks after a turn ends until the user sends a message, asks for a summarization, or the
-// run is cancelled. An exit that a bare return took reports idleStopped, so the caller returns.
+// run is cancelled. A deferred compaction keeps its request on lc while real user input gets its turn.
 func (te *TaskExecutor) waitForIdleInput(setup *taskExecSetup, lc *loopContext, activeModel string) idleOutcome {
 idleWait:
 	for {
+		// A manual request may already be queued behind an automatic hint. Take it before choosing
+		// the next turn, or the hint would be compacted as automatic and the manual request would
+		// emit a second hint afterwards.
+		select {
+		case req := <-setup.summarizeCh:
+			if !te.acceptManualCompaction(setup, lc, req) {
+				continue idleWait
+			}
+		default:
+		}
+
+		answered, pending := compactionHintStatus(lc.messages, setup.task.ID)
+		req := lc.manualCompaction
+		if req != nil && req.ctx.Err() != nil {
+			if req.resultCh != nil {
+				req.resultCh <- req.ctx.Err()
+			}
+			lc.manualCompaction = nil
+			te.summarize.retireCompactionHint(setup, lc)
+			continue idleWait
+		}
+
+		// Real input supersedes an unanswered hint. If a manual request is still outstanding, the
+		// next idle pass issues a fresh hint after that input instead of compacting the interrupted turn.
+		if req != nil || pending {
+			select {
+			case um := <-setup.userMsgChan:
+				if um.ContextChanged {
+					te.foldQueuedUserMessage(setup, lc, um)
+					continue idleWait
+				}
+				logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("received message while idle, continuing (setup.regenerate=%v)", um.Regenerate)
+				return te.resumeForUserMessage(setup, lc, um)
+			default:
+			}
+		}
+
+		switch {
+		case req != nil && pending && answered:
+			te.summarize.summarizeNow(setup, lc, activeModel, compactionOnly)
+			// A message that arrived while the summary ran gets the next turn.
+			select {
+			case um := <-setup.userMsgChan:
+				if um.ContextChanged {
+					te.foldQueuedUserMessage(setup, lc, um)
+					continue idleWait
+				}
+				return te.resumeForUserMessage(setup, lc, um)
+			default:
+			}
+			continue idleWait
+		case req != nil && !pending:
+			if !te.summarize.queueCompactionHint(setup, lc, req) {
+				lc.manualCompaction = nil
+				continue idleWait
+			}
+			return te.resumeForCompactionHint(setup, lc)
+		case req != nil:
+			return te.resumeForCompactionHint(setup, lc)
+		case pending && answered:
+			if len(lc.messages) != lc.summarizedAtLen && lc.compactionHintFailedLen != len(lc.messages) {
+				te.summarize.summarizeNow(setup, lc, activeModel, nextCallProceeds)
+				if lc.compactionHintFailedLen != len(lc.messages) {
+					return te.resumeForCompactionHint(setup, lc)
+				}
+			}
+			te.finishIdleTask(setup)
+		case pending && !answered:
+			return te.resumeForCompactionHint(setup, lc)
+		}
+
 		select {
 		case <-setup.ctx.Done():
 			te.handleCancelledTask(setup.task.ID, setup.projectID)
 			return idleStopped
 		case req := <-setup.summarizeCh:
-			// The request comes from HandleSummarize. A cancelled one — the person clicked ✕, or a newer
-			// request arrived — answers with its error and is not applied.
-			if req.ctx.Err() != nil {
-				if req.ctx.Err() == context.Canceled {
-					logging.For(logging.Summarize).With(logging.TaskID, setup.task.ID).Infof("summarization cancelled")
-				}
-				req.resultCh <- req.ctx.Err()
+			if !te.acceptManualCompaction(setup, lc, req) {
 				continue idleWait
 			}
-			logging.For(logging.Summarize).With(logging.TaskID, setup.task.ID).Infof("manual summarization requested")
-			// A fallback (non-utility) summarization request goes to the task's CURRENT provider:
-			// lc.mc follows a mid-run switch.
-			sumURL, _ := lc.mc.get()
-			// Nothing else writes to the thread while the summary is being made, so its newest user row is
-			// compared across the summarization: a different row is input that arrived meanwhile. A length
-			// cannot answer this, because the summarization writes a row of its own and re-dates anything
-			// that arrived while it ran.
-			queuedThread := setup.task.CurrentThreadID
-			queuedBefore, _ := te.store.LastUserMessageInThread(queuedThread)
-			lc.messages, _, _ = te.summarize.applySummarization(setup, req.ctx, lc.messages, sumURL, activeModel, req.resultCh, conversationIntact)
-			lc.detector.reset() // context changed, clear stale text window
-			lc.detector.clearHints()
-			// Read the DB again to pick up messages queued during summarization, and any deleted ones.
-			lc.messages, setup.task, _ = te.conversationFromDB(setup.task, setup.worktreePath, setup.promptScope())
-			// This conversation is what that summarization produced, so the auto triggers wait for it to
-			// grow.
-			lc.summarizedAtLen = len(lc.messages)
-			queuedNow, _ := te.store.LastUserMessageInThread(queuedThread)
-			hasQueuedInput := queuedNow != "" && queuedNow != queuedBefore
-			setSummarizing(te.store, te.appStreamMgr, setup.projectID, setup.task, false)
-			if !hasQueuedInput {
-				// No new user input: stay idle, and do not call the LLM with just the summary.
-				te.finishIdleTask(setup)
-				// Re-block for a user message instead of looping into a fresh LLM call.
-				continue idleWait
-			}
-			// A user message is present, so the LLM call follows. The task was idle, so the running-task
-			// slot is re-acquired first, which may queue.
-			if te.reclaimRunning(setup, lc) {
-				return idleStopped
-			}
-			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Processing queued message"))
-			return idleResume
+			continue idleWait
 		case um := <-setup.userMsgChan:
 			if um.ContextChanged {
 				logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("conversation context changed while idle, re-syncing")
 				te.foldQueuedUserMessage(setup, lc, um)
-				// A context change claims nothing: the run is idle and stays idle.
 				continue idleWait
 			}
 			logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("received message while idle, continuing (setup.regenerate=%v)", um.Regenerate)
-			te.foldQueuedUserMessage(setup, lc, um)
-			if um.ModelName != "" && !te.configStore.IsAgentProvider(um.ServerURL) {
-				te.adoptMessageModel(setup, lc, um)
-			}
-			// The task was idle, so the running-task slot is re-acquired before the LLM call; a provider
-			// switch comes along through lc.mc.
-			if te.claimProviderSlot(setup, lc) {
-				return idleStopped
-			}
-			setup.task.ExecutionState = types.ExecStateRunning
-			te.persistTaskClaiming(setup)
-			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Processing new message"))
-			return idleResume
+			return te.resumeForUserMessage(setup, lc, um)
 		}
 	}
 }

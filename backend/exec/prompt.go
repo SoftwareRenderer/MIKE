@@ -56,7 +56,7 @@ func composeSystemPrompt(task *types.Task, worktreePath string, scope promptScop
 	if scope.sandboxEnabled {
 		cwd = sandbox.MountPath(scope.projectName)
 	}
-	return llama.BuildSystemPrompt(task.ID, worktreePath, cwd, summary, skillRoots(scope), task.OperatingMode, task.CreatedAt)
+	return llama.BuildSystemPrompt(worktreePath, cwd, summary, skillRoots(scope), task.OperatingMode, task.CreatedAt)
 }
 
 // mergeConflictData is what the conflict prompt is built from: the two branches the merge joined, what

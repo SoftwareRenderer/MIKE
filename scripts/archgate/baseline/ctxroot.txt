@@ -14,7 +14,6 @@ backend/exec/merge.go|mergeOrchestrator.StreamCommitMessage|detached|x1
 backend/exec/push.go|mergeOrchestrator.fetchBranch|detached|x1
 backend/exec/push.go|mergeOrchestrator.runPush|detached|x1
 backend/exec/subtask.go|TaskExecutor.SelectSubtaskToStart|legacy|x1
-backend/exec/summarize.go|summarizeOrchestrator.HandleSummarize|root|x2
 backend/exec/task_naming.go|TaskExecutor.NameTaskAsync|detached|x1
 backend/extensions/registry.go|RegistryClient.CheckoutExtension|root|x1
 backend/lsp/extension_manager.go|ExtensionLSPManager.forwardServerMessages|detached|x1

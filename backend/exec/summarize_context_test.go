@@ -17,6 +17,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"uuid"
 
 	"mike/backend/types"
 )
@@ -64,6 +65,23 @@ func mockSummarySeqLLM(seq ...string) *httptest.Server {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = fmt.Fprintf(w, `{"choices":[{"message":{"content":%s}}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`, encoded)
 	}))
+}
+
+// answerCompactionHint persists the assistant response that lets a deferred compaction proceed.
+func answerCompactionHint(t *testing.T, te *TaskExecutor, setup *taskExecSetup, lc *loopContext, content string) {
+	t.Helper()
+	answered, pending := compactionHintStatus(lc.messages, setup.task.ID)
+	if !pending || answered {
+		t.Fatalf("compaction hint is not waiting for an answer (answered=%t pending=%t)", answered, pending)
+	}
+	lc.messages = append(lc.messages, types.ChatMessage{Role: "assistant", Content: content})
+	row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
+	if err := te.store.CreateTaskMessage(&types.TaskMessage{
+		ID: row.id, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID,
+		Role: "assistant", Content: content, CreatedAt: row.at,
+	}); err != nil {
+		t.Fatalf("persist compaction hint answer: %v", err)
+	}
 }
 
 // summarizeSetup wires a task whose context sits above the auto-summarize threshold
@@ -114,6 +132,11 @@ func TestMaybeAutoSummarize_SummaryReachesLLMContext(t *testing.T) {
 	te, setup, lc, _ := summarizeSetup(t, "SUMMARY-ONE: build the widget")
 
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	if _, pending := compactionHintStatus(lc.messages, setup.task.ID); !pending {
+		t.Fatal("the threshold did not persist a compaction hint")
+	}
+	answerCompactionHint(t, te, setup, lc, "notes written")
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	if !strings.Contains(lc.messages[0].Content, "SUMMARY-ONE") {
 		t.Fatalf("system message does not embed the new summary:\n%s", lc.messages[0].Content)
@@ -152,6 +175,8 @@ func TestMaybeAutoSummarize_RestartResumesWithSameSummary(t *testing.T) {
 	chdirRepoRoot(t)
 	te, setup, lc, proj := summarizeSetup(t, "SUMMARY-PERSISTED")
 
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	answerCompactionHint(t, te, setup, lc, "notes written")
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	rows, err := te.store.TaskMessages(setup.task.ID, "thread-1")
@@ -600,6 +625,26 @@ func TestMaybeAutoSummarize(t *testing.T) {
 			}
 
 			te.summarize.maybeAutoSummarize(setup, lc, "test-model", tc.proceed)
+
+			hintStored, summaryBeforeHint := false, false
+			for _, m := range lc.messages {
+				if m.Role == "user" && m.Content == compactionHintText(task.ID) {
+					hintStored = true
+				}
+				if m.Role == "summarization" {
+					summaryBeforeHint = true
+				}
+			}
+			if tc.wantSummary != hintStored {
+				t.Fatalf("compaction hint = %t, want %t", hintStored, tc.wantSummary)
+			}
+			if summaryBeforeHint {
+				t.Fatal("the threshold compacted before the hint had a turn")
+			}
+			if tc.wantSummary {
+				answerCompactionHint(t, te, setup, lc, "notes written")
+				te.summarize.maybeAutoSummarize(setup, lc, "test-model", tc.proceed)
+			}
 
 			summaryIdx, proceedIdx, proceedStored := -1, -1, false
 			for i, m := range lc.messages {

@@ -178,7 +178,8 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 	resultCh := make(chan error, 1)
 	setup.summarizeCh <- &summarizeRequest{ctx: reqCtx, resultCh: resultCh, cancel: reqCancel}
 
-	// Summarization must complete...
+	// The hint gets one streaming turn, then the deferred summary completes.
+	waitFor(t, 10*time.Second, "the compaction hint turn", func() bool { return streamCalls.Load() >= 2 })
 	select {
 	case err := <-resultCh:
 		if err != nil {
@@ -188,9 +189,12 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 		t.Fatalf("timed out waiting for summarization to complete")
 	}
 
-	// The task starts no fresh LLM call: there is no queued message.
-	if waitForCondition(700*time.Millisecond, func() bool { return streamCalls.Load() >= 2 }) {
+	// No fresh LLM call follows the summary when there is no queued message.
+	if waitForCondition(700*time.Millisecond, func() bool { return streamCalls.Load() > 2 }) {
 		t.Fatalf("task started a new LLM call after summarization with no queued message (streamCalls=%d)", streamCalls.Load())
+	}
+	if got := streamCalls.Load(); got != 2 {
+		t.Fatalf("stream calls = %d, want the initial turn and one hint turn", got)
 	}
 
 	// The task stays review/idle.
@@ -212,6 +216,15 @@ func TestExecuteTask_ManualSummarize_StaysIdleWithoutQueuedMessage(t *testing.T)
 	}
 	if !hasSummary {
 		t.Fatal("expected a summarization message to be persisted")
+	}
+	hasHint := false
+	for _, m := range msgs {
+		if m.Role == "user" && m.Kind == compactionHintKind && m.Content == compactionHintText(taskID) {
+			hasHint = true
+		}
+	}
+	if !hasHint {
+		t.Fatal("expected the persisted compaction hint")
 	}
 	if summarizeCalls.Load() == 0 {
 		t.Fatal("expected the summarization endpoint to be called")

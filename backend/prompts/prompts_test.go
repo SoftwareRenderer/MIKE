@@ -29,7 +29,6 @@ func withRealTemplates(t *testing.T) {
 func baseSample() PromptData {
 	return PromptData{
 		WorktreePath:     "/tmp/kanban-worktree",
-		TaskID:           "frost-amber-quartz",
 		TaskCreationDate: "2026-01-02",
 		Tools:            []ToolInfo{{Name: "read_file", Description: "Read the contents of a file."}},
 		AgentsMd:         "Never commit.",
@@ -79,7 +78,6 @@ func TestRenderSystemPrompt_ShippedTemplates(t *testing.T) {
 				"Structured planning workflow.",
 				"/mnt/skills/plan-first/SKILL.md",
 				"/tmp/kanban-worktree",
-				"/tmp/notes_frost-amber-quartz.md",
 				"2026-01-02",
 				"Never commit.",
 				"Earlier work: added the session list.",

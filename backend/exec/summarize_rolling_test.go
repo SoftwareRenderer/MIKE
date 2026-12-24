@@ -39,6 +39,22 @@ func newSummaryLLM() *summaryLLM {
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
+		var request struct {
+			Stream bool `json:"stream"`
+		}
+		_ = json.Unmarshal(body, &request)
+		if request.Stream {
+			w.Header().Set("Content-Type", "text/event-stream")
+			flusher, _ := w.(http.Flusher)
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"Does this look good?\"},\"finish_reason\":null}]}\n\n"))
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			return
+		}
+
 		c.mu.Lock()
 		n := len(c.bodies)
 		c.bodies = append(c.bodies, string(body))
@@ -170,6 +186,8 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 	)
 
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	answerCompactionHint(t, te, setup, lc, "ROUND-ONE-NOTES")
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	first := llm.last(t)
 	mustContain(t, first, "first pass", "ROUND-ONE-REQUEST-UNIQUETOKEN")
@@ -213,6 +231,8 @@ func TestMaybeAutoSummarize_SecondPassFoldsSummaryPlusTail(t *testing.T) {
 		}
 	}
 
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	answerCompactionHint(t, te, setup, lc, "ROUND-TWO-NOTES")
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 
 	if len(llm.requests()) != 2 {

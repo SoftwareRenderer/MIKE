@@ -63,19 +63,20 @@ type taskExecSetup struct {
 	modelName    string
 	// ctx and cancel are the run's pair, shared with the executionState of the same ID: ctx bounds every
 	// wait the loop takes, and cancel is what StopTask, a takeover and releasePrepared end the run with.
-	ctx            context.Context
-	cancel         context.CancelFunc
-	userMsgChan    chan stream.UserMessage
-	msgWake        chan struct{}          // hints that userMsgChan grew; see executionState.msgWake
-	summarizeCh    chan *summarizeRequest // channel for manual summarization requests
-	initialContent string                 // user message content for lazy-start (empty for normal start)
-	regenerate     bool
-	provider       *modelConfig
-	sandboxEnabled bool
-	sandboxOpts    sandbox.SandboxOpts
-	done           chan struct{} // closed by executor defer; see executionState.done
-	finished       chan struct{} // closed after the executor's last DB write
-	finish         func()        // closes finished once, from whichever owner ends the ownership
+	ctx                     context.Context
+	cancel                  context.CancelFunc
+	userMsgChan             chan stream.UserMessage
+	msgWake                 chan struct{}          // hints that userMsgChan grew; see executionState.msgWake
+	summarizeCh             chan *summarizeRequest // channel for manual summarization requests
+	initialSummarizeRequest *summarizeRequest      // request carried into a run started by the idle DB path
+	initialContent          string                 // user message content for lazy-start (empty for normal start)
+	regenerate              bool
+	provider                *modelConfig
+	sandboxEnabled          bool
+	sandboxOpts             sandbox.SandboxOpts
+	done                    chan struct{} // closed by executor defer; see executionState.done
+	finished                chan struct{} // closed after the executor's last DB write
+	finish                  func()        // closes finished once, from whichever owner ends the ownership
 	// taskSlotURL is the provider URL whose running-task slot this execution holds ("" = none).
 	// LLM providers only; agent providers manage their own concurrency.
 	taskSlotURL string
@@ -266,7 +267,7 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 	te.tasks[taskID] = &executionState{ctx: ctx, cancel: cancel, userMsgChan: userMsgChan, msgWake: msgWake, summarizeCh: summarizeCh, projectName: project.Name, sandboxEnabled: project.SandboxEnabled, executorType: execType, done: doneCh, finished: finishedCh}
 	te.taskMu.Unlock()
 
-	return &taskExecSetup{
+	setup := &taskExecSetup{
 		task:           task,
 		project:        project,
 		projectID:      projectID,
@@ -283,5 +284,9 @@ func (te *TaskExecutor) prepareTaskExecution(projectID, taskID, overrideServerUR
 		done:           doneCh,
 		finished:       finishedCh,
 		finish:         finish,
-	}, nil
+	}
+	if te.summarize != nil {
+		setup.initialSummarizeRequest = te.summarize.takeManualRequest(taskID)
+	}
+	return setup, nil
 }
