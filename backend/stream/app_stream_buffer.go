@@ -29,7 +29,7 @@ func (asm *AppStreamManager) trimTaskBufferToUndurable(taskKey string) {
 		if f.settlesToolID != "" {
 			settled[f.settlesToolID] = true
 		}
-		if !bufferContentFrames[f.bucket] {
+		if !f.content {
 			newestState[f.bucket] = i
 		}
 	}
@@ -37,7 +37,7 @@ func (asm *AppStreamManager) trimTaskBufferToUndurable(taskKey string) {
 	loaded := 0
 	for i, f := range buf {
 		running := f.toolID != "" && !settled[f.toolID]
-		latestState := !bufferContentFrames[f.bucket] && newestState[f.bucket] == i
+		latestState := !f.content && newestState[f.bucket] == i
 		if !running && !latestState {
 			continue
 		}
@@ -103,8 +103,7 @@ func (asm *AppStreamManager) DurableThrough(projectID, taskID string) {
 	asm.trimTaskBufferToUndurable(key)
 }
 
-func (asm *AppStreamManager) bufferTaskLocked(taskKey string, frame []byte, toolID, settlesToolID, bucket string) {
-	// A frame over the per-frame bound is not buffered.
+func (asm *AppStreamManager) bufferTaskLocked(taskKey string, frame []byte, toolID, settlesToolID, bucket string, content bool) {
 	if len(frame) > maxFrameBufferSize {
 		return
 	}
@@ -119,7 +118,7 @@ func (asm *AppStreamManager) bufferTaskLocked(taskKey string, frame []byte, tool
 	// The buffer owns its copy, because the send queue holds the same bytes for the sender.
 	frameCopy := make([]byte, len(frame))
 	copy(frameCopy, frame)
-	buf := append(asm.taskBuffers[taskKey], taskFrame{data: frameCopy, toolID: toolID, settlesToolID: settlesToolID, bucket: bucket})
+	buf := append(asm.taskBuffers[taskKey], taskFrame{data: frameCopy, toolID: toolID, settlesToolID: settlesToolID, bucket: bucket, content: content})
 
 	loaded := asm.taskBufLoad[taskKey] + len(frameCopy)
 	for len(buf) > asm.taskBufSize || (loaded > asm.taskBufBound && len(buf) > 1) {
@@ -262,7 +261,28 @@ func (asm *AppStreamManager) ClearTaskBuffer(projectID, taskID string) {
 	asm.clearTaskBuffer(projectID + ":" + taskID)
 }
 
-// bufferContentFrames are events that form a conversation row; others are current state values.
+// contentFrame reports whether a stored row answers a buffered frame.
+// Hints require both id and created_at; other hints remain state values.
+func contentFrame(frame []byte, bucket string) bool {
+	if bufferContentFrames[bucket] {
+		return true
+	}
+	if bucket != string(types.WSTypeHint) {
+		return false
+	}
+	var envelope struct {
+		Data struct {
+			ID        string `json:"id"`
+			CreatedAt string `json:"created_at"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(frame, &envelope); err != nil {
+		return false
+	}
+	return envelope.Data.ID != "" && envelope.Data.CreatedAt != ""
+}
+
+// bufferContentFrames lists frames that always form rows; hints require contentFrame().
 var bufferContentFrames = map[string]bool{
 	string(types.WSTypeToken):         true,
 	string(types.WSTypeReasoning):     true,

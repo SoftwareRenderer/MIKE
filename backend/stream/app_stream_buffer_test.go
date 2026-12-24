@@ -16,7 +16,6 @@ import (
 func TestTaskBufferClearedOnTaskDeleted(t *testing.T) {
 	asm := NewAppStreamManager(nil, nil)
 
-	// Accumulate a few non-terminal frames in the task buffer.
 	for range 3 {
 		asm.SendTaskEvent("proj-1", "task-1", types.StreamEvent{Type: types.WSTypeToken, Data: map[string]string{"text": "x"}})
 	}
@@ -29,7 +28,6 @@ func TestTaskBufferClearedOnTaskDeleted(t *testing.T) {
 		t.Fatalf("buffer after delete = %d frames, want 0", got)
 	}
 
-	// Other tasks' buffers are untouched.
 	asm.SendTaskEvent("proj-1", "task-2", types.StreamEvent{Type: types.WSTypeToken, Data: map[string]string{"text": "y"}})
 	if got := len(replayedFrames(asm, "proj-1:task-2")); got != 1 {
 		t.Fatalf("other task buffer = %d frames, want 1", got)
@@ -221,6 +219,44 @@ func TestDurabilityTrimDropsAnAdvisoryTheRowsAnswer(t *testing.T) {
 	if got := strings.Join(replayEvents(t, asm, "proj-1:task-1"), ","); got != "stats" {
 		t.Fatalf("the trim left %q, want the state value alone: the rows answer for the compaction and its note", got)
 	}
+}
+
+func TestDurabilityTrimDistinguishesRowBackedHints(t *testing.T) {
+	t.Run("row-backed hint is answered by its row", func(t *testing.T) {
+		asm := NewAppStreamManager(nil, nil)
+		asm.SendTaskEvent("proj-1", "task-1", types.StreamEvent{Type: types.WSTypeHint, Data: map[string]any{
+			"id": "hint-1", "role": "user", "kind": "compaction_hint", "content": "context hint",
+			"created_at": "2026-09-10T10:01:00Z",
+		}})
+		asm.SendTaskEvent("proj-1", "task-1", types.StreamEvent{Type: types.WSTypeStats, Data: map[string]any{"prompt_tokens": 7}})
+
+		if got := strings.Join(replayEvents(t, asm, "proj-1:task-1"), ","); got != "hint,stats" {
+			t.Fatalf("before the row landed the replay left %q, want the hint and state value", got)
+		}
+
+		asm.DurableThrough("proj-1", "task-1")
+
+		if got := strings.Join(replayEvents(t, asm, "proj-1:task-1"), ","); got != "stats" {
+			t.Fatalf("trim left %q, want the state value alone: the row answers for the hint", got)
+		}
+	})
+
+	t.Run("hint without a row remains replayable", func(t *testing.T) {
+		asm := NewAppStreamManager(nil, nil)
+		asm.SendTaskEvent("proj-1", "task-1", types.StreamEvent{Type: types.WSTypeHint, Data: map[string]any{
+			"role": "system", "content": "live-only note",
+		}})
+
+		if got := strings.Join(replayEvents(t, asm, "proj-1:task-1"), ","); got != "hint" {
+			t.Fatalf("before the row landed the replay left %q, want the live-only hint", got)
+		}
+
+		asm.DurableThrough("proj-1", "task-1")
+
+		if got := strings.Join(replayEvents(t, asm, "proj-1:task-1"), ","); got != "hint" {
+			t.Fatalf("trim left %q, want the live-only hint", got)
+		}
+	})
 }
 
 // A buffer the trim empties gives up its slot, so an idle task holds none of the 64 buffers forever.
