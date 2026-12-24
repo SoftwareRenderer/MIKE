@@ -170,7 +170,7 @@ var toolAskQuestion = newTool(types.ToolAskQuestion,
 var toolRequestReview = newTool(types.ToolRequestReview,
 	"Request review of completed work. This must be used if the work has been completed. Never restate summaries.",
 	requestReviewProps{
-		Summary: paramSchema{Type: "string", Description: "Brief summary of the changes made or issues encountered. Explain key decisions ONLY IF changes include complex logic. Markdown supported."},
+		Summary: paramSchema{Type: "string", Description: "Brief summary of the changes made or issues encountered. Explain key decisions ONLY IF changes include complex logic. Use Markdown."},
 	},
 	[]string{"summary"})
 
@@ -178,7 +178,7 @@ var toolRequestReview = newTool(types.ToolRequestReview,
 var toolRequestReviewPlan = newTool(types.ToolRequestReview,
 	"Request review of completed work. This must be used if the work has been completed. Never restate summaries.",
 	requestReviewProps{
-		Summary: paramSchema{Type: "string", Description: "Concise summary of accomplishments, any issues encountered. Markdown supported."},
+		Summary: paramSchema{Type: "string", Description: "Concise summary of accomplishments, any issues encountered. Use Markdown."},
 	},
 	[]string{"summary"})
 
