@@ -292,6 +292,31 @@ describe('tool_result truncation metadata', () => {
         expect(tc.messageId).toBe('msg-miss-789');
     });
 
+    it('stores confirmed write bytes from the result', () => {
+        const { stream, handleEvent } = setup();
+        handleEvent({ type: 'token', data: { text: '' } }, false);
+        handleEvent({ type: 'tool_call', data: { tool_id: 'tc-write', tool_name: 'write_file', args: { path: 'note.txt', content: 'hé🙂' } } }, false);
+        handleEvent({
+            type: 'tool_result',
+            data: { tool_id: 'tc-write', success: true, output: 'Wrote 7 bytes to note.txt', duration: 5, bytes_written: 7 },
+        }, false);
+
+        expect(stream.state.entries[0].toolCalls![0].bytesWritten).toBe(7);
+    });
+
+    it('clears an unconfirmed write count when a legacy result arrives', () => {
+        const { stream, handleEvent } = setup();
+        handleEvent({ type: 'token', data: { text: '' } }, false);
+        handleEvent({ type: 'tool_call', data: { tool_id: 'tc-write', tool_name: 'write_file', args: { path: 'note.txt', content: 'hé🙂' } } }, false);
+        stream.state.entries[0].toolCalls![0].bytesWritten = 99;
+        handleEvent({
+            type: 'tool_result',
+            data: { tool_id: 'tc-write', success: true, output: 'Wrote 7 bytes to note.txt', duration: 5 },
+        }, false);
+
+        expect(stream.state.entries[0].toolCalls![0].bytesWritten).toBeUndefined();
+    });
+
     it('regression: DB-loaded pending tool call stores metadata', () => {
         // The state after a page refresh: the entry came out of the database with isPending=true,
         // and activeToolCalls is empty.
@@ -417,6 +442,7 @@ describe('createStreamHandler', () => {
         handleEvent({ type: 'tool_call', data: { tool_id: 'wf1', tool_name: 'write_file', args: null, raw_args_delta: 'more content' } }, false);
 
         expect(stream.state.entries[0].toolCalls![0].path).toBe('src/file.go');
+        expect(stream.state.entries[0].toolCalls![0].bytesWritten).toBeUndefined();
     });
 
     it('a tool_call frame carrying no argument body keeps the arguments already streamed', () => {
@@ -488,6 +514,38 @@ describe('createStreamHandler', () => {
         handleEvent({ type: 'hint', data: { id: 'mem-1', role: 'system', kind: 'memory_pressure', severity: 'warning', content: 'paused by the memory budget', created_at: '2026-01-01T00:00:00Z' } }, false);
         expect(stream.state.entries[0].severity).toBe('warning');
         expect(stream.state.entries[0].kind).toBe('memory_pressure');
+    });
+
+    it('places a row-backed hint by its server timestamp', () => {
+        const { stream, handleEvent } = setup();
+        stream.state.entries = [
+            { id: 'older', role: 'assistant', content: 'older', isStreaming: false, createdAt: '2026-01-01T00:00:00Z' },
+            { id: 'newer', role: 'assistant', content: 'newer', isStreaming: false, createdAt: '2026-01-01T00:02:00Z' },
+        ];
+
+        handleEvent({
+            type: 'hint',
+            data: {
+                id: 'hint-1', role: 'user', kind: 'compaction_hint', content: 'context hint',
+                created_at: '2026-01-01T00:01:00Z',
+            },
+        }, false);
+
+        expect(stream.state.entries.map(e => e.id)).toEqual(['older', 'hint-1', 'newer']);
+    });
+
+    it('keeps a queued send below a row-backed hint', () => {
+        const { stream, handleEvent } = setup();
+        stream.state.entries = [
+            { id: 'queued-1', role: 'user', content: 'next', isStreaming: false, queued: true },
+        ];
+
+        handleEvent({
+            type: 'hint',
+            data: { id: 'hint-1', role: 'user', kind: 'compaction_hint', content: 'context hint', created_at: '2026-01-01T00:01:00Z' },
+        }, false);
+
+        expect(stream.state.entries.map(e => e.id)).toEqual(['hint-1', 'queued-1']);
     });
 
     it('hint event without an id falls back to genId', () => {
@@ -910,10 +968,10 @@ describe('createStreamHandler', () => {
         const { stream, handleEvent } = setup();
         handleEvent({ type: 'token', data: { text: '' } }, false);
         handleEvent({ type: 'tool_call', data: { tool_id: 'tc3', tool_name: 'write_file', args: {} } }, false);
-        // Progress via direct reference
+        // Progress via direct reference; a write count is not progress metadata.
         handleEvent({ type: 'tool_progress', data: { tool_id: 'tc3', bytes_written: 42, lines_added: 5 } }, false);
         const tc = stream.state.entries[0].toolCalls![0];
-        expect(tc.bytesWritten).toBe(42);
+        expect(tc.bytesWritten).toBeUndefined();
         expect(tc.linesAdded).toBe(5);
     });
 
@@ -992,10 +1050,10 @@ describe('createStreamHandler', () => {
             handleEvent({ type: 'token', data: { text: '' } }, false);
             handleEvent({ type: 'tool_call', data: { tool_id: 'tc3', tool_name: 'write_file', args: {} } }, false);
             const toolCallsRef = stream.state.entries[0].toolCalls!;
-            handleEvent({ type: 'tool_progress', data: { tool_id: 'tc3', bytes_written: 42 } }, false);
+            handleEvent({ type: 'tool_progress', data: { tool_id: 'tc3', path: 'src/file.go' } }, false);
             // Array reference unchanged
             expect(stream.state.entries[0].toolCalls).toBe(toolCallsRef);
-            expect(stream.state.entries[0].toolCalls![0].bytesWritten).toBe(42);
+            expect(stream.state.entries[0].toolCalls![0].path).toBe('src/file.go');
         });
 
         it('tool_progress broadcast mutates all active tool calls in-place', () => {
@@ -1005,11 +1063,11 @@ describe('createStreamHandler', () => {
             handleEvent({ type: 'tool_call', data: { tool_id: 'tcB', tool_name: 'edit_file', args: {} } }, false);
             const toolCallsRef = stream.state.entries[0].toolCalls!;
             // Broadcast progress (no tool_id)
-            handleEvent({ type: 'tool_progress', data: { bytes_written: 100 } }, false);
+            handleEvent({ type: 'tool_progress', data: { path: 'src/file.go' } }, false);
             // Array reference unchanged
             expect(stream.state.entries[0].toolCalls).toBe(toolCallsRef);
-            expect(stream.state.entries[0].toolCalls![0].bytesWritten).toBe(100);
-            expect(stream.state.entries[0].toolCalls![1].bytesWritten).toBe(100);
+            expect(stream.state.entries[0].toolCalls![0].path).toBe('src/file.go');
+            expect(stream.state.entries[0].toolCalls![1].path).toBe('src/file.go');
         });
 
         it('token events do not replace entries array (push in-place)', () => {
@@ -1190,9 +1248,10 @@ describe('stale activeToolCalls ref after a history reload', () => {
         handleEvent({ type: 'tool_call', data: { tool_id: 'wf1', tool_name: 'write_file', args: { path: 'a.ts' } } }, false);
         simulateHistoryReload(stream, 'wf1', 'write_file');
 
-        handleEvent({ type: 'tool_progress', data: { tool_id: 'wf1', bytes_written: 4096 } }, false);
+        handleEvent({ type: 'tool_progress', data: { tool_id: 'wf1', bytes_written: 4096, path: 'b.ts' } }, false);
 
-        expect(stream.state.entries[0].toolCalls![0].bytesWritten).toBe(4096);
+        expect(stream.state.entries[0].toolCalls![0].path).toBe('b.ts');
+        expect(stream.state.entries[0].toolCalls![0].bytesWritten).toBeUndefined();
     });
 
     it('a tool_call update after a reload updates the DB-loaded card in place (no duplicate)', () => {

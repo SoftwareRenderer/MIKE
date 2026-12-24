@@ -35,8 +35,7 @@ function stubCloneResponse(...chunks: (string | Error)[]) {
     return calls;
 }
 
-/** What the reader hands a caller: a percentage, or a line. */
-type CloneUpdate = { percent?: number; status?: string };
+type CloneUpdate = { percent?: number; receivedBytes?: number; bytesPerSecond?: number; status?: string };
 
 /** Drive one clone through the reader, reporting whatever it says. */
 const clone = (onUpdate?: (update: CloneUpdate) => void) =>
@@ -68,6 +67,33 @@ describe('cloneProject reads the server frame stream', () => {
         const { percents, onUpdate } = percentCollector();
         await expect(clone(onUpdate)).resolves.toEqual(DONE_PROJECT);
         expect(percents).toEqual([3, 50, 100]);
+    });
+
+    it('reports received bytes and the current rate even when the percentage is unchanged', async () => {
+        stubCloneResponse(
+            'data: {"type":"progress","percent":40,"received_bytes":1572864,"bytes_per_second":2359296}\n\n',
+            'data: {"type":"progress","percent":40,"received_bytes":1600000,"bytes_per_second":2000000}\n\n',
+            `${doneFrame}\n\n`,
+        );
+
+        const updates: CloneUpdate[] = [];
+        await expect(clone(u => updates.push(u))).resolves.toEqual(DONE_PROJECT);
+        expect(updates).toEqual([
+            { percent: 40, receivedBytes: 1572864, bytesPerSecond: 2359296 },
+            { percent: 40, receivedBytes: 1600000, bytesPerSecond: 2000000 },
+        ]);
+    });
+
+    it('drops missing or malformed transfer measurements without dropping the percentage', async () => {
+        stubCloneResponse(
+            'data: {"type":"progress","percent":10,"received_bytes":"1.5 MiB","bytes_per_second":-1}\n\n',
+            'data: {"type":"progress","percent":20,"received_bytes":null,"bytes_per_second":"fast"}\n\n',
+            `${doneFrame}\n\n`,
+        );
+
+        const updates: CloneUpdate[] = [];
+        await expect(clone(u => updates.push(u))).resolves.toEqual(DONE_PROJECT);
+        expect(updates).toEqual([{ percent: 10 }, { percent: 20 }]);
     });
 
     it('reports a progress frame that names no percent as 0, so the bar never reads NaN', async () => {

@@ -83,6 +83,7 @@ type taskFrame struct {
 	// by toolID, and a result's ID is held apart from it.
 	settlesToolID string
 	bucket        string
+	content       bool
 }
 
 // appFrame builds one app-stream frame. The "type" key and the event name are written here and nowhere else
@@ -118,5 +119,4 @@ func TaskEventPayload(taskID string, event types.StreamEvent) map[string]any {
 
 var toolCallMarker = []byte(`"event":"tool_call"`)
 
-// toolResultMarker identifies frames reporting tool call results.
 var toolResultMarker = []byte(`"event":"tool_result"`)

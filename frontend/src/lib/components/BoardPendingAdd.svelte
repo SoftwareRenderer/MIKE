@@ -1,8 +1,8 @@
 <script lang="ts">
     import { t } from '$lib/i18n';
+    import { formatBytes } from '$lib/utils/format';
     import type { BoardPending } from '$lib/utils/board-pending';
 
-    /** The backlog column's add-task slot while its project has no row on the server. */
     let { pending, onDismiss }: { pending: BoardPending; onDismiss?: () => void } = $props();
 
     const measuring = $derived(pending.percent !== null);
@@ -18,6 +18,16 @@
             <span class="pending-percent">{pending.percent}%</span>
         {/if}
     </div>
+    {#if pending.receivedBytes !== undefined || pending.bytesPerSecond !== undefined}
+        <div class="pending-transfer">
+            {#if pending.receivedBytes !== undefined}
+                <span class="pending-received">{t('board.pending.received', { bytes: formatBytes(pending.receivedBytes) })}</span>
+            {/if}
+            {#if pending.bytesPerSecond !== undefined}
+                <span class="pending-rate">{t('board.pending.rate', { rate: formatBytes(pending.bytesPerSecond) })}</span>
+            {/if}
+        </div>
+    {/if}
     {#if pending.history.length}
         <ul class="pending-history">
             {#each pending.history as line}
@@ -65,7 +75,7 @@
         background: var(--color-accent);
         transition: width var(--dur-md) ease;
     }
-    /* Nothing to measure: the bar says the add is running, not how far it has come. */
+    /* The bar animates when no object percentage is drawable. */
     .pending-bar.indeterminate .pending-bar-fill {
         width: 33%;
         transition: none;
@@ -80,6 +90,14 @@
     }
     .pending-percent {
         flex-shrink: 0;
+        font-size: var(--text-xs);
+        color: var(--color-text-tertiary);
+        font-variant-numeric: tabular-nums;
+    }
+    .pending-transfer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 12px;
         font-size: var(--text-xs);
         color: var(--color-text-tertiary);
         font-variant-numeric: tabular-nums;

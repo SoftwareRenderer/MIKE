@@ -1975,10 +1975,10 @@ const catalog = {
     // The backlog's icon-only add control; the task view's section headers use the same words.
     'board.column.newTaskAria': 'Create a new task',
     'board.column.addTaskTitle': 'Create a new task ({shortcut})',
-    // The backlog's add slot belongs to the new project until the server has a row for it:
-    // a bar, the line the server last said, and — when it stopped — what git said.
     'board.pending.adding': 'Adding project…',
     'board.pending.progressAria': 'Project add progress',
+    'board.pending.received': '{bytes} received',
+    'board.pending.rate': '{rate}/s',
     'board.pending.dismiss': 'Dismiss',
     'board.column.clearAllAria': { one: 'Clear all {count} done task', other: 'Clear all {count} done tasks' },
     'board.column.storageUsed': '{used} of {total} used ({percent})',

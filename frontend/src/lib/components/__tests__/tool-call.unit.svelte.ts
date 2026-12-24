@@ -438,6 +438,51 @@ describe('ToolCall - write_file result', () => {
         expect(container.querySelector('.write-result-path')?.textContent).toBe('src/file.go');
     });
 
+    it('uses UTF-8 content bytes for a legacy successful write row', () => {
+        const { container } = render(ToolCall, {
+            ...baseProps,
+            toolCall: makeToolCall({
+                toolName: 'write_file',
+                args: { path: 'note.txt', content: 'hé🙂' },
+                path: 'note.txt',
+                bytesWritten: undefined,
+                success: true,
+                isPending: false,
+            }),
+        });
+        expect(container.querySelector('.write-result-text')?.textContent).toBe(t('chat.tool.wroteTo', { bytes: '7 B' }));
+    });
+
+    it('keeps an explicit zero confirmed count instead of inferring content bytes', () => {
+        const { container } = render(ToolCall, {
+            ...baseProps,
+            toolCall: makeToolCall({
+                toolName: 'write_file',
+                args: { path: 'note.txt', content: 'not empty' },
+                path: 'note.txt',
+                bytesWritten: 0,
+                success: true,
+                isPending: false,
+            }),
+        });
+        expect(container.querySelector('.write-result-text')?.textContent).toBe(t('chat.tool.wroteTo', { bytes: '0 B' }));
+    });
+
+    it('does not show a byte count for a failed write', () => {
+        const { container } = render(ToolCall, {
+            ...baseProps,
+            toolCall: makeToolCall({
+                toolName: 'write_file',
+                args: { path: 'note.txt', content: 'not written' },
+                path: 'note.txt',
+                bytesWritten: 42,
+                success: false,
+                isPending: false,
+            }),
+        });
+        expect(container.querySelector('.write-result-text')).toBeFalsy();
+    });
+
     it('offers the written file as a jump into the task explorer', async () => {
         const received: unknown[] = [];
         const listener = (e: Event) => received.push((e as CustomEvent).detail);

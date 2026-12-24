@@ -32,8 +32,9 @@ type execStreamFunc func(ctx context.Context, command string, timeoutSecs int64,
 // readFunc reads a file. Provided by the sandbox in container mode.
 type readFunc func(ctx context.Context, path string) ([]byte, error)
 
-// writeFunc writes a file. Provided by the sandbox in container mode.
-type writeFunc func(ctx context.Context, path, content string) error
+// writeFunc writes a file and returns the number of bytes confirmed on disk.
+// Provided by the sandbox in container mode.
+type writeFunc func(ctx context.Context, path, content string) (int64, error)
 
 // editFunc applies text replacements to a file atomically in the sandbox.
 // Provided by the sandbox in container mode; nil means fall back to read+edit+write.
@@ -136,12 +137,12 @@ func makeSandboxCallbacks(taskID string, client *bridge.Client) (execFunc, execS
 		}
 		return []byte(content), nil
 	}
-	writeCb := func(ctx context.Context, path, content string) error {
-		_, err := client.WriteFile(ctx, path, content)
+	writeCb := func(ctx context.Context, path, content string) (int64, error) {
+		n, err := client.WriteFile(ctx, path, content)
 		if err != nil {
-			return fmt.Errorf("write: %w", err)
+			return 0, fmt.Errorf("write: %w", err)
 		}
-		return nil
+		return n, nil
 	}
 	editCb := func(ctx context.Context, path string, edits []protocol.Edit) error {
 		_, err := client.EditFile(ctx, path, edits)
@@ -154,15 +155,16 @@ func makeSandboxCallbacks(taskID string, client *bridge.Client) (execFunc, execS
 }
 
 // executeToolAsking dispatches one tool call and reports the question an MCP server asked instead of
-// running it. It also clears the bridge-recovery latch a success earns: a healthy call proves the
+// running it, plus the confirmed byte count for a successful write_file. It also clears the
+// bridge-recovery latch a success earns: a healthy call proves the
 // bridge is healthy, or unused. The clear is why this wrapper exists — those attempts are
 // taskMu-guarded, and the runner has no way to take that lock.
-func (te *TaskExecutor) executeToolAsking(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool, *mcpAsk) {
-	result, ok, ask := te.tools.run(ctx, name, args, worktreePath, task, state, outputCallback)
+func (te *TaskExecutor) executeToolAsking(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool, *mcpAsk, *int64) {
+	result, ok, ask, bytesWritten := te.tools.run(ctx, name, args, worktreePath, task, state, outputCallback)
 	if ok && state != nil && state.sandbox().recoverBridge != nil {
 		te.resetBridgeRecoveryAttempts(state)
 	}
-	return result, ok, ask
+	return result, ok, ask, bytesWritten
 }
 
 // doubleEncodedText returns the text a JSON string holds: some agents send their argument object

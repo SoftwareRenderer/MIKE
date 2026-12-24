@@ -75,6 +75,23 @@ function rejectsRunFrame(s: typeof StreamState.prototype.state, suppressEvents: 
     return suppressEvents || s.turnEnded;
 }
 
+/** Insert a stored hint by its row instant, before an unaccepted send. Equal instants keep arrival order. */
+function insertHintEntry(s: typeof StreamState.prototype.state, entry: ChatEntry): void {
+    const firstQueued = s.entries.findIndex(e => e.queued);
+    const created = entry.createdAt ? Date.parse(entry.createdAt) : NaN;
+    let insertAt = firstQueued >= 0 ? firstQueued : s.entries.length;
+
+    if (Number.isFinite(created)) {
+        const later = s.entries.findIndex((e, index) => {
+            if (firstQueued >= 0 && index >= firstQueued) return false;
+            return !!e.createdAt && Date.parse(e.createdAt) > created;
+        });
+        if (later >= 0) insertAt = later;
+    }
+
+    s.entries = [...s.entries.slice(0, insertAt), entry, ...s.entries.slice(insertAt)];
+}
+
 /** endedRunStates holds the `status` states that end a run: the client's copy of `terminalTurnStates`
  * (backend/stream/app_stream.go), which the two must keep agreeing. `cancelled` is absent — a run
  * replaced by a message keeps its own entries for the frames that answer them. */
@@ -286,7 +303,7 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'tool_result': {
-                const data = event.data as { tool_id: string; success: boolean; interrupted?: boolean; output: string; duration: number; args?: Record<string, unknown>; raw_args?: string; sandbox?: boolean; path?: string; result_truncated?: boolean; original_lines?: number; original_bytes?: number; streamed?: boolean; message_id?: string };
+                const data = event.data as { tool_id: string; success: boolean; interrupted?: boolean; output: string; duration: number; args?: Record<string, unknown>; raw_args?: string; sandbox?: boolean; path?: string; result_truncated?: boolean; original_lines?: number; original_bytes?: number; bytes_written?: number; streamed?: boolean; message_id?: string };
                 const found = resolveLiveToolCall(s.entries, s.activeToolCalls, data.tool_id);
                 const ref = s.activeToolCalls.get(data.tool_id);
                 // Streaming can write output into a copy that a later history reload detached from
@@ -313,6 +330,13 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     if (data.result_truncated !== undefined) tc.resultTruncated = data.result_truncated;
                     if (data.original_lines !== undefined) tc.originalLines = data.original_lines;
                     if (data.original_bytes !== undefined) tc.originalBytes = data.original_bytes;
+                    if (data.bytes_written !== undefined) {
+                        tc.bytesWritten = data.bytes_written;
+                    } else if (tc.toolName === 'write_file') {
+                        // A legacy result has no confirmed count; drop any old progress value so the
+                        // card can use its saved content instead of an unconfirmed argument length.
+                        delete tc.bytesWritten;
+                    }
                     if (data.message_id) tc.messageId = data.message_id;
                 }
                 // An answer with no card to land on means the announcement went with it, and only a
@@ -332,11 +356,11 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                 break;
             }
             case 'tool_progress': {
-                const data = event.data as { tool_id?: string; bytes_written?: number; lines_added?: number; lines_removed?: number; path?: string; message_id?: string };
+                const data = event.data as { tool_id?: string; lines_added?: number; lines_removed?: number; path?: string; message_id?: string };
                 const applyProgress = (toolId: string, fallback: ToolCallInfo | undefined): ToolCallInfo | undefined => {
                     const tc = resolveLiveToolCall(s.entries, s.activeToolCalls, toolId)?.tc ?? fallback;
                     if (!tc) return undefined;
-                    if (data.bytes_written !== undefined) tc.bytesWritten = data.bytes_written;
+                    // Write counts arrive only in tool_result, after the writer confirms the write.
                     if (data.lines_added !== undefined) tc.linesAdded = data.lines_added;
                     if (data.lines_removed !== undefined) tc.linesRemoved = data.lines_removed;
                     if (data.path) tc.path = data.path;
@@ -505,7 +529,8 @@ export function createStreamHandler(stream: StreamState, cb: StreamHandlerCallba
                     }
                     // The backend row id is kept so loadHistory() dedupes against the stored row. Without
                     // `severity` and `kind` a live note is drawn differently from the reloaded row.
-                    s.entries = [...s.entries, { id: data.id || genId(), role: data.role, content: data.content, kind: data.kind, severity: data.severity, isStreaming: false, createdAt: data.created_at }];
+                    const entry: ChatEntry = { id: data.id || genId(), role: data.role, content: data.content, kind: data.kind, severity: data.severity, isStreaming: false, createdAt: data.created_at };
+                    insertHintEntry(s, entry);
                 }
                 break;
             }

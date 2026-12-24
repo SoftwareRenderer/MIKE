@@ -106,6 +106,10 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
 - **Outbound** frames are sent as flat maps built where they're broadcast, with no shared envelope struct in
   Go. A `task_event` carries `task_id`/`event` beside `data`, so the client reads `msg.task_id`, **not**
   `msg.data.task_id`.
+- `tool_result` carries `bytes_written` only after a successful `write_file`, using the count returned by
+  the writer after the atomic write lands. The same field is persisted in the tool-call row's result JSON.
+  `tool_progress` never carries a write count; failed and interrupted calls omit it, while a confirmed
+  zero-byte write carries an explicit zero.
 - `sandbox_network_stats` is one of those frames: `flows` and `closed` carry the task container's relay
   ledger (`local`, `remote`, `state`, `rx_bytes`, `tx_bytes`). The relay meters each frame at the instant
   it moves, and `rx_bytes` is what the guest received. `blocked` carries folded relay refusals, and
@@ -138,14 +142,19 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
   build, an extension install, a commit-message preview. `grep -rn getReader frontend/src` re-counts them.
   Test: `api/__tests__/event-stream.unit.ts`.
 - The **clone stream** (`POST /api/projects/clone`) writes one JSON object per `data:` frame, typed by
-  `type`: `progress` carries `percent`, `status` carries `message`, `done` carries `project`, `error`
-  carries `message` and a bounded `detail`. A `status` message is the server's own sentence, the phase
+  `type`: `progress` carries `percent` and, when Git prints them, `received_bytes` and `bytes_per_second`;
+  `status` carries `message`, `done` carries `project`, and `error` carries `message` and a bounded `detail`.
+  The first measurement is the current received byte count, not a percentage of the repository's total;
+  the second is Git's current reported rate, not an average calculated by MIKE. The board prints them as
+  text only: they do not make the object-percentage bar determinate, which stays indeterminate at 0% and
+  100%. An absent measurement omits its text. A `status` message is the server's own sentence, the phase
   `git clone --progress` names, or one submodule outcome from `submoduleReporter`
   (`backend/git/submodules.go`). Only the phases in `clonePhases` (`backend/git/clone.go`) are forwarded,
   which is what keeps a repository's text out of a browser. The reporter redacts every line it emits, so an
   address git dialed with a credential in it never arrives whole. A frame whose payload is none of
   these is dropped by the reader, which is also what the reader does with a build log line. Tests:
-  `backend/api/project_test.go` for the writer, `api/__tests__/project-clone.unit.ts` for the reader.
+  `backend/git/clone_test.go` for parsing, `backend/api/project_clone_stream_test.go` for the writer, and
+  `api/__tests__/project-clone.unit.ts` for the reader.
 - Use optimistic UI for user messages (add immediately, skip the echo).
 - Model/provider changes ride a `user_message` with optional `model_name`/`llama_server_url`.
 - **A frame that names a stored row carries that row's `created_at`.** The instant is the one the row was

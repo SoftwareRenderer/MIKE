@@ -556,8 +556,15 @@ func (h *ProjectHandler) HandleClone(w http.ResponseWriter, r *http.Request) {
 
 	sendEvent(map[string]any{"type": string(types.SSETypeStatus), "message": "Cloning " + types.RedactURL(req.GitURL) + " into " + targetPath + "..."})
 
-	out, err := git.CloneContext(r.Context(), req.GitURL, targetPath, func(percent int) {
-		sendEvent(map[string]any{"type": string(types.SSETypeProgress), "percent": percent})
+	out, err := git.CloneContextWithProgress(r.Context(), req.GitURL, targetPath, func(progress git.CloneProgress) {
+		event := map[string]any{"type": string(types.SSETypeProgress), "percent": progress.Percent}
+		if progress.ReceivedBytes != nil {
+			event["received_bytes"] = *progress.ReceivedBytes
+		}
+		if progress.BytesPerSecond != nil {
+			event["bytes_per_second"] = *progress.BytesPerSecond
+		}
+		sendEvent(event)
 	}, func(phase string) {
 		sendEvent(map[string]any{"type": string(types.SSETypeStatus), "message": types.RedactURL(phase + "...")})
 	})

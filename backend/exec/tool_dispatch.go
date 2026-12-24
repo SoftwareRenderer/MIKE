@@ -99,10 +99,10 @@ func (te *TaskExecutor) newToolRunner() *toolRunner {
 // call works on the host, and a sandboxed task with no callbacks is refused instead
 // (toolEnv.hostGuard). ctx cancels long-running tools (bash) when the task stops, and outputCallback,
 // if non-nil, receives incremental output from the streaming tools.
-func (r *toolRunner) run(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool, *mcpAsk) {
+func (r *toolRunner) run(ctx context.Context, name string, args map[string]any, worktreePath string, task *types.Task, state *executionState, outputCallback func(toolID string, text string)) (string, bool, *mcpAsk, *int64) {
 	env := newToolEnv(state, worktreePath, task, outputCallback)
 	result, success := r.dispatch(ctx, name, args, env)
-	return result, success, env.mcpAsk
+	return result, success, env.mcpAsk, env.bytesWritten
 }
 
 // dispatch runs one call through the owner of its name.
@@ -172,6 +172,8 @@ type toolEnv struct {
 	// mcpAsk is set by an MCP call the server would not run until a person answers it. The turn settles
 	// it as a question, not a failure.
 	mcpAsk *mcpAsk
+	// bytesWritten is set only by a successful write_file call.
+	bytesWritten *int64
 }
 
 // newToolEnv takes the one snapshot every callback the call then uses comes from.
@@ -225,19 +227,20 @@ func (e *toolEnv) hostRead() readFunc {
 
 func (e *toolEnv) hostWrite() writeFunc {
 	if err := e.hostGuard("write files"); err != nil {
-		return func(_ context.Context, p, c string) error { return err }
+		return func(_ context.Context, p, c string) (int64, error) { return 0, err }
 	}
-	return func(_ context.Context, p, c string) error {
+	return func(_ context.Context, p, c string) (int64, error) {
 		norm := normalizePath(e.state.projectName, p)
 		if !filepath.IsAbs(norm) {
 			norm = filepath.Join(e.worktreePath, norm)
 		}
 		if err := os.MkdirAll(filepath.Dir(norm), 0o700); err != nil {
-			return err
+			return 0, err
 		}
 		// Atomic: an interrupted write costs the temporary, never the file. Both watchers skip
 		// fsutil's temporary names.
-		return fsutil.WriteFileAtomic(norm, []byte(c))
+		n, err := fsutil.WriteFileAtomic(norm, []byte(c))
+		return int64(n), err
 	}
 }
 
@@ -319,17 +322,20 @@ func (r *toolRunner) runWriteFile(ctx context.Context, args map[string]any, env 
 	path, _ := args["path"].(string)
 	content, _ := args["content"].(string)
 	write := env.writer()
-	if err := write(ctx, path, content); err != nil {
+	n, err := write(ctx, path, content)
+	if err != nil {
 		if env.recoverBridge(err) {
 			write = env.writer()
-			if err := write(ctx, path, content); err != nil {
+			n, err = write(ctx, path, content)
+			if err != nil {
 				return failed(err)
 			}
 		} else {
 			return failed(err)
 		}
 	}
-	return fmt.Sprintf("Wrote %d bytes to %s", len(content), path), true
+	env.bytesWritten = &n
+	return fmt.Sprintf("Wrote %d bytes to %s", n, path), true
 }
 
 func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *toolEnv) (string, bool) {
@@ -382,10 +388,10 @@ func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *
 		return failed(err)
 	}
 	write := env.writer()
-	if err := write(ctx, path, result); err != nil {
+	if _, err := write(ctx, path, result); err != nil {
 		if env.recoverBridge(err) {
 			write = env.writer()
-			if err := write(ctx, path, result); err != nil {
+			if _, err := write(ctx, path, result); err != nil {
 				return failed(err)
 			}
 		} else {
@@ -539,13 +545,14 @@ func (r *toolRunner) runLSPRename(ctx context.Context, args map[string]any, env 
 // toolResult holds one executed tool call's outcome. Incomplete calls (empty ID/name) are skipped during
 // execution, so toolResults is not index-aligned with lc.pendingToolCalls.
 type toolResult struct {
-	toolCallID string
-	output     string
-	messageID  string         // persisted tool_call message ID
-	args       map[string]any // parsed tool args
-	rawArgs    string         // raw tool args JSON
-	success    bool
-	duration   int64
+	toolCallID   string
+	output       string
+	messageID    string         // persisted tool_call message ID
+	args         map[string]any // parsed tool args
+	rawArgs      string         // raw tool args JSON
+	success      bool
+	duration     int64
+	bytesWritten *int64
 	// mcpAsk is set when an MCP server would not run the call until a person answers it. The turn
 	// settles it as a question; answering it completes the call instead of ending the turn.
 	mcpAsk *mcpAsk

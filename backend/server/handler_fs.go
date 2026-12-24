@@ -1112,7 +1112,7 @@ func (s *Server) writeContainedFile(w http.ResponseWriter, target fsTarget, cont
 		return false
 	}
 	// Not a plain write: a save that dies halfway must not leave a truncated file.
-	if err := fsutil.WriteFileAtomic(target.path, content); err != nil {
+	if _, err := fsutil.WriteFileAtomic(target.path, content); err != nil {
 		logging.For(logging.HTTP).Errorf("fs write failed: %v", err)
 		JSONError(w, http.StatusInternalServerError, "write file failed")
 		return false

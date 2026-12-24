@@ -123,6 +123,18 @@
         tc.toolName === 'write_file' && !tc.isPending ? String(tc.path || tc.args?.path || '') : ''
     );
 
+    // Older successful rows have no confirmed count; their saved content still determines the UTF-8 bytes.
+    // Failed and interrupted calls have no confirmed count to display.
+    let writeResultBytes = $derived(
+        tc.success && !tc.interrupted
+            ? tc.bytesWritten ?? (
+                typeof tc.args?.content === 'string'
+                    ? new TextEncoder().encode(tc.args.content).length
+                    : undefined
+            )
+            : undefined
+    );
+
     // Text selection is tracked so a click that selects does not toggle the arguments.
     let selectionStart = $state(0);
     let wasSelecting = $state(false);
@@ -500,7 +512,9 @@
             {/if}
         {:else if tc.toolName === 'write_file' && !tc.isPending}
             <div class="tool-result tool-write-result">
-                <span class="write-result-text">{t('chat.tool.wroteTo', { bytes: formatBytes(tc.bytesWritten ?? 0) })}</span>
+                {#if writeResultBytes !== undefined}
+                    <span class="write-result-text">{t('chat.tool.wroteTo', { bytes: formatBytes(writeResultBytes) })}</span>
+                {/if}
                 {#if writePath && taskId}
                     <button class="write-result-path write-result-link" title={t('chat.tool.openInExplorer')} onclick={() => openWrittenFile(writePath)}>{writePath}</button>
                 {:else}

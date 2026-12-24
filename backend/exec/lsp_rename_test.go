@@ -41,8 +41,11 @@ func osReadWrite(ws string) (readFunc, writeFunc) {
 	read := func(_ context.Context, p string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(ws, p))
 	}
-	write := func(_ context.Context, p, content string) error {
-		return os.WriteFile(filepath.Join(ws, p), []byte(content), 0o644)
+	write := func(_ context.Context, p, content string) (int64, error) {
+		if err := os.WriteFile(filepath.Join(ws, p), []byte(content), 0o644); err != nil {
+			return 0, err
+		}
+		return int64(len(content)), nil
 	}
 	return read, write
 }

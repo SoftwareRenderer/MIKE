@@ -1105,8 +1105,15 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             const proj = await cloneProject(targetDir, gitUrl, sandboxEnabled, (update) => {
                 appStore.projects = appStore.projects.map(x => {
                     if (x.id !== placeholderId) return x;
-                    if (update.percent !== undefined) {
-                        return x.cloneProgress === update.percent ? x : { ...x, cloneProgress: update.percent };
+                    if (update.percent !== undefined || update.receivedBytes !== undefined || update.bytesPerSecond !== undefined) {
+                        const next = { ...x };
+                        if (update.percent !== undefined) next.cloneProgress = update.percent;
+                        if (update.receivedBytes !== undefined) next.cloneReceivedBytes = update.receivedBytes;
+                        if (update.bytesPerSecond !== undefined) next.cloneBytesPerSecond = update.bytesPerSecond;
+                        const unchanged = next.cloneProgress === x.cloneProgress
+                            && next.cloneReceivedBytes === x.cloneReceivedBytes
+                            && next.cloneBytesPerSecond === x.cloneBytesPerSecond;
+                        return unchanged ? x : next;
                     }
                     const line = update.status;
                     // One line per thing the server said; a repeated line adds nothing to read.

@@ -230,8 +230,8 @@ func TestExecuteTool_CallbackFailureIsTheAnswer(t *testing.T) {
 				return map[string]any{"path": "readonly.txt", "content": "data"}
 			},
 			state: func(*testing.T, string) *executionState {
-				return &executionState{sandboxWrite: func(_ context.Context, path, content string) error {
-					return fmt.Errorf("permission denied")
+				return &executionState{sandboxWrite: func(_ context.Context, path, content string) (int64, error) {
+					return 0, fmt.Errorf("permission denied")
 				}}
 			},
 			wantSub: "Error: permission denied",
@@ -367,12 +367,15 @@ func TestExecuteTool_EditFile_Sandboxed(t *testing.T) {
 	sandboxRead := func(_ context.Context, path string) ([]byte, error) {
 		return os.ReadFile(filepath.Join(dir, path))
 	}
-	sandboxWrite := func(_ context.Context, path, c string) error {
+	sandboxWrite := func(_ context.Context, path, c string) (int64, error) {
 		writtenPath = path
 		writtenContent = c
 		fullPath := filepath.Join(dir, path)
 		os.MkdirAll(filepath.Dir(fullPath), 0755)
-		return os.WriteFile(fullPath, []byte(c), 0644)
+		if err := os.WriteFile(fullPath, []byte(c), 0644); err != nil {
+			return 0, err
+		}
+		return int64(len(c)), nil
 	}
 
 	editsJSON, _ := json.Marshal([]map[string]any{

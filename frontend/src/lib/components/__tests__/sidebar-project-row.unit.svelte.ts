@@ -171,11 +171,18 @@ describe('a project row whose clone stopped', () => {
         expect(track.getAttribute('aria-valuenow')).toBeNull();
     });
 
-    it('offers nothing to remove while the clone still runs', () => {
-        const running = makeProject('clone-pending-2', 'repo', { cloning: true, cloneProgress: 20 });
+    it('offers nothing to remove while the clone still runs and keeps its percentage title', () => {
+        const running = makeProject('clone-pending-2', 'repo', {
+            cloning: true,
+            cloneProgress: 20,
+            cloneReceivedBytes: 1572864,
+            cloneBytesPerSecond: 2359296,
+        });
         const { container } = renderSidebar({ projects: [running] });
 
-        expect((container.querySelector('.project-item') as HTMLElement).getAttribute('aria-busy')).toBe('true');
+        const row = container.querySelector('.project-item') as HTMLElement;
+        expect(row.getAttribute('aria-busy')).toBe('true');
+        expect(row.getAttribute('title')).toBe(t('app.sidebar.cloningTitle', { progress: 20 }));
         expect(container.querySelector('.project-remove-btn')).toBeNull();
     });
 });

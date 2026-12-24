@@ -113,7 +113,7 @@ func writeBundle(bundle fs.FS, dst, name string) ([]string, error) {
 		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 			return fmt.Errorf("%s could not be created: %w", filepath.Dir(to), err)
 		}
-		if err := fsutil.WriteFileAtomic(to, body); err != nil {
+		if _, err := fsutil.WriteFileAtomic(to, body); err != nil {
 			return fmt.Errorf("%s could not be written: %w", to, err)
 		}
 		written = append(written, filepath.ToSlash(rel))

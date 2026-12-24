@@ -80,39 +80,47 @@ func TestExecuteTool_WriteFile_Sandboxed(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	te := newBareTestExecutor(t)
+	content := "hello 🙂"
 	var writtenPath, writtenContent string
 
-	sandboxWrite := func(_ context.Context, path, content string) error {
+	sandboxWrite := func(_ context.Context, path, content string) (int64, error) {
 		writtenPath = path
 		writtenContent = content
 		fullPath := filepath.Join(dir, path)
 		os.MkdirAll(filepath.Dir(fullPath), 0755)
-		return os.WriteFile(fullPath, []byte(content), 0644)
+		if err := os.WriteFile(fullPath, []byte(content), 0644); err != nil {
+			return 0, err
+		}
+		return int64(len(content)), nil
 	}
 
-	result, ok := te.executeTool(t.Context(), "write_file", map[string]any{
+	result, ok, _, bytesWritten := te.executeToolAsking(t.Context(), "write_file", map[string]any{
 		"path":    "test.txt",
-		"content": "hello sandbox",
+		"content": content,
 	}, dir, &types.Task{}, &executionState{sandboxWrite: sandboxWrite}, nil)
 	if !ok {
 		t.Fatalf("expected success, got failure: %s", result)
 	}
-	if result != "Wrote 13 bytes to test.txt" {
-		t.Errorf("expected 'Wrote 13 bytes to test.txt', got %q", result)
+	want := "Wrote " + strconv.Itoa(len([]byte(content))) + " bytes to test.txt"
+	if result != want {
+		t.Errorf("expected %q, got %q", want, result)
+	}
+	if bytesWritten == nil || *bytesWritten != int64(len([]byte(content))) {
+		t.Errorf("confirmed bytes = %v, want %d", bytesWritten, len([]byte(content)))
 	}
 	if writtenPath != "test.txt" {
 		t.Errorf("expected path 'test.txt', got %q", writtenPath)
 	}
-	if writtenContent != "hello sandbox" {
-		t.Errorf("expected content 'hello sandbox', got %q", writtenContent)
+	if writtenContent != content {
+		t.Errorf("expected content %q, got %q", content, writtenContent)
 	}
 
 	data, err := os.ReadFile(filepath.Join(dir, "test.txt"))
 	if err != nil {
 		t.Fatalf("read file: %v", err)
 	}
-	if string(data) != "hello sandbox" {
-		t.Errorf("file content = %q, want 'hello sandbox'", string(data))
+	if string(data) != content {
+		t.Errorf("file content = %q, want %q", string(data), content)
 	}
 }
 
@@ -139,6 +147,23 @@ func TestExecuteTool_WriteFile_HostFallback(t *testing.T) {
 	}
 	if string(data) != "hello host" {
 		t.Errorf("file content = %q, want 'hello host'", string(data))
+	}
+}
+
+func TestExecuteTool_WriteFile_ZeroBytesMetadata(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	te := newBareTestExecutor(t)
+
+	result, ok, _, bytesWritten := te.executeToolAsking(t.Context(), "write_file", map[string]any{
+		"path":    "empty.txt",
+		"content": "",
+	}, dir, &types.Task{}, &executionState{}, nil)
+	if !ok {
+		t.Fatalf("expected success, got failure: %s", result)
+	}
+	if bytesWritten == nil || *bytesWritten != 0 {
+		t.Errorf("confirmed bytes = %v, want an explicit zero", bytesWritten)
 	}
 }
 

@@ -35,7 +35,7 @@ func TestWriteFileAtomicReplacesTheFileWholesale(t *testing.T) {
 		{
 			name: "a shorter save leaves no tail of the old content",
 			prepare: func(t *testing.T, path string) {
-				if err := WriteFileAtomic(path, []byte("aaaaaaaaaaaaaaaaaaaa")); err != nil {
+				if _, err := WriteFileAtomic(path, []byte("aaaaaaaaaaaaaaaaaaaa")); err != nil {
 					t.Fatal(err)
 				}
 			},
@@ -50,7 +50,7 @@ func TestWriteFileAtomicReplacesTheFileWholesale(t *testing.T) {
 			if tc.prepare != nil {
 				tc.prepare(t, path)
 			}
-			if err := WriteFileAtomic(path, []byte(tc.content)); err != nil {
+			if _, err := WriteFileAtomic(path, []byte(tc.content)); err != nil {
 				t.Fatalf("WriteFileAtomic: %v", err)
 			}
 			if got := mustRead(t, path); got != tc.content {
@@ -80,7 +80,7 @@ func TestWriteFileAtomicKeepsOriginalWhenRenameFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := WriteFileAtomic(path, []byte("must not land")); err == nil {
+	if _, err := WriteFileAtomic(path, []byte("must not land")); err == nil {
 		t.Fatal("expected the rename to fail")
 	}
 
@@ -105,7 +105,7 @@ func TestWriteFileAtomicRefusesSymlinkTarget(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := WriteFileAtomic(link, []byte("written through a link")); err == nil {
+	if _, err := WriteFileAtomic(link, []byte("written through a link")); err == nil {
 		t.Fatal("expected a symlink target to be refused")
 	}
 	if got := mustRead(t, outside); got != "original" {
