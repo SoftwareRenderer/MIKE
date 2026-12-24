@@ -53,7 +53,7 @@ func taskUploadProject(t *testing.T, id string) (*Server, string) {
 }
 
 // postTaskUpload sends one "file" part; nil content leaves the part out entirely.
-func postTaskUpload(t *testing.T, s *Server, projectID, taskID, filename string, content []byte) *httptest.ResponseRecorder {
+func postTaskUpload(t *testing.T, s *Server, projectID, taskID, filename string, content []byte, uploadID ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)
@@ -63,6 +63,11 @@ func postTaskUpload(t *testing.T, s *Server, projectID, taskID, filename string,
 			t.Fatal(err)
 		}
 		if _, err := part.Write(content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(uploadID) > 0 {
+		if err := w.WriteField("upload_id", uploadID[0]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -100,6 +105,39 @@ func TestTaskUploadAnswersThePathItWrote(t *testing.T) {
 	// The upload is git's to discard if it shows in the task's status, so it does not.
 	if out := strings.TrimSpace(testgit.GitOutput(t, wtPath, "status", "--porcelain")); out != "" {
 		t.Errorf("the upload shows in the task's git status:\n%s", out)
+	}
+}
+
+func TestTaskUploadRefusesAnOversizedDeferredUploadID(t *testing.T) {
+	s, _ := taskUploadProject(t, "up-deferred-id")
+	rr := postTaskUpload(t, s, "up-deferred-id", "t1", "report.pdf", []byte("first"), strings.Repeat("x", 257))
+	if rr.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", rr.Code, rr.Body.String())
+	}
+}
+
+func TestTaskUploadReusesADeferredUploadID(t *testing.T) {
+	s, wtPath := taskUploadProject(t, "up-deferred")
+
+	first := postTaskUpload(t, s, "up-deferred", "t1", "report.pdf", []byte("first"), "create-1:file-1")
+	if first.Code != http.StatusOK {
+		t.Fatalf("first upload = %d: %s", first.Code, first.Body.String())
+	}
+	second := postTaskUpload(t, s, "up-deferred", "t1", "report.pdf", []byte("first"), "create-1:file-1")
+	if second.Code != http.StatusOK {
+		t.Fatalf("retry upload = %d: %s", second.Code, second.Body.String())
+	}
+	firstPath := mustJSON[map[string]string](t, first.Body)["path"]
+	secondPath := mustJSON[map[string]string](t, second.Body)["path"]
+	if firstPath != secondPath {
+		t.Fatalf("retry path = %q, want %q", secondPath, firstPath)
+	}
+	entries, err := os.ReadDir(filepath.Join(wtPath, ".mike-uploads"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("retry left %d uploads, want one", len(entries))
 	}
 }
 

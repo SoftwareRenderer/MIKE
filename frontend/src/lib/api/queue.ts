@@ -2,7 +2,7 @@ import { generateId, isAborted, registerSetHttpReachable } from './helpers';
 import { QUEUE_RETRY_BASE_DELAY_MS, RECONNECT_MAX_DELAY_MS } from '$lib/constants';
 import { loadQueue as loadQueueFromStorage, updateQueue as updateQueueRecord, seizeQueue, claimQueue, releaseQueue, type QueuedAction as StoredQueuedAction } from '../storage';
 import { shouldReplay } from '$lib/utils/queue-ownership';
-import { getBoardCache, refusedSendsCacheKey, removeBoardCache, setBoardCache, dropCachedMessage, cutCachedMessagesFrom } from '../storage';
+import { getBoardCache, refusedSendsCacheKey, removeBoardCache, setBoardCache, dropCachedMessage, cutCachedMessagesFrom, clearPendingCreateFilesForTask, setPendingCreateTaskId } from '../storage';
 import type { PendingSend } from '../utils/pending-sends';
 import type { Task } from '../types';
 // The endpoint calls a queued action replays live under ./raw/, and that layer never imports this one:
@@ -28,6 +28,7 @@ import {
 } from './raw/tasks';
 import { updateConfigRaw } from './raw/config';
 import { forkTaskThreadRaw, switchTaskThreadRaw } from './raw/threads';
+import { finalizeCreateTask } from '../services/create-task-files';
 
 // The stored record's type is the definition; this is the name the rest of the API layer uses.
 export type { StoredQueuedAction as QueuedAction };
@@ -40,7 +41,7 @@ registerSetHttpReachable((reachable: boolean) => setHttpReachable(reachable));
 type QueuedAction = StoredQueuedAction;
 
 type ActionType =
-    | 'createTask' | 'updateTask' | 'deleteTask' | 'moveTask'
+    | 'createTask' | 'finalizeCreateTask' | 'updateTask' | 'deleteTask' | 'moveTask'
     | 'commitAndDone' | 'clearDoneTasks' | 'dismissMemoryAlert'
     | 'startTask' | 'startSubtask' | 'stopTask' | 'resumeTask'
     | 'sendTaskMessage' | 'deleteTaskMessagesAfter'
@@ -341,6 +342,9 @@ export function getQueuedTaskIds(): Set<string> {
         if (action.type === 'createTask' && action.params.taskData?.id) {
             ids.add(action.params.taskData.id);
         }
+        if (action.type === 'finalizeCreateTask' && action.params.clientTaskId) {
+            ids.add(action.params.clientTaskId);
+        }
     }
     return ids;
 }
@@ -418,6 +422,14 @@ function trackResult(action: QueuedAction, result: any, idMap: Map<string, strin
         idMap.set(optId, result.id);
         resolvedTasks.set(optId, result);
     }
+    if (action.type === 'finalizeCreateTask' && result && result.id) {
+        const optId = action.params.clientTaskId || action.params.taskId;
+        if (optId) {
+            idMap.set(optId, result.id);
+            resolvedTasks.set(optId, result);
+        }
+        resolvedTasks.set(result.id, result);
+    }
     if (result && result.id && (action.type === 'startTask' || action.type === 'moveTask' ||
         action.type === 'stopTask' || action.type === 'resumeTask' ||
         action.type === 'commitAndDone' || action.type === 'updateTask')) {
@@ -440,8 +452,19 @@ async function doFlush(onTransientError?: (e: unknown) => boolean): Promise<Map<
         try {
             const result = await executeQueuedAction(action, idMap);
             trackResult(action, result, idMap, resolvedTasks);
-            // Out by identity: the record may have grown since the send, so the head is not this action.
-            await changeQueue(held => held.filter(a => a.id !== action.id));
+            const clientTaskId = action.type === 'createTask' ? action.params.taskData?.id : undefined;
+            const realTaskId = action.type === 'createTask' && result?.id ? result.id as string : undefined;
+            // Preserve the real ID for pending files and finalizations added while create was in flight.
+            if (clientTaskId && realTaskId) await setPendingCreateTaskId(clientTaskId, realTaskId);
+            // Remove by action ID because another window may have appended to the shared record.
+            await changeQueue(held => {
+                const next = held.filter(a => a.id !== action.id);
+                if (!clientTaskId || !realTaskId) return next;
+                return next.map(a => a.type === 'finalizeCreateTask' &&
+                    (a.params.clientTaskId === clientTaskId || a.params.taskId === clientTaskId)
+                    ? { ...a, params: { ...a.params, taskId: realTaskId } }
+                    : a);
+            });
         } catch (e: any) {
             console.error('[Queue] Failed to flush action:', action.type, e);
             if (isTransientError(e)) {
@@ -569,6 +592,16 @@ export function applyQueuedActionsToBoard(
                 break;
             }
 
+            case 'finalizeCreateTask': {
+                const resolvedId = optIdMap.get(taskId) || taskId;
+                const task = result.find(t => t.id === resolvedId);
+                if (task && p.startWhenCreated) {
+                    task.status = 'in_progress';
+                    task.execution_state = 'running';
+                }
+                break;
+            }
+
             case 'deleteTask': {
                 const resolvedId = optIdMap.get(taskId) || taskId;
                 const idx = result.findIndex(t => t.id === resolvedId);
@@ -664,11 +697,23 @@ async function executeQueuedAction(action: QueuedAction, idMap: Map<string, stri
             break;
         case 'createTask':
             return createTaskRaw(p.projectId, p.taskData, p.clientToken);
+        case 'finalizeCreateTask':
+            return finalizeCreateTask({
+                projectId: p.projectId,
+                taskId,
+                clientTaskId: p.clientTaskId || p.taskId,
+                finalizationId: p.finalizationId,
+                prompt: p.prompt,
+                attachments: p.attachments,
+                startWhenCreated: p.startWhenCreated === true,
+            });
         case 'updateTask':
             await updateTaskRaw(p.projectId, taskId, p.taskData);
             break;
         case 'deleteTask':
             await deleteTaskRaw(p.projectId, taskId);
+            await clearPendingCreateFilesForTask(p.taskId);
+            await clearPendingCreateFilesForTask(taskId);
             break;
         case 'moveTask':
             await moveTaskRaw(p.projectId, taskId, p.status);

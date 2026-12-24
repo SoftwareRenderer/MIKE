@@ -15,7 +15,7 @@
     import { diffStatsStore } from '$lib/stores/diff-stats.svelte';
     import { commitQueueStore } from '$lib/stores/commit-queue.svelte';
     import { taskEventStore } from '$lib/stores/task-events.svelte';
-    import { getProjects, getCachedProjects, CloneFailure, getCachedConfig, getBoard, getConfig, deleteProject, createProject, createProjectFolder, cloneProject, createAppStream, getProjectCounts, setOfflineStatus, loadQueue, flushQueueNow, adoptQueue, onQueueFlushed, waitForFlush, applyQueuedActionsToBoard, isFromCache, initTask, updateTask, getDroppedActions } from '$lib/api';
+    import { getProjects, getCachedProjects, CloneFailure, getCachedConfig, getBoard, getConfig, deleteProject, createProject, createProjectFolder, cloneProject, createAppStream, getProjectCounts, setOfflineStatus, loadQueue, flushQueueNow, adoptQueue, onQueueFlushed, waitForFlush, applyQueuedActionsToBoard, isFromCache, initTask, updateTask, getDroppedActions, enqueueAction } from '$lib/api';
     import { reconnectBanner } from '$lib/services/reconnect-banner.svelte';
     import { sessionBoot } from '$lib/services/session-boot.svelte';
     import { repoNameFromGitUrl } from '$lib/utils/repo-name';
@@ -576,9 +576,20 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     }
 
     function reportRefusedWrites(): void {
-        const count = getDroppedActions().length;
-        if (count === 0) return;
-        dialogStore.showToast(t('api.queueRejected', { count }), 'error');
+        const dropped = getDroppedActions();
+        const finalization = dropped.find(action => action.type === 'finalizeCreateTask');
+        if (finalization) {
+            dialogStore.showToast(t('app.task.finalizeFilesFailed'), 'error', undefined, {
+                label: t('app.task.retryFiles'),
+                run: () => {
+                    void enqueueAction({ type: 'finalizeCreateTask', params: finalization.params })
+                        .then(() => flushQueueNow());
+                },
+            });
+            return;
+        }
+        if (dropped.length === 0) return;
+        dialogStore.showToast(t('api.queueRejected', { count: dropped.length }), 'error');
     }
 
     /** Replays this browser's queued writes, then reads projects, the board, the config and the counts,

@@ -337,6 +337,14 @@ Writes performed while offline are stored in the `offline-queue`.
 - **Flushing**: The queue is flushed immediately upon reconnection.
 - **A read the queue is about to change waits for it.** `waitForFlush()` guards `refreshBoard()`, `silentRefresh()` and the board read in `selectProject()`, which is how boot lands on a project. The replay's answer is the newer row, so a board fetched before that answer paints a value the server has already replaced. Nothing repairs the paint: the action has left the queue, so `applyQueuedActionsToBoard` does not re-derive it. `offline-send-queue.spec.ts` holds both halves of that ordering open to pin it.
 - **Persistence**: Queue entries are stored locally; those containing secrets (e.g., API keys) are refused and never persisted.
+- **Create-task files have a second store.** Binary files selected in the Create Task modal live as `File`
+  values in IndexedDB `pending-create-files`, keyed by the optimistic task ID. The JSON offline queue carries
+  only the create/finalization metadata, never those bytes. After creation, `finalizeCreateTask` initializes
+  the worktree, uploads each file with a stable `upload_id`, appends the returned paths to the task prompt and
+  opening user message, and starts only after that succeeds. The real task ID is written into both the pending
+  record and the queued finalization when create succeeds, so a transient finalization failure can be replayed
+  after a reload without addressing the optimistic ID. A refused finalization leaves the files for retry and
+  does not start the turn.
 - **The pace after a failed send is a wait with an alarm.** `stopAtFirstTransientError` doubles
   `replayRetryDelayMs` and arms `replayWake` at `replayHeldUntil`. The attempt that alarm makes is made
   *by the queue itself*: the reason it would otherwise obey, `httpUnreachable`, is the one that failed send
@@ -380,6 +388,10 @@ The server does not time out slow clients. Instead:
 - **Unit Tests for the recovery reads and the queue's own retry**: `bounded-read.unit.ts`,
   `task-sync.unit.ts` and `queue-replay-alarm.unit.ts`. The first two hold the deadline on the reads a screen
   reconciles with; the third sends a failed write again with nothing else happening in the tab.
+- **Unit Tests for create-task files**: `storage-pending-create-files.unit.ts` holds blob-safe storage and ID
+  aliases, `queue-finalize-create.unit.ts` holds create/finalize replay and transient retry, and
+  `create-task-files.unit.ts` holds upload identity, prompt finalization and auto-start. The modal's online and
+  offline action ordering is in `create-task-modal-files.unit.svelte.ts`.
 - **Unit Tests for what an explorer remembers**: `storage-explorer-records.unit.ts`,
   `explorer-records.unit.ts` and `explorer-core.unit.svelte.ts`.
   `editor-pane-scroll-restore.unit.svelte.ts` and `editor-scroll-restore.unit.ts` hand a pane its saved offset

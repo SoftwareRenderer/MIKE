@@ -10,10 +10,12 @@ export async function uploadTaskFile(
     taskId: string,
     file: File,
     signal?: AbortSignal,
+    uploadId?: string,
 ): Promise<string> {
     await ensureCsrfToken();
     const form = new FormData();
     form.append('file', file, file.name);
+    if (uploadId) form.append('upload_id', uploadId);
 
     const res = await apiFetch(
         `/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/uploads`,

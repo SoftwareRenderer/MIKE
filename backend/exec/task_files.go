@@ -1,6 +1,9 @@
 package exec
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -57,6 +60,57 @@ func UploadName(raw string) (string, error) {
 		return "", fmt.Errorf("upload must be one file name, not a path")
 	}
 	return raw, nil
+}
+
+const maxUploadIDBytes = 256
+
+// ValidateUploadID rejects empty and overlong retry identities.
+func ValidateUploadID(raw string) error {
+	if raw == "" {
+		return fmt.Errorf("upload id is required")
+	}
+	if len(raw) > maxUploadIDBytes {
+		return fmt.Errorf("upload id is too long")
+	}
+	return nil
+}
+
+// deferredUploadName derives a stable, bounded name from the retry identity.
+func deferredUploadName(rawName, uploadID string) string {
+	sum := sha256.Sum256([]byte(uploadID))
+	ext := filepath.Ext(rawName)
+	if len(ext) > 32 {
+		ext = ""
+	}
+	return hex.EncodeToString(sum[:]) + ext
+}
+
+// existingUploadMatches reports whether path contains want. OpenVerified prevents a symlink swap
+// between the metadata check and the read.
+func existingUploadMatches(path string, want []byte) (bool, error) {
+	before, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if before.Size() != int64(len(want)) {
+		return false, errs.Conflict("deferred upload id names different content")
+	}
+	f, _, err := fsutil.OpenVerified(path, before)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	got, err := fsutil.ReadSized(f, before.Size(), int64(len(want)))
+	if err != nil {
+		return false, err
+	}
+	if !bytes.Equal(got, want) {
+		return false, errs.Conflict("deferred upload id names different content")
+	}
+	return true, nil
 }
 
 // uploadsDir is the uploads directory of one task's worktree.
@@ -131,6 +185,18 @@ func firstFreeUploadPath(dir, name string) (string, error) {
 //
 // A sandboxed task is answered with the path its own environment reads, not the host's.
 func (te *TaskExecutor) WriteTaskFile(projectID, taskID, rawName string, data []byte) (string, error) {
+	return te.writeTaskFile(projectID, taskID, rawName, data, "")
+}
+
+// WriteTaskFileWithID writes an upload with a stable retry identity.
+func (te *TaskExecutor) WriteTaskFileWithID(projectID, taskID, rawName string, data []byte, uploadID string) (string, error) {
+	if err := ValidateUploadID(uploadID); err != nil {
+		return "", err
+	}
+	return te.writeTaskFile(projectID, taskID, rawName, data, uploadID)
+}
+
+func (te *TaskExecutor) writeTaskFile(projectID, taskID, rawName string, data []byte, uploadID string) (string, error) {
 	name, err := UploadName(rawName)
 	if err != nil {
 		return "", err
@@ -166,9 +232,14 @@ func (te *TaskExecutor) WriteTaskFile(projectID, taskID, rawName string, data []
 	if err != nil {
 		return "", errs.Operation("create the task's uploads directory", err)
 	}
-	path, err := firstFreeUploadPath(dir, name)
-	if err != nil {
-		return "", errs.Operation("name the uploaded file", err)
+	var path string
+	if uploadID != "" {
+		path = filepath.Join(dir, deferredUploadName(name, uploadID))
+	} else {
+		path, err = firstFreeUploadPath(dir, name)
+		if err != nil {
+			return "", errs.Operation("name the uploaded file", err)
+		}
 	}
 	// The jail runs before the write. The task's own actions can replace `.mike-uploads` with a symlink,
 	// and the bytes must not follow it out of the worktree.
@@ -176,14 +247,39 @@ func (te *TaskExecutor) WriteTaskFile(projectID, taskID, rawName string, data []
 	if err != nil {
 		return "", errs.Operation("keep the uploaded file inside the task's worktree", err)
 	}
+	answer := func(path string) string {
+		if !project.SandboxEnabled {
+			return path
+		}
+		return filepath.Join(sandbox.MountPath(project.Name), uploadsDirName, filepath.Base(path))
+	}
+	if uploadID != "" {
+		reused, err := existingUploadMatches(safe, data)
+		if err != nil {
+			if errs.IsConflict(err) {
+				return "", err
+			}
+			return "", errs.Operation("reuse the deferred upload", err)
+		}
+		if reused {
+			return answer(safe), nil
+		}
+	}
 	if err := writeNewUpload(safe, data); err != nil {
+		if uploadID != "" && errors.Is(err, os.ErrExist) {
+			// A concurrent request may have created this name; reuse it only for identical bytes.
+			reused, matchErr := existingUploadMatches(safe, data)
+			if matchErr == nil && reused {
+				return answer(safe), nil
+			}
+			if matchErr == nil {
+				return "", errs.Conflict("deferred upload id names different content")
+			}
+		}
 		return "", errs.Operation("write the uploaded file", err)
 	}
 
-	if !project.SandboxEnabled {
-		return safe, nil
-	}
-	return filepath.Join(sandbox.MountPath(project.Name), uploadsDirName, filepath.Base(safe)), nil
+	return answer(safe), nil
 }
 
 // taskWorktreePath answers where one task's actions run, refusing when the environment is not prepared:
