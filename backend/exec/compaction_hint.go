@@ -21,7 +21,7 @@ func compactionNotesPath(taskID string) string {
 
 // compactionHintText is persisted as a user row so a restarted run reads the same instruction.
 func compactionHintText(taskID string) string {
-	return fmt.Sprintf("Context compaction will interrupt this conversation on the next turn. Before then, write/update relevant facts you need to continue in %s using your file tools. If there are no notes to write, continue normally.", compactionNotesPath(taskID))
+	return fmt.Sprintf("Context compaction will interrupt this conversation on the next turn. Before then, write relevant facts you need to continue in %s using your file tools. Ensure the content is up to date; trim facts that don't support upcoming work. If there are no notes to write, continue normally.", compactionNotesPath(taskID))
 }
 
 // compactionHintStatus finds the hint that still governs the conversation. A real user message after
