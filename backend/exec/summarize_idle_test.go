@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -285,5 +286,101 @@ func TestExecuteTask_ManualSummarize_StartsWithQueuedMessage(t *testing.T) {
 	case <-resultCh:
 	case <-time.After(10 * time.Second):
 		t.Fatalf("timed out waiting for summarization to complete")
+	}
+}
+
+func TestExecuteTask_ManualSummarize_ReadThenWrite(t *testing.T) {
+	chdirRepoRoot(t)
+
+	const taskID = "interrupt-task"
+	notesPath := compactionNotesPath(taskID)
+	t.Cleanup(func() { _ = os.Remove(notesPath) })
+	writeArgs, err := json.Marshal(map[string]any{"path": notesPath, "content": "notes"})
+	if err != nil {
+		t.Fatalf("encode write args: %v", err)
+	}
+	run := newInterruptRun(t, &types.Task{Title: "Read Write", Prompt: "Work"},
+		textScript("Does this look good?"),
+		toolCallsScript(scriptToolCall{id: "read", name: types.ToolReadFile, args: `{"path":"README.md"}`}),
+		toolCallsScript(scriptToolCall{id: "write", name: types.ToolWriteFile, args: string(writeArgs)}),
+		textScript("unexpected extra turn"),
+	)
+	waitFor(t, 10*time.Second, "initial response to finish", func() bool {
+		got, err := run.te.store.TaskByID(run.taskID)
+		return err == nil && got != nil && got.Status == types.StatusReview && got.ExecutionState == types.ExecStateIdle
+	})
+
+	reqCtx, reqCancel := context.WithCancel(t.Context())
+	defer reqCancel()
+	resultCh := make(chan error, 1)
+	run.setup.summarizeCh <- &summarizeRequest{ctx: reqCtx, resultCh: resultCh, cancel: reqCancel}
+	select {
+	case err := <-resultCh:
+		if err != nil {
+			t.Fatalf("summarization failed: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for read then write summarization")
+	}
+
+	if got := run.llm.streamCalls(); got != 3 {
+		t.Fatalf("stream calls = %d, want initial response plus two notes cycles", got)
+	}
+	if waitForCondition(700*time.Millisecond, func() bool { return run.llm.streamCalls() > 3 }) {
+		t.Fatal("manual compaction started an extra streaming turn")
+	}
+	if got := summarizationRows(t, run.te, run.taskID, run.setup.task.CurrentThreadID); got != 1 {
+		t.Fatalf("summarization rows = %d, want 1", got)
+	}
+	content, err := os.ReadFile(notesPath)
+	if err != nil {
+		t.Fatalf("read notes file: %v", err)
+	}
+	if string(content) != "notes" {
+		t.Fatalf("notes content = %q, want notes", content)
+	}
+}
+
+func TestExecuteTask_ManualSummarize_WriteOnFirstHintCycle(t *testing.T) {
+	chdirRepoRoot(t)
+
+	const taskID = "interrupt-task"
+	notesPath := compactionNotesPath(taskID)
+	t.Cleanup(func() { _ = os.Remove(notesPath) })
+	writeArgs, err := json.Marshal(map[string]any{"path": notesPath, "content": "notes"})
+	if err != nil {
+		t.Fatalf("encode write args: %v", err)
+	}
+	run := newInterruptRun(t, &types.Task{Title: "Write First", Prompt: "Work"},
+		textScript("Does this look good?"),
+		toolCallsScript(scriptToolCall{id: "write", name: types.ToolWriteFile, args: string(writeArgs)}),
+		textScript("unexpected extra turn"),
+	)
+	waitFor(t, 10*time.Second, "initial response to finish", func() bool {
+		got, err := run.te.store.TaskByID(run.taskID)
+		return err == nil && got != nil && got.Status == types.StatusReview && got.ExecutionState == types.ExecStateIdle
+	})
+
+	reqCtx, reqCancel := context.WithCancel(t.Context())
+	defer reqCancel()
+	resultCh := make(chan error, 1)
+	run.setup.summarizeCh <- &summarizeRequest{ctx: reqCtx, resultCh: resultCh, cancel: reqCancel}
+	select {
+	case err := <-resultCh:
+		if err != nil {
+			t.Fatalf("summarization failed: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatalf("timed out waiting for first-cycle write summarization")
+	}
+
+	if got := run.llm.streamCalls(); got != 2 {
+		t.Fatalf("stream calls = %d, want initial response plus one notes cycle", got)
+	}
+	if waitForCondition(700*time.Millisecond, func() bool { return run.llm.streamCalls() > 2 }) {
+		t.Fatal("manual compaction started an extra notes cycle after a first-cycle write")
+	}
+	if got := summarizationRows(t, run.te, run.taskID, run.setup.task.CurrentThreadID); got != 1 {
+		t.Fatalf("summarization rows = %d, want 1", got)
 	}
 }
