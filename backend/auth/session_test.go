@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -45,7 +46,9 @@ const (
 func lastSeenOf(t *testing.T, db *store.Store, id string) int64 {
 	t.Helper()
 	var v int64
-	if err := db.QueryRow(`SELECT COALESCE(last_seen, 0) FROM sessions WHERE id = ?`, id).Scan(&v); err != nil {
+	if err := db.QueryRow(`SELECT COALESCE(last_seen, 0) FROM sessions WHERE id = ?`, func(row *sql.Row) error {
+		return row.Scan(&v)
+	}, id); err != nil {
 		t.Fatalf("read last_seen for %s: %v", id, err)
 	}
 	return v

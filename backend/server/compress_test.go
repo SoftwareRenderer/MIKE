@@ -660,89 +660,85 @@ func reuseBody(n int, seed byte) []byte {
 	return body
 }
 
-// drainBrotliFreeList empties one window's list, so a test observes what it put there rather than what
-// the rest of the package left behind.
-func drainBrotliFreeList(bits int) {
-	for brotliFreeList[bits].Get() != nil {
-	}
-}
-
-func TestPooledBrotliWriterForgetsThePreviousResponse(t *testing.T) {
+func TestBrotliWriterResetForgetsThePreviousResponse(t *testing.T) {
 	const size = 300 << 10 // above minCompressSize, below the pooled ceiling
+	bits := brotliWindowBits(size)
 	seeds := []byte{1, 200, 87, 44}
+	var w *brotli.Writer
 	for round, seed := range seeds {
 		body := reuseBody(size, seed)
 		var out bytes.Buffer
-		enc, ok := encodingWriter("br", &out, int64(len(body)))
-		if !ok {
-			t.Fatal("no writer for br")
+		if w == nil {
+			w = brotli.NewWriterOptions(&out, brotli.WriterOptions{Quality: brotliQuality, LGWin: bits})
+		} else {
+			// Keep the writer to avoid depending on sync.Pool retention across GC.
+			w.Reset(&out)
 		}
+		enc := &brotliWriter{w: w, bits: bits}
 		if _, err := enc.Write(body); err != nil {
 			t.Fatalf("round %d: write: %v", round, err)
 		}
 		if err := enc.Close(); err != nil {
 			t.Fatalf("round %d: close: %v", round, err)
 		}
-		if brotliFreeList[brotliWindowBits(int64(size))].Get() == nil && round > 0 {
-			t.Fatalf("round %d: nothing was pooled, so this test measured no reuse", round)
-		}
 		mustRoundTrip(t, "br", out.Bytes(), string(body))
 	}
 }
 
-func TestBrotliWriterReturnsToItsOwnWindowList(t *testing.T) {
+func TestBrotliWriterUsesTheRequestedWindow(t *testing.T) {
 	const size = 40 << 10
 	bits := brotliWindowBits(int64(size))
-	other := brotliWindowBits(int64(size) * 64)
-	if other == bits {
-		t.Fatalf("the two hints picked the same window (%d), so this test compared nothing", bits)
-	}
-	drainBrotliFreeList(bits)
-	drainBrotliFreeList(other)
 
 	var out bytes.Buffer
 	enc, ok := encodingWriter("br", &out, int64(size))
 	if !ok {
 		t.Fatal("no writer for br")
 	}
-	enc.Write(reuseBody(size, 3))
+	writer, ok := enc.(*brotliWriter)
+	if !ok {
+		t.Fatal("br did not return a brotliWriter")
+	}
+	if writer.bits != bits {
+		t.Errorf("writer window = %d, want %d", writer.bits, bits)
+	}
+	if !writer.pooled {
+		t.Error("writer is not eligible for pooling")
+	}
+	if _, err := enc.Write(reuseBody(size, 3)); err != nil {
+		t.Fatalf("write: %v", err)
+	}
 	if err := enc.Close(); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-
-	if brotliFreeList[bits].Get() == nil {
-		t.Errorf("a %d-bit writer was not pooled", bits)
-	}
-	if brotliFreeList[other].Get() != nil {
-		t.Errorf("a %d-bit writer landed in the %d-bit list", bits, other)
-	}
+	mustRoundTrip(t, "br", out.Bytes(), string(reuseBody(size, 3)))
 }
 
-// TestBrotliWriterIsReturnedOnce covers a writer returned twice, which would serve two responses at
-// once: a correctness failure rather than a slow one.
-func TestBrotliWriterIsReturnedOnce(t *testing.T) {
+func TestBrotliWriterCloseIsIdempotent(t *testing.T) {
 	const size = 40 << 10
-	bits := brotliWindowBits(int64(size))
-	drainBrotliFreeList(bits)
 
 	var out bytes.Buffer
 	enc, ok := encodingWriter("br", &out, int64(size))
 	if !ok {
 		t.Fatal("no writer for br")
 	}
-	enc.Write(reuseBody(size, 9))
+	writer, ok := enc.(*brotliWriter)
+	if !ok {
+		t.Fatal("br did not return a brotliWriter")
+	}
+	if !writer.pooled {
+		t.Fatal("writer is not eligible for pooling")
+	}
+	if _, err := enc.Write(reuseBody(size, 9)); err != nil {
+		t.Fatalf("write: %v", err)
+	}
 	if err := enc.Close(); err != nil {
 		t.Fatalf("close: %v", err)
+	}
+	if writer.w != nil {
+		t.Error("Close retained the writer")
 	}
 	if err := enc.Close(); err != nil {
 		t.Fatalf("second close: %v", err)
-	}
-
-	if brotliFreeList[bits].Get() == nil {
-		t.Fatal("the writer was never pooled")
-	}
-	if got := brotliFreeList[bits].Get(); got != nil {
-		t.Errorf("Close returned the same writer twice: %v is in the list after both closes", got)
 	}
 }
 
@@ -764,19 +760,23 @@ func TestBrotliWriterRefusesUseAfterClose(t *testing.T) {
 	}
 }
 
-// TestWideBrotliWindowIsNotPooled covers a window above the pooled ceiling: it compresses identically and
-// keeps nothing in the pool.
 func TestWideBrotliWindowIsNotPooled(t *testing.T) {
 	if brotliPooledWindowBits >= brotliMaxWindowBits {
 		t.Fatalf("every window is pooled, so the ceiling is not one")
 	}
 	bits := brotliMaxWindowBits
-	drainBrotliFreeList(bits)
 
 	var out bytes.Buffer
 	enc, ok := encodingWriter("br", &out, int64(1<<bits))
 	if !ok {
 		t.Fatal("no writer for br")
+	}
+	writer, ok := enc.(*brotliWriter)
+	if !ok {
+		t.Fatal("br did not return a brotliWriter")
+	}
+	if writer.pooled {
+		t.Error("a window above the pooled ceiling is eligible for pooling")
 	}
 	body := reuseBody(1<<18, 11)
 	if _, err := enc.Write(body); err != nil {
@@ -784,9 +784,6 @@ func TestWideBrotliWindowIsNotPooled(t *testing.T) {
 	}
 	if err := enc.Close(); err != nil {
 		t.Fatalf("close: %v", err)
-	}
-	if got := brotliFreeList[bits].Get(); got != nil {
-		t.Errorf("a %d-bit window parked its buffers: %v", bits, got)
 	}
 	mustRoundTrip(t, "br", out.Bytes(), string(body))
 }

@@ -15,6 +15,21 @@ Configuration is resolved **once** at startup. Consumers receive the final decis
   author identity, which `main.go` stamps from git's own variables, and the operator's shell environment.
 - **Warnings:** Soft refusals are printed once and stored in `startup.Config.Warnings`.
 
+## One active server per process
+
+MIKE's deployment model is one server in one process. Package-level configuration setters are
+process-wide, not per-`Server`: `NewServer` installs the resolved message and sandbox limits, while
+`main` installs logging, prompt-template, and git identity state. `prompts.SetOverlay` may change the
+active pack during extension changes, but it still changes one process-wide overlay rather than an
+overlay belonging to each server.
+
+Do not run two active servers in one process with different configurations. The last setter wins for
+every instance, and package-level sandbox and prompt state is shared as well; there is no isolated
+multi-server configuration mode. Tests may build servers sequentially, but must shut each one down and
+restore any global state they change before building the next. The boot wiring is covered by
+`TestBootedServerEnforcesTheConfiguredMessageCeiling` and
+`TestProcessWideMessageCeilingIsInstalledAtBoot` in `backend/server/body_limit_test.go`.
+
 ## Variables with a `--flag` twin
 
 Eleven of the twelve flags have environment twins; **flags win**:

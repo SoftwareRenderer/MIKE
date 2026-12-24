@@ -144,8 +144,7 @@ func (s *summarizeOrchestrator) startIdleCompaction(projectID string, task *type
 		}()
 
 		s.lazyStart(projectID, task.ID, "", "", "", "", false)
-		// If another executor won the start race, give it the request instead of leaving it in the
-		// handoff map. A normal lazy start consumes the map entry in prepareTaskExecution.
+		// A running executor consumes the request if another start won the race.
 		if s.pendingManualRequest(task.ID) == req {
 			if state := s.runningState(task.ID); state != nil {
 				s.manualRequests.mu.Lock()
@@ -213,7 +212,9 @@ func (s *summarizeOrchestrator) resumeBlockedMessage(projectID, taskID string) {
 		}
 		return
 	}
-	s.lazyStart(projectID, taskID, "", "", "", "", false)
+	if !s.lazyStart(projectID, taskID, "", "", "", "", false) {
+		s.resumeBlockedMessage(projectID, taskID)
+	}
 }
 
 // retireCompactionHint removes a hint whose request was cancelled, so a restart cannot revive it as

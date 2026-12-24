@@ -137,37 +137,26 @@ func main() {
 	}
 	logging.For(logging.Main).Infof("Flight recorder started -> %s", tracePath)
 
-	// The flight recorder rotates on its own clock and ends when close(rotationDone) reaches the case
-	// below; nothing joins a rotation in progress.
-	rotationDone := make(chan struct{})
-	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ticker.C:
-				trace.Stop()
-				traceFile.Close()
-				oldName := tracePath + ".old"
-				// A trace file that will not move aside costs nothing: the new trace opens over the
-				// current name either way, and the .old copy is a convenience for whoever reads it next.
-				_ = os.Rename(tracePath, oldName)
-				f, err := openTraceFile(tracePath)
-				if err != nil {
-					logging.For(logging.Trace).Warnf("rotate: failed to create new trace: %v", err)
-					continue
-				}
-				traceFile = f
-				if err := trace.Start(f); err != nil {
-					f.Close()
-					logging.For(logging.Trace).Warnf("rotate: failed to restart trace: %v", err)
-					continue
-				}
-			case <-rotationDone:
-				return
-			}
+	stopTrace := func() {
+		trace.Stop()
+		traceFile.Close()
+	}
+	rotation := newTraceRotation()
+	rotation.start(func() {
+		stopTrace()
+		oldName := tracePath + ".old"
+		_ = os.Rename(tracePath, oldName)
+		f, err := openTraceFile(tracePath)
+		if err != nil {
+			logging.For(logging.Trace).Warnf("rotate: failed to create new trace: %v", err)
+			return
 		}
-	}()
+		traceFile = f
+		if err := trace.Start(f); err != nil {
+			f.Close()
+			logging.For(logging.Trace).Warnf("rotate: failed to restart trace: %v", err)
+		}
+	}, stopTrace, 30*time.Second)
 
 	tlsCfg, err := tls.LoadWithCert(cfg.DataDir, cfg.TLSCertPath, cfg.TLSKeyPath)
 	if err != nil {
@@ -216,9 +205,7 @@ func main() {
 	}
 
 	cancelRepair() // the repair pass is bounded by this context; nothing joins it
-	close(rotationDone)
-	trace.Stop()
-	traceFile.Close()
+	rotation.stop()
 	// Bounded, so a blocked cleanup step cannot leave the process holding the data directory.
 	if err := server.RunShutdownWithDeadline(srv.Shutdown); err != nil {
 		logging.For(logging.Main).Infof("Shutdown: %v", err)

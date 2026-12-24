@@ -97,6 +97,9 @@ func makeSandboxCallbacks(taskID string, client *bridge.Client) (execFunc, execS
 		}
 		out := captureOutput(taskID, holder.Output())
 		exitCode := <-holder.ExitCode()
+		if err := holder.Err(); err != nil {
+			return out, err
+		}
 		if exitCode != 0 {
 			return out, fmt.Errorf("exit code %d", exitCode)
 		}
@@ -118,6 +121,9 @@ func makeSandboxCallbacks(taskID string, client *bridge.Client) (execFunc, execS
 			}
 		}
 		exitCode := <-holder.ExitCode()
+		if err := holder.Err(); err != nil {
+			return capturedText(taskID, sink), err
+		}
 		if exitCode != 0 {
 			return capturedText(taskID, sink), fmt.Errorf("exit code %d", exitCode)
 		}

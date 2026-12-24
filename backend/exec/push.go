@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -234,7 +233,7 @@ func (m *mergeOrchestrator) baseBranchForPush(projectID string, task *types.Task
 // explicit refspec makes the tracking ref move whichever fetch refspec the clone carries; the failure text is
 // what tells a name the remote does not have from a remote that will not answer.
 func (m *mergeOrchestrator) fetchBranch(project *types.Project, branch string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), pushFetchTimeout)
+	ctx, cancel := detachedTimeout(m.detached, pushFetchTimeout)
 	defer cancel()
 
 	cmd := git.CommandContext(ctx, "", "-C", project.Path, "fetch", "--end-of-options", git.RemoteName,
@@ -250,7 +249,7 @@ func (m *mergeOrchestrator) fetchBranch(project *types.Project, branch string) (
 // runPush publishes one branch under its own name. The refspec is written both ways so a branch created
 // here lands where the person will look for it, and never beside a name the remote chose for it.
 func (m *mergeOrchestrator) runPush(projectID, projectPath, taskBranch string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), pushTimeout)
+	ctx, cancel := detachedTimeout(m.detached, pushTimeout)
 	defer cancel()
 	cmd := git.CommandContext(ctx, "", "-C", projectPath, "push", "--end-of-options", git.RemoteName,
 		"refs/heads/"+taskBranch+":refs/heads/"+taskBranch)

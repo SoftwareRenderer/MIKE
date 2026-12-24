@@ -1,7 +1,6 @@
 package exec
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -171,7 +170,7 @@ Return ONLY the subtask ID (e.g. "frost-amber-quartz"), nothing else.`,
 		return deepest[0].ID
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := detachedTimeout(te.detached, 15*time.Second)
 	defer cancel()
 
 	messages := []types.ChatMessage{

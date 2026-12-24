@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json/v2"
 	"strings"
 	"testing"
@@ -109,7 +110,9 @@ func TestProjectGitHubTokenIsSealedWhereItLies(t *testing.T) {
 	}
 
 	var stored string
-	if err := s.QueryRow(`SELECT github_token FROM projects WHERE id = 'proj-gh'`).Scan(&stored); err != nil {
+	if err := s.QueryRow(`SELECT github_token FROM projects WHERE id = 'proj-gh'`, func(row *sql.Row) error {
+		return row.Scan(&stored)
+	}); err != nil {
 		t.Fatalf("read the column: %v", err)
 	}
 	if stored == "" {
@@ -152,7 +155,9 @@ func TestProjectGitHubTokenIsSealedWhereItLies(t *testing.T) {
 		t.Fatalf("clear the token: %v", err)
 	}
 	var cleared *string
-	if err := s.QueryRow(`SELECT github_token FROM projects WHERE id = 'proj-gh'`).Scan(&cleared); err != nil {
+	if err := s.QueryRow(`SELECT github_token FROM projects WHERE id = 'proj-gh'`, func(row *sql.Row) error {
+		return row.Scan(&cleared)
+	}); err != nil {
 		t.Fatalf("read the column: %v", err)
 	}
 	if cleared != nil {

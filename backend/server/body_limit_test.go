@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"mike/backend/httputil"
+	"mike/backend/startup"
 )
 
 // TestMaxBodyMiddlewareBoundsEveryReader covers the handlers that decode straight from r.Body instead of
@@ -64,6 +65,15 @@ func TestBootedServerEnforcesTheConfiguredMessageCeiling(t *testing.T) {
 	s := testServer(t)
 	if got, want := httputil.MessageBodyLimit(), messageCeiling(s); got != want {
 		t.Errorf("the message decoders enforce %d bytes while the middleware was built with %d", got, want)
+	}
+}
+
+func TestProcessWideMessageCeilingIsInstalledAtBoot(t *testing.T) {
+	previous := httputil.MessageBodyLimit()
+	t.Cleanup(func() { httputil.SetMessageBodyBytes(previous) })
+	s := testServerWith(t, func(cfg *startup.Config) { cfg.FileSizeLimitMB = 60 })
+	if got, want := httputil.MessageBodyLimit(), messageCeiling(s); got != want {
+		t.Errorf("process-wide message ceiling = %d, want the resolved boot value %d", got, want)
 	}
 }
 

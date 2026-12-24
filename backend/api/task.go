@@ -761,7 +761,7 @@ func (h *TaskHandler) HandleCommitPreviewStream(w http.ResponseWriter, r *http.R
 		"publish":      publish,
 	})
 
-	h.executor.StreamCommitMessage(sse, taskID, task)
+	h.executor.StreamCommitMessage(r.Context(), sse, taskID, task)
 }
 
 // handConflictToAgent handles merge conflicts by flagging the task and triggering the LLM.

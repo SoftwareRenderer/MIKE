@@ -339,7 +339,7 @@ func (te *TaskExecutor) executeTaskWithAgent(setup *taskExecSetup) {
 						}
 					}
 				default:
-					te.handleAgentTurnComplete(task, projectID, worktreePath, runner, stopReason, &agentEnded)
+					te.handleAgentTurnComplete(ctx, task, projectID, worktreePath, runner, stopReason, &agentEnded)
 					// The loop stays open for follow-ups.
 					if !agentEnded {
 						sendAgentComplete(task.ExecutionState, totalPromptTokens, totalPredictedTokens)
@@ -471,7 +471,7 @@ func (te *TaskExecutor) accumulateAgentSessionCost(projectID string, task *types
 	te.storeTask(task, projectID)
 }
 
-func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, worktreePath string, runner *agent.AgentRunner, stopReason string, agentEnded *bool) {
+func (te *TaskExecutor) handleAgentTurnComplete(ctx context.Context, task *types.Task, projectID, worktreePath string, runner *agent.AgentRunner, stopReason string, agentEnded *bool) {
 	if task.AutoCommit {
 		// handle commit-and-done.
 		commitDone := task.HasMergeConflict && te.merge.CommitAndDonePending(task.ID)
@@ -495,7 +495,7 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 			task.ExecutionState = types.ExecStateIdle
 			_ = te.store.UpdateTaskExecutionState(task.ID, projectID, "idle")
 		}
-		commitMsg := te.merge.GenerateCommitMessage(context.Background(), task)
+		commitMsg := te.merge.GenerateCommitMessage(ctx, task)
 		mergeErr := te.merge.CommitAndMerge(projectID, task.ID, worktreePath, commitMsg, task.AutoMerge || commitDone)
 		task, _ = te.store.TaskByID(task.ID)
 		if task.HasMergeConflict {
@@ -507,7 +507,7 @@ func (te *TaskExecutor) handleAgentTurnComplete(task *types.Task, projectID, wor
 				logging.For(logging.Agent).With(logging.TaskID, task.ID).Warnf("merge conflict prompt did not render: %v", promptErr)
 			}
 			logging.For(logging.Agent).With(logging.TaskID, task.ID).Infof("merge conflict, prompting agent to resolve")
-			err := runner.Prompt(context.Background(), prompt)
+			err := runner.Prompt(ctx, prompt)
 			if err != nil {
 				logging.For(logging.Agent).With(logging.TaskID, task.ID).Warnf("failed to send merge conflict prompt: %v", err)
 				*agentEnded = true

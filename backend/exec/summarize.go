@@ -38,7 +38,8 @@ type summarizeOrchestrator struct {
 	// executionState of a running task, nil when none. See the type comment for what may be read.
 	runningState func(taskID string) *executionState
 	// starts a task that has no executor, for the blocked message a summarization left behind.
-	lazyStart func(projectID, taskID, content, modelName, serverURL, reasoningEffort string, regenerate bool)
+	// Reports whether a preparation was registered.
+	lazyStart func(projectID, taskID, content, modelName, serverURL, reasoningEffort string, regenerate bool) bool
 	// sends the "Proceed" instruction. See TaskExecutor.sendProceed.
 	sendProceed func(projectID, taskID, threadID string) error
 	// injectAdvisory records and delivers a note the model must see and the person never sent.
@@ -78,7 +79,7 @@ func (te *TaskExecutor) newSummarizeOrchestrator(detached func() (context.Contex
 		appStreamMgr: te.appStreamMgr,
 		worktreeMgr:  te.worktreeMgr,
 		runningState: te.runningState,
-		lazyStart:    te.handleLazyStart,
+		lazyStart:    te.startLazy,
 		sendProceed:  te.sendProceed,
 		injectAdvisory: func(setup *taskExecSetup, lc *loopContext, a advisory) {
 			queueAdvisory(lc, a)

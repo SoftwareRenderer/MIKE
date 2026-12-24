@@ -13,6 +13,7 @@ import (
 
 	"mike/backend/types"
 
+	"mike/pkg/bridge"
 	"mike/pkg/bridge/protocol"
 	"mike/pkg/textedit"
 )
@@ -138,7 +139,7 @@ func (r *sandboxEditRecorder) callback(dir string) editFunc {
 		fail := r.failN > 0 && r.callsN == r.failN
 		r.mu.Unlock()
 		if fail {
-			return fmt.Errorf("broken pipe")
+			return bridge.ErrBrokenPipe
 		}
 		data, err := os.ReadFile(filepath.Join(dir, path))
 		if err != nil {

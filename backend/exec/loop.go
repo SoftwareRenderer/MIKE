@@ -231,16 +231,24 @@ func askQuestionResults(pending []types.ChatToolCall, results []toolResult) map[
 func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 	setupCopy := *shared
 	setup := &setupCopy
+	if setup.state != nil {
+		setup.state.closePreparation()
+	}
 
 	var lc *loopContext
 	defer func() {
-		close(setup.done) // signal executor exit for ForwardUserMessage type-switch
+		if setup.state != nil {
+			setup.state.closeDone()
+		} else if setup.done != nil {
+			close(setup.done)
+		}
 		// Signal exit last, even if the cleanup below panics: a caller waiting on it (StopTask) then
 		// knows every write of this defer has landed.
 		defer func() {
-			// A prepared setup carries the closure that ends the wait; a setup built without one (a test's)
-			// owns its channel outright.
-			if setup.finish != nil {
+			// Prepared setups share exit channels with executionState; test setups may own them.
+			if setup.state != nil {
+				setup.state.closeFinished()
+			} else if setup.finish != nil {
 				setup.finish()
 			} else if setup.finished != nil {
 				close(setup.finished)

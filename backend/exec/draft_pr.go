@@ -161,7 +161,7 @@ func (m *mergeOrchestrator) draftPullRequest(projectID string, task *types.Task,
 		return
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), draftPRTimeout)
+	ctx, cancel := detachedTimeout(m.detached, draftPRTimeout)
 	defer cancel()
 	opened, err := m.openPR.OpenDraft(ctx, token, PullRequest{
 		APIBase: apiBase,

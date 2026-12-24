@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"testing"
 )
 
@@ -84,7 +85,9 @@ func TestProjectCommitAssistedByLineRoundTrip(t *testing.T) {
 	}
 	wantText(t, "commit_assisted_by_line", got.CommitAssistedByLine, "")
 	var stored *string
-	if err := s.QueryRow(`SELECT commit_assisted_by_line FROM projects WHERE id = 'proj-line'`).Scan(&stored); err != nil {
+	if err := s.QueryRow(`SELECT commit_assisted_by_line FROM projects WHERE id = 'proj-line'`, func(row *sql.Row) error {
+		return row.Scan(&stored)
+	}); err != nil {
 		t.Fatalf("read the column: %v", err)
 	}
 	if stored != nil {

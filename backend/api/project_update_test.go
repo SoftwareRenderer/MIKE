@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"net/http"
@@ -546,7 +547,9 @@ func TestUpdateProjectPushLane(t *testing.T) {
 		t.Errorf("the stored token opens as %q/%v", opened, ok)
 	}
 	var sealedColumn string
-	if err := s.QueryRow(`SELECT github_token FROM projects WHERE id = ?`, projID).Scan(&sealedColumn); err != nil {
+	if err := s.QueryRow(`SELECT github_token FROM projects WHERE id = ?`, func(row *sql.Row) error {
+		return row.Scan(&sealedColumn)
+	}, projID); err != nil {
 		t.Fatalf("read the token column: %v", err)
 	}
 	if strings.Contains(body, token) || strings.Contains(body, sealedColumn) {

@@ -92,6 +92,7 @@ type TaskExecutor struct {
 	mcpInput serverInputCache
 	// Manages the task's context window and summaries.
 	summarize *summarizeOrchestrator
+	detached  func() (context.Context, context.CancelFunc)
 }
 
 // toolDisplayName names a tool for display. A contributed tool and a tool from a registered MCP server
@@ -137,17 +138,19 @@ func (te *TaskExecutor) resumeProvenance(taskID string) StartOrigin {
 	return StartedByPerson
 }
 
-// executionState holds the state of one running task. Locking:
+// executionState holds the state of one task's run or preparation. Locking:
 //
 //   - sandboxMu: guards the sandbox callbacks and config. It is a leaf lock — taken under
 //     taskMu, never the reverse. Read and write those fields only through sandbox() and
 //     setSandbox().
 //   - activeSummarize.mu: guards the in-flight summarize request.
-//   - taskMu (TaskExecutor): guards every other field and the tasks map.
+//   - taskMu (TaskExecutor): guards every other field, including preparing, and the tasks map.
 //   - Immutable fields: ctx, cancel and the channels need no lock. ctx is one run's lifetime, and
 //     cancel is the handle a stop reaches the running loop through; prepareTaskExecution makes the pair
 //     once per run, so ctx also identifies it — releasePrepared compares it to tell its own run from a
 //     newer one on the same task.
+//   - preparationDone closes when preparation either hands off to executeTask or is refused; it is
+//     distinct from finished, which closes after executor cleanup.
 type executionState struct {
 	ctx         context.Context
 	cancel      context.CancelFunc
@@ -190,11 +193,37 @@ type executionState struct {
 	recoverBridge func() bool
 	// bridgeRecoveryAttempts counts bridge-recovery tries against maxAttempts. Guarded by taskMu.
 	bridgeRecoveryAttempts int
+	preparing              bool
+	preparationDone        chan struct{}
+	preparationOnce        sync.Once
 	// done is closed by the executor defer, so the ForwardUserMessage type switch can wait for a
 	// clean exit.
-	done chan struct{}
+	done     chan struct{}
+	doneOnce sync.Once
 	// finished is the last thing the executor defer closes.
-	finished chan struct{}
+	finished     chan struct{}
+	finishedOnce sync.Once
+}
+
+func (st *executionState) closePreparation() {
+	if st.preparationDone == nil {
+		return
+	}
+	st.preparationOnce.Do(func() { close(st.preparationDone) })
+}
+
+func (st *executionState) closeDone() {
+	if st.done == nil {
+		return
+	}
+	st.doneOnce.Do(func() { close(st.done) })
+}
+
+func (st *executionState) closeFinished() {
+	if st.finished == nil {
+		return
+	}
+	st.finishedOnce.Do(func() { close(st.finished) })
 }
 
 // sandboxState is a consistent snapshot of the sandbox fields of an executionState. Setup, an
@@ -291,7 +320,7 @@ type Deps struct {
 	// NewTaskExecutor falls to the default ceiling.
 	FileSizeLimitBytes int64
 	// Detached parents work that must outlive its HTTP request. Production supplies Server.Detached;
-	// a nil value keeps request-scoped test executors on the request context.
+	// a nil value gives a standalone executor a root context.
 	Detached func() (context.Context, context.CancelFunc)
 }
 
@@ -313,6 +342,12 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 	if fileSizeLimitBytes <= 0 {
 		fileSizeLimitBytes = startup.DefaultFileSizeLimitBytes
 	}
+	detached := deps.Detached
+	if detached == nil {
+		detached = func() (context.Context, context.CancelFunc) {
+			return context.WithCancel(context.Background())
+		}
+	}
 	te := &TaskExecutor{
 		store:              deps.Store,
 		configStore:        deps.ConfigStore,
@@ -330,6 +365,7 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 		rewindConversation: deps.RewindConversation,
 		submoduleFetch:     git.SubmoduleFetch{AllowPrivateHosts: deps.AllowPrivateSubmoduleHosts},
 		secrets:            deps.Secrets,
+		detached:           detached,
 		openPR:             githubPullRequests{},
 		gate:               NewConcurrencyGate(),
 		taskGate:           NewConcurrencyGate(),
@@ -341,9 +377,29 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 			"waited %s for the task's worktree lock - a tool call holds it", waited.Round(time.Second))
 	})
 	te.merge = te.newMergeOrchestrator()
-	te.summarize = te.newSummarizeOrchestrator(deps.Detached)
+	te.summarize = te.newSummarizeOrchestrator(detached)
 	te.tools = te.newToolRunner()
 	return te
+}
+
+// detachedContext cancels both context handles together.
+func detachedContext(detached func() (context.Context, context.CancelFunc)) (context.Context, context.CancelFunc) {
+	parent, cancelParent := detached()
+	ctx, cancel := context.WithCancel(parent)
+	return ctx, func() {
+		cancel()
+		cancelParent()
+	}
+}
+
+// detachedTimeout preserves parent cancellation.
+func detachedTimeout(detached func() (context.Context, context.CancelFunc), timeout time.Duration) (context.Context, context.CancelFunc) {
+	parent, cancelParent := detached()
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	return ctx, func() {
+		cancel()
+		cancelParent()
+	}
 }
 
 // taskWorktreeLocks is the domain that serializes everything touching one task's worktree.
@@ -707,19 +763,23 @@ func (te *TaskExecutor) getAgentRunner(projectID, taskID string) (*agent.AgentRu
 		te.taskMu.Unlock()
 		return state.agentRunner, nil
 	}
-	state = &executionState{
-		ctx:            setup.ctx,
-		cancel:         setup.cancel,
-		userMsgChan:    setup.userMsgChan,
-		msgWake:        setup.msgWake,
-		summarizeCh:    setup.summarizeCh,
-		agentRunner:    runner,
-		projectName:    setup.project.Name,
-		sandboxEnabled: setup.sandboxEnabled,
-		executorType:   "agent",
-		done:           setup.done,
-		finished:       setup.finished,
+	state = setup.state
+	if state == nil {
+		state = &executionState{
+			ctx:         setup.ctx,
+			cancel:      setup.cancel,
+			userMsgChan: setup.userMsgChan,
+			msgWake:     setup.msgWake,
+			summarizeCh: setup.summarizeCh,
+			done:        setup.done,
+			finished:    setup.finished,
+		}
+		setup.state = state
 	}
+	state.agentRunner = runner
+	state.projectName = setup.project.Name
+	state.sandboxEnabled = setup.sandboxEnabled
+	state.executorType = "agent"
 	te.tasks[taskID] = state
 	te.taskMu.Unlock()
 
@@ -792,42 +852,70 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 	return nil
 }
 
-// StopTask cancels the task's live executor and moves the task row out of its in-flight state.
-func (te *TaskExecutor) StopTask(taskID string) error {
+// cancelTaskForStop cancels the registered run. Preparing entries remain until cleanup;
+// running entries are removed immediately.
+func (te *TaskExecutor) cancelTaskForStop(taskID string, closeRunner bool) *executionState {
 	te.taskMu.Lock()
-	state, ok := te.tasks[taskID]
-	if ok {
+	defer te.taskMu.Unlock()
+	state := te.tasks[taskID]
+	if state != nil {
 		// The agent runner stays alive after completion for compaction, so stopping has to close it.
-		if state.agentRunner != nil && !state.runnerClosed {
+		if closeRunner && state.agentRunner != nil && !state.runnerClosed {
 			state.agentRunner.Close()
 			state.runnerClosed = true
 		}
+		if state.cancel != nil {
+			state.cancel()
+		}
+		if !state.preparing {
+			delete(te.tasks, taskID)
+		}
+	}
+	return state
+}
+
+func (te *TaskExecutor) cancelPreparingExecution(taskID string) {
+	te.taskMu.Lock()
+	state := te.tasks[taskID]
+	preparing := state != nil && state.preparing
+	if preparing && state.cancel != nil {
 		state.cancel()
-		delete(te.tasks, taskID)
 	}
 	te.taskMu.Unlock()
+	if preparing {
+		te.waitForExecutionExit(taskID, state)
+	}
+}
 
-	// Wait for the cancelled executor to finish writing before transitioning. Transitioning first lets its
-	// stale copy put "running" back with no executor behind it, which leaves the task stuck until a second
-	// Stop. With no live executor the wait does nothing, because state is nil.
-	waitForExecutorExit(taskID, state, executorExitGrace)
+// StopTask cancels a live or preparing executor and transitions the task out of flight.
+func (te *TaskExecutor) StopTask(taskID string) error {
+	state := te.cancelTaskForStop(taskID, true)
 
+	// Join cancelled work before transitioning so stale writes cannot restore "running".
+	te.waitForExecutionExit(taskID, state)
+
+	// A replacement may register while joining; hold taskMu through the ownership check and transition.
+	te.taskMu.Lock()
+	if te.tasks[taskID] != nil {
+		te.taskMu.Unlock()
+		return nil
+	}
 	// Any explicit stop drops the flag; the supervisor re-sets it after its own stopTask call.
 	_ = te.store.SetMemorySupervisorPaused(taskID, false)
-
 	task, err := te.store.TaskByID(taskID)
 	if err != nil {
+		te.taskMu.Unlock()
 		return err
 	}
 	if applyStopTransition(task, pausedByUserOutput) {
 		te.persistStopTransition(task)
 	}
 	te.sendStopStatusEvent(task.ProjectID, taskID, task.ExecutionState)
+	te.taskMu.Unlock()
 	return nil
 }
 
-// StopProjectTasks stops every actively running executor of a project's tasks, which is what a
-// project-level setting change such as sandbox needs while tasks run. It returns how many stopped.
+// StopProjectTasks stops running and preparing executors and returns the number stopped.
 func (te *TaskExecutor) StopProjectTasks(projectID string) int {
 	tasks, err := te.store.TasksByProject(projectID)
 	if err != nil {
@@ -835,23 +923,24 @@ func (te *TaskExecutor) StopProjectTasks(projectID string) int {
 	}
 	stopped := 0
 	for _, task := range tasks {
-		te.taskMu.Lock()
-		if state, ok := te.tasks[task.ID]; ok {
-			state.cancel()
-			delete(te.tasks, task.ID)
-			stopped++
-			logging.For(logging.Exec).With(logging.TaskID, task.ID).Infof("project=%s stopped (settings change)", projectID)
-			te.taskMu.Unlock()
-			// The same ordering as StopTask.
-			waitForExecutorExit(task.ID, state, executorExitGrace)
-			// Reset only in-flight tasks (in_progress → paused); the column is preserved.
-			if applyStopTransition(&task, pausedByUserOutput) {
-				te.persistStopTransition(&task)
-			}
-			te.sendStopStatusEvent(projectID, task.ID, task.ExecutionState)
-		} else {
-			te.taskMu.Unlock()
+		state := te.cancelTaskForStop(task.ID, false)
+		if state == nil {
+			continue
 		}
+		stopped++
+		logging.For(logging.Exec).With(logging.TaskID, task.ID).Infof("project=%s stopped (settings change)", projectID)
+		te.waitForExecutionExit(task.ID, state)
+		// Transition only in-flight rows; do not transition a replacement.
+		te.taskMu.Lock()
+		if te.tasks[task.ID] != nil {
+			te.taskMu.Unlock()
+			continue
+		}
+		if applyStopTransition(&task, pausedByUserOutput) {
+			te.persistStopTransition(&task)
+		}
+		te.sendStopStatusEvent(projectID, task.ID, task.ExecutionState)
+		te.taskMu.Unlock()
 	}
 	return stopped
 }
@@ -981,6 +1070,13 @@ func (te *TaskExecutor) ForwardUserMessage(projectID, taskID string, um stream.U
 		requestedType = "agent"
 	}
 
+	// Retry if a running state wins registration so the message is not dropped.
+	forwardLazyStart := func() {
+		if !te.startLazy(projectID, taskID, um.Content, um.ModelName, um.ServerURL, um.ReasoningEffort, um.Regenerate) {
+			te.ForwardUserMessage(projectID, taskID, um)
+		}
+	}
+
 	// A DB-started summary has no safe lazy-start while its provider call is in flight. The hint
 	// turn before that call is different: a real message is allowed to supersede it.
 	if task, _ := te.store.TaskByID(taskID); task != nil && task.Summarizing && te.summarize.dbSummaryInFlight(taskID) {
@@ -994,6 +1090,11 @@ func (te *TaskExecutor) ForwardUserMessage(projectID, taskID string, um stream.U
 	te.taskMu.Lock()
 	state, exists := te.tasks[taskID]
 	if exists {
+		if state.preparing {
+			te.taskMu.Unlock()
+			forwardLazyStart()
+			return
+		}
 		if state.ctx.Err() != nil {
 			logging.For(logging.Exec).With(logging.TaskID, taskID).Infof("executor loop is dead, restarting via lazy-start")
 			if state.agentRunner != nil && !state.runnerClosed {
@@ -1003,7 +1104,7 @@ func (te *TaskExecutor) ForwardUserMessage(projectID, taskID string, um stream.U
 			state.cancel()
 			delete(te.tasks, taskID)
 			te.taskMu.Unlock()
-			go te.handleLazyStart(projectID, taskID, um.Content, um.ModelName, um.ServerURL, um.ReasoningEffort, um.Regenerate)
+			forwardLazyStart()
 			return
 		}
 		if state.executorType != requestedType {
@@ -1017,7 +1118,7 @@ func (te *TaskExecutor) ForwardUserMessage(projectID, taskID string, um stream.U
 			delete(te.tasks, taskID)
 			te.taskMu.Unlock()
 			<-done
-			go te.handleLazyStart(projectID, taskID, um.Content, um.ModelName, um.ServerURL, um.ReasoningEffort, um.Regenerate)
+			forwardLazyStart()
 			return
 		}
 		select {
@@ -1039,7 +1140,7 @@ func (te *TaskExecutor) ForwardUserMessage(projectID, taskID string, um stream.U
 		te.summarize.blockedMessages.mu.Unlock()
 		return
 	}
-	go te.handleLazyStart(projectID, taskID, um.Content, um.ModelName, um.ServerURL, um.ReasoningEffort, um.Regenerate)
+	forwardLazyStart()
 }
 
 // NotifyContextChanged tells the running executor that the conversation context changed, for example
@@ -1049,7 +1150,7 @@ func (te *TaskExecutor) NotifyContextChanged(taskID string) {
 	te.taskMu.Lock()
 	defer te.taskMu.Unlock()
 	state, exists := te.tasks[taskID]
-	if !exists {
+	if !exists || state.preparing {
 		return
 	}
 	select {
@@ -1117,21 +1218,85 @@ func (te *TaskExecutor) RetryTask(projectID, taskID string) error {
 	return te.StartTask(projectID, taskID, StartedByPerson)
 }
 
-// handleLazyStart runs when a user message arrives for a task with no active executor. It is launched with
-// `go` and ends once the run is launched — executeTask owns it from there — or refused.
-func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, serverURL, reasoningEffort string, regenerate bool) {
-	logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("project=%s (override: model=%s, url=%s, effort=%s, regenerate=%v)", projectID, modelName, serverURL, reasoningEffort, regenerate)
-
+func (te *TaskExecutor) preparationLive(taskID string, state *executionState) bool {
 	te.taskMu.Lock()
-	if _, exists := te.tasks[taskID]; exists {
+	current, ok := te.tasks[taskID]
+	preparing := state.preparing
+	te.taskMu.Unlock()
+	return ok && current == state && preparing && state.ctx != nil && state.ctx.Err() == nil
+}
+
+// launchExecution hands a prepared lazy start to executeTask while taskMu excludes a stop.
+// The setup must carry the preparing state registered by startLazy.
+func (te *TaskExecutor) launchExecution(setup *taskExecSetup) bool {
+	if setup == nil || setup.state == nil {
+		return false
+	}
+	state := setup.state
+	taskID := setup.task.ID
+	te.taskMu.Lock()
+	defer te.taskMu.Unlock()
+	if te.tasks[taskID] != state || state.ctx == nil || contextExited(state.ctx) {
+		return false
+	}
+	state.preparing = false
+	state.closePreparation()
+	go te.executeTask(setup)
+	return true
+}
+
+// startLazy registers preparation before launching it so StopTask can cancel it.
+// A newer lazy start supersedes an older preparation. It returns false when a running state wins registration.
+func (te *TaskExecutor) startLazy(projectID, taskID, content, modelName, serverURL, reasoningEffort string, regenerate bool) bool {
+	for {
+		ctx, cancel := detachedContext(te.detached)
+		state := newExecutionState(ctx, cancel, true)
+
+		te.taskMu.Lock()
+		current := te.tasks[taskID]
+		if current != nil && !current.preparing {
+			te.taskMu.Unlock()
+			state.cancel()
+			return false
+		}
+		if current != nil {
+			if current.cancel != nil {
+				current.cancel()
+			}
+			te.taskMu.Unlock()
+			te.waitForExecutionExit(taskID, current)
+			state.cancel()
+			continue
+		}
+		te.tasks[taskID] = state
 		te.taskMu.Unlock()
+
+		go te.handleLazyStart(state, projectID, taskID, content, modelName, serverURL, reasoningEffort, regenerate)
+		return true
+	}
+}
+
+func (te *TaskExecutor) handleLazyStart(state *executionState, projectID, taskID, content, modelName, serverURL, reasoningEffort string, regenerate bool) {
+	launched := false
+	defer func() {
+		if !launched {
+			te.releaseExecution(taskID, state)
+		}
+	}()
+	if state.ctx.Err() != nil {
 		return
 	}
-	te.taskMu.Unlock()
+
+	logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("project=%s (override: model=%s, url=%s, effort=%s, regenerate=%v)", projectID, modelName, serverURL, reasoningEffort, regenerate)
 
 	task, err := te.store.TaskByID(taskID)
 	if err != nil {
-		logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("get error: %v", err)
+		if state.ctx.Err() == nil {
+			logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("get error: %v", err)
+		}
+		return
+	}
+	if !te.preparationLive(taskID, state) {
 		return
 	}
 	// The user message may carry a model override that arrived before updateTask completed.
@@ -1140,8 +1305,11 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 		te.storeTask(task, projectID)
 	}
 
-	execSetup, err := te.prepareClaimedExecution(projectID, taskID, serverURL, modelName)
+	execSetup, err := te.prepareTaskExecution(state.ctx, state.cancel, projectID, taskID, serverURL, modelName, true, state)
 	if err != nil {
+		if state.ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || !te.preparationLive(taskID, state) {
+			return
+		}
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("setup failed: %v", err)
 		task.ExecutionState = types.ExecStateFailed
 		task.Status = types.StatusReview
@@ -1149,6 +1317,10 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 		_ = te.storeTask(task, projectID)
 		te.appStreamMgr.BroadcastTaskUpdated(projectID, task)
 		te.sendAndPersistError(task.ID, err.Error(), "setup_failed")
+		return
+	}
+	if !te.preparationLive(taskID, state) {
+		te.releasePrepared(execSetup)
 		return
 	}
 	task = execSetup.task
@@ -1165,6 +1337,10 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 		content = conflictContext + "\n\n--- User message ---\n\n" + content
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("merge conflict detected, injecting conflict context")
 	}
+	if !te.preparationLive(taskID, state) {
+		te.releasePrepared(execSetup)
+		return
+	}
 
 	execSetup.initialContent = content // pass user message to executor
 	execSetup.regenerate = regenerate
@@ -1178,7 +1354,11 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 		te.appStreamMgr.SendTaskEvent(projectID, taskID, types.TurnStatusEvent("running", "Starting task execution"))
 	}
 
-	go te.executeTask(execSetup)
+	if !te.launchExecution(execSetup) {
+		te.releasePrepared(execSetup)
+		return
+	}
+	launched = true
 }
 
 // -- Helper functions --
@@ -1189,7 +1369,11 @@ func (te *TaskExecutor) handleLazyStart(projectID, taskID, content, modelName, s
 func (te *TaskExecutor) runningState(taskID string) *executionState {
 	te.taskMu.Lock()
 	defer te.taskMu.Unlock()
-	return te.tasks[taskID]
+	state := te.tasks[taskID]
+	if state != nil && state.preparing {
+		return nil
+	}
+	return state
 }
 
 // agentGrantHash includes the provider, because two empty folder lists can mean either "no agent" or "the

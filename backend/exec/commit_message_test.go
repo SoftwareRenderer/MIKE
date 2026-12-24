@@ -303,7 +303,7 @@ func TestStreamCommitMessage_ProjectLineEndsThePreview(t *testing.T) {
 	if !ok {
 		t.Fatal("the recorder cannot carry an SSE stream")
 	}
-	te.merge.StreamCommitMessage(sse, task.ID, task)
+	te.merge.StreamCommitMessage(t.Context(), sse, task.ID, task)
 
 	body := rr.Body.String()
 	if !strings.Contains(body, "Fix the parser") || !strings.Contains(body, "Assisted-by: MyTool:v2") {
@@ -311,6 +311,44 @@ func TestStreamCommitMessage_ProjectLineEndsThePreview(t *testing.T) {
 	}
 	if strings.Contains(body, "MIKE:") {
 		t.Errorf("the preview stream named a model beside the project's own line: %s", body)
+	}
+}
+
+func TestStreamCommitMessageUsesRequestContext(t *testing.T) {
+	te, task := commitTrailerExecutor(t, nil, "", "a label", nil)
+	seedReviewedTurn(t, te, task.ID, time.Now().UTC().Add(-time.Hour), "Add the retry loop", "Added bounded retry with backoff")
+
+	started := make(chan struct{}, 1)
+	te.merge.streamCompletion = func(ctx context.Context, _, _ string, _ []types.ChatMessage, _ types.StreamCallback, _ types.PromptProgressCallback) (*types.ChatUsage, error) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	rr := httptest.NewRecorder()
+	sse, ok := httputil.NewSSE(rr)
+	if !ok {
+		t.Fatal("the recorder cannot carry an SSE stream")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		te.merge.StreamCommitMessage(ctx, sse, task.ID, task)
+		close(done)
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("commit-message stream did not reach the provider")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("request cancellation did not stop the commit-message stream")
 	}
 }
 
@@ -481,7 +519,7 @@ func TestStreamCommitMessage_BlankWindowAfterTheCommitIsTheTitle(t *testing.T) {
 	if !ok {
 		t.Fatal("the recorder cannot carry an SSE stream")
 	}
-	te.merge.StreamCommitMessage(sse, task.ID, task)
+	te.merge.StreamCommitMessage(t.Context(), sse, task.ID, task)
 
 	if asked {
 		t.Error("the preview stream asked the provider about a window with nothing after the commit")

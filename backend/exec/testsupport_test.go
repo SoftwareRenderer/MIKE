@@ -35,6 +35,11 @@ import (
 // collaborator it is faking.
 func newTestExecutorWith(t testing.TB, deps Deps) *TaskExecutor {
 	t.Helper()
+	if deps.Detached == nil {
+		deps.Detached = func() (context.Context, context.CancelFunc) {
+			return context.WithCancel(t.Context())
+		}
+	}
 	if deps.AppStreamMgr == nil {
 		deps.AppStreamMgr = newTestStreamMgr(t, deps.Store, deps.WorktreeMgr)
 	}

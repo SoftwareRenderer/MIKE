@@ -96,8 +96,8 @@ func decryptConfigValues(box *crypto.Box, extID string, config map[string]any, s
 // so the handle stays inside the store and its locking stays the store's.
 type rawSQL interface {
 	Exec(query string, args ...any) (sql.Result, error)
-	Query(query string, args ...any) (*sql.Rows, error)
-	QueryRow(query string, args ...any) *sql.Row
+	Query(query string, scan func(*sql.Rows) error, args ...any) error
+	QueryRow(query string, scan func(*sql.Row) error, args ...any) error
 }
 
 // projectPaths is all this package needs from the project table: the workspace paths an extension
@@ -246,22 +246,22 @@ func (es *ExtensionStore) ExtensionsByType(extType string) ([]Extension, error) 
 		query = `SELECT ` + extensionColumns + ` FROM extensions ORDER BY name`
 	}
 
-	rows, err := es.db.Query(query, args...)
+	var extensions []Extension
+	err := es.db.Query(query, func(rows *sql.Rows) error {
+		for rows.Next() {
+			ext, err := es.scanExtension(rows)
+			if err != nil {
+				return fmt.Errorf("scan extension: %w", err)
+			}
+			extensions = append(extensions, *ext)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate extensions: %w", err)
+		}
+		return nil
+	}, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query extensions: %w", err)
-	}
-	defer rows.Close()
-
-	var extensions []Extension
-	for rows.Next() {
-		ext, err := es.scanExtension(rows)
-		if err != nil {
-			return nil, fmt.Errorf("scan extension: %w", err)
-		}
-		extensions = append(extensions, *ext)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate extensions: %w", err)
 	}
 	return extensions, nil
 }
@@ -297,8 +297,16 @@ func (es *ExtensionStore) ExtensionByAuthorName(author, name string) (*Extension
 // queryOne runs a single-row query. The WHERE clause is a literal, so no caller can inject one; it
 // returns sql.ErrNoRows unwrapped.
 func (es *ExtensionStore) queryOne(where string, args ...any) (*Extension, error) {
-	ext, err := es.scanExtension(es.db.QueryRow(
-		`SELECT `+extensionColumns+` FROM extensions `+where, args...))
+	var ext *Extension
+	err := es.db.QueryRow(
+		`SELECT `+extensionColumns+` FROM extensions `+where,
+		func(row *sql.Row) error {
+			var err error
+			ext, err = es.scanExtension(row)
+			return err
+		},
+		args...,
+	)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("query extension: %w", err)
 	}
@@ -455,8 +463,11 @@ func (es *ExtensionStore) StorageGet(extID, namespace, key string) (*KVEntry, er
 	var value, updatedAt string
 	err := es.db.QueryRow(
 		`SELECT value, updated_at FROM extension_storage WHERE ext_id = ? AND namespace = ? AND key = ?`,
+		func(row *sql.Row) error {
+			return row.Scan(&value, &updatedAt)
+		},
 		extID, namespace, key,
-	).Scan(&value, &updatedAt)
+	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -480,24 +491,24 @@ func (es *ExtensionStore) StorageList(extID, namespace, prefix string) ([]KVEntr
 	}
 	query += ` ORDER BY key`
 
-	rows, err := es.db.Query(query, args...)
+	var entries []KVEntry
+	err := es.db.Query(query, func(rows *sql.Rows) error {
+		for rows.Next() {
+			var e KVEntry
+			var value string
+			if err := rows.Scan(&e.Key, &value, &e.UpdatedAt); err != nil {
+				return fmt.Errorf("scan storage: %w", err)
+			}
+			e.Value = jsontext.Value(value)
+			entries = append(entries, e)
+		}
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("iterate storage: %w", err)
+		}
+		return nil
+	}, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query storage list: %w", err)
-	}
-	defer rows.Close()
-
-	var entries []KVEntry
-	for rows.Next() {
-		var e KVEntry
-		var value string
-		if err := rows.Scan(&e.Key, &value, &e.UpdatedAt); err != nil {
-			return nil, fmt.Errorf("scan storage: %w", err)
-		}
-		e.Value = jsontext.Value(value)
-		entries = append(entries, e)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate storage: %w", err)
 	}
 	return entries, nil
 }
@@ -538,7 +549,14 @@ func (es *ExtensionStore) StorageDelete(extID, namespace, key string) error {
 // StorageCountAll counts every key an extension holds, across namespaces; StorageList does one.
 func (es *ExtensionStore) StorageCountAll(extID string) (int, error) {
 	var count int
-	if err := es.db.QueryRow(`SELECT COUNT(*) FROM extension_storage WHERE ext_id = ?`, extID).Scan(&count); err != nil {
+	err := es.db.QueryRow(
+		`SELECT COUNT(*) FROM extension_storage WHERE ext_id = ?`,
+		func(row *sql.Row) error {
+			return row.Scan(&count)
+		},
+		extID,
+	)
+	if err != nil {
 		return 0, fmt.Errorf("count storage: %w", err)
 	}
 	return count, nil

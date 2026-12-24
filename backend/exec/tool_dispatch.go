@@ -20,6 +20,7 @@ import (
 	"mike/backend/stream"
 	"mike/backend/types"
 
+	"mike/pkg/bridge"
 	"mike/pkg/bridge/protocol"
 	"mike/pkg/logging"
 	"mike/pkg/textedit"
@@ -184,13 +185,11 @@ func newToolEnv(state *executionState, worktreePath string, task *types.Task, ou
 	}
 }
 
-// recoverBridge detects bridge errors and attempts automatic recovery. It reports whether recovery
-// succeeded and the callbacks were refreshed, and reads the live state to do it: recovery is where
-// the snapshot is known to be stale.
-func (e *toolEnv) recoverBridge(errStr string) bool {
-	if !strings.Contains(errStr, "broken pipe") &&
-		!strings.Contains(errStr, "client closed") &&
-		!strings.Contains(errStr, "connection closed") {
+// recoverBridge refreshes stale sandbox callbacks after a transport failure.
+// Unknown bash outcomes are not retried.
+func (e *toolEnv) recoverBridge(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, bridge.ErrOutcomeUnknown) || !bridge.IsTransportError(err) {
 		return false
 	}
 	recover := e.state.sandbox().recoverBridge
@@ -266,7 +265,7 @@ func (r *toolRunner) runReadFile(ctx context.Context, args map[string]any, env *
 	path, _ := args["path"].(string)
 	data, err := env.reader()(ctx, path)
 	if err != nil {
-		if env.recoverBridge(err.Error()) {
+		if env.recoverBridge(err) {
 			if data, err = env.reader()(ctx, path); err != nil {
 				return failed(err)
 			}
@@ -321,7 +320,7 @@ func (r *toolRunner) runWriteFile(ctx context.Context, args map[string]any, env 
 	content, _ := args["content"].(string)
 	write := env.writer()
 	if err := write(ctx, path, content); err != nil {
-		if env.recoverBridge(err.Error()) {
+		if env.recoverBridge(err) {
 			write = env.writer()
 			if err := write(ctx, path, content); err != nil {
 				return failed(err)
@@ -351,7 +350,7 @@ func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *
 	// the replacement runs under its per-file lock. The callback is nil when the task is not sandboxed.
 	if edit := env.sb.edit; edit != nil {
 		if err := edit(ctx, path, edits); err != nil {
-			if env.recoverBridge(err.Error()) {
+			if env.recoverBridge(err) {
 				if err := edit(ctx, path, edits); err != nil {
 					return failed(err)
 				}
@@ -365,7 +364,7 @@ func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *
 	read := env.reader()
 	data, err := read(ctx, path)
 	if err != nil {
-		if env.recoverBridge(err.Error()) {
+		if env.recoverBridge(err) {
 			read = env.reader()
 			if data, err = read(ctx, path); err != nil {
 				return failed(err)
@@ -384,7 +383,7 @@ func (r *toolRunner) runEditFile(ctx context.Context, args map[string]any, env *
 	}
 	write := env.writer()
 	if err := write(ctx, path, result); err != nil {
-		if env.recoverBridge(err.Error()) {
+		if env.recoverBridge(err) {
 			write = env.writer()
 			if err := write(ctx, path, result); err != nil {
 				return failed(err)
@@ -434,7 +433,8 @@ func (r *toolRunner) runBash(ctx context.Context, args map[string]any, env *tool
 	}
 
 	out, err := run(env.sb.exec, env.sb.execStream)
-	if err != nil && env.recoverBridge(err.Error()) {
+	// Retry only proven pre-dispatch failures; later failures have unknown outcomes.
+	if err != nil && errors.Is(err, bridge.ErrNotDispatched) && !errors.Is(err, bridge.ErrOutcomeUnknown) && env.recoverBridge(err) {
 		refreshed := env.state.sandbox()
 		out, err = run(refreshed.exec, refreshed.execStream)
 	}

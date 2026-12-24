@@ -305,30 +305,68 @@ func sandboxNetTotalsSink(st *store.Store) func(taskID string, rxTotal, txTotal 
 	}
 }
 
-// reg returns the registration for one shutdown stage: it attaches the step to s and hands back a
-// function reporting a registration failure. A step that went unregistered surfaces as a shutdown that
-// never returns.
-func (s *Server) reg(st stage, name string, run func()) func() error {
+// reg attaches a shutdown step and rejects invalid, nil, or duplicate registrations.
+func (s *Server) reg(st stage, name string, run func()) error {
 	if st < 0 || st >= stageCount {
-		return func() error { return fmt.Errorf("server: shutdown stage %d is outside the declared sequence", int(st)) }
+		return fmt.Errorf("server: shutdown stage %d is outside the declared sequence", int(st))
 	}
 	if run == nil {
-		// A method value read off a component that is not assigned yet is a nil func: the panic would
-		// land inside Shutdown, long after the construction that caused it.
-		return func() error {
-			return fmt.Errorf("server: shutdown stage %s (%d) was registered with no step", stageNames[st], int(st))
-		}
+		// A nil method value would panic later during Shutdown.
+		return fmt.Errorf("server: shutdown stage %s (%d) was registered with no step", stageNames[st], int(st))
 	}
 	if s.shutdown[st] != nil {
-		return func() error {
-			return fmt.Errorf("server: shutdown stage %s (%d) registered twice", stageNames[st], int(st))
-		}
+		return fmt.Errorf("server: shutdown stage %s (%d) registered twice", stageNames[st], int(st))
 	}
 	s.shutdown[st] = func() {
 		logging.For(logging.HTTP).Infof("shutdown: %s", name)
 		run()
 	}
-	return func() error { return nil }
+	return nil
+}
+
+// register stops the new component if registration fails.
+func (s *Server) register(st stage, name string, run func()) error {
+	if err := s.reg(st, name, run); err != nil {
+		if run != nil {
+			run()
+		}
+		return fmt.Errorf("register %s: %w", name, err)
+	}
+	return nil
+}
+
+func (s *Server) initLifecycle(settings startup.Config, closeStore func()) error {
+	httputil.SetMessageBodyBytes(httputil.MessageBodyBytes(settings.FileSizeLimitBytes()))
+	s.configStore.SetFileSizeLimitMB(settings.FileSizeLimitMegabytes())
+
+	// Keep TLS CA availability process-wide so advertised links match the listener.
+	s.configStore.SetTLSCAAvailable(s.localCAvailable())
+	if err := s.register(stageLoginRateLimiter, "login rate limiter", s.loginLimiter.Stop); err != nil {
+		return err
+	}
+	// Cancel detached work before closing resources it may use.
+	if err := s.register(stageDetachedWork, "detached work", s.baseCancel); err != nil {
+		return err
+	}
+
+	// The database is built first and closed last; pool waits are diagnostic.
+	if err := s.register(stageDatabase, "database", func() {
+		stats := s.store.DBStats()
+		logging.For(logging.HTTP).Infof("database pool over this run: %d connection waits totalling %s (open=%d, inUse=%d, maxOpen=%d)", stats.WaitCount, stats.WaitDuration.Round(time.Millisecond), stats.OpenConnections, stats.InUse, stats.MaxOpenConnections)
+		closeStore()
+	}); err != nil {
+		return err
+	}
+	s.store.StartVacuumSweep(s.base)
+	return nil
+}
+
+// cleanupFailedConstruction shuts down registered steps before closing the store.
+func cleanupFailedConstruction(s *Server, closeStore func()) {
+	if s != nil {
+		_ = s.Shutdown()
+	}
+	closeStore()
 }
 
 // adoptProviderFile reads the operator's provider list once and grafts it onto the store, before the first
@@ -383,28 +421,16 @@ func installImageBuildLimits(settings startup.Config) {
 	}
 }
 
-// NewServer opens the database, wires every component, and registers a teardown step beside each
-// component that needs one.
-// authoring is the bundle a new custom extension is scaffolded from, embedded by the caller the way
-// the frontend is. Its zero value declines: a build that carries no bundle says so when a person asks
-// for an extension, and does not scaffold an empty directory.
-func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, authoring fs.FS) (*Server, error) {
-	if assets == nil {
-		return nil, fmt.Errorf("create server: no frontend assets")
-	}
-	// A nil tlsCfg does not mean serve plainly: this server always serves TLS.
-	if tlsCfg == nil {
-		return nil, fmt.Errorf("create server: no TLS configuration")
-	}
-	dbPath, addr := settings.DBPath, settings.Addr
-	worktreesDir := settings.WorktreesOverride
-	store, err := store.NewStore(dbPath)
-	if err != nil {
-		return nil, fmt.Errorf("create store: %w", err)
-	}
+type resolvedServerConfig struct {
+	configStore  *config.ConfigStore
+	secretBox    *crypto.Box
+	config       *types.Config
+	worktreesDir string
+}
 
+func resolveServerConfig(settings startup.Config, st *store.Store) (*resolvedServerConfig, error) {
 	// The one key derivation this process performs: hundreds of milliseconds, so never on a request path.
-	salt, err := store.InstallationSalt()
+	salt, err := st.InstallationSalt()
 	if err != nil {
 		return nil, fmt.Errorf("installation salt: %w", err)
 	}
@@ -413,7 +439,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		return nil, fmt.Errorf("derive secret key: %w", err)
 	}
 
-	cfgStore := config.NewConfigStore(store, dbPath, Version, secretBox, config.Restrictions{MCP: settings.RestrictMCP, StatReset: settings.RestrictStatReset})
+	cfgStore := config.NewConfigStore(st, settings.DBPath, Version, secretBox, config.Restrictions{MCP: settings.RestrictMCP, StatReset: settings.RestrictStatReset})
 	cfgStore.SetRegistryURL(settings.RegistryURL)
 	if err := adoptProviderFile(cfgStore, settings, secretBox); err != nil {
 		return nil, err
@@ -423,17 +449,63 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		return nil, fmt.Errorf("get config: %w", err)
 	}
 
+	worktreesDir := settings.WorktreesOverride
 	if worktreesDir == "" {
 		worktreesDir = config.DefaultWorkspaceDir
 	}
 	cfgStore.SetWorkspaceDirOverride(worktreesDir)
 	cfg.WorkspaceDir = worktreesDir
-
 	if err := os.MkdirAll(cfg.WorkspaceDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create worktrees dir: %w", err)
 	}
+	return &resolvedServerConfig{
+		configStore:  cfgStore,
+		secretBox:    secretBox,
+		config:       cfg,
+		worktreesDir: worktreesDir,
+	}, nil
+}
 
-	s := &Server{
+// NewServer opens the database and wires components with their teardown steps.
+// authoring is an optional extension scaffold bundle; nil declines scaffolding.
+func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, authoring fs.FS) (result *Server, retErr error) {
+	if assets == nil {
+		return nil, fmt.Errorf("create server: no frontend assets")
+	}
+	// TLS is always required.
+	if tlsCfg == nil {
+		return nil, fmt.Errorf("create server: no TLS configuration")
+	}
+	dbPath, addr := settings.DBPath, settings.Addr
+	store, err := store.NewStore(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("create store: %w", err)
+	}
+	var s *Server
+	var closeStoreOnce sync.Once
+	closeStore := func() {
+		closeStoreOnce.Do(func() {
+			if err := store.Close(); err != nil {
+				logging.For(logging.HTTP).Infof("shutdown: closing database: %v", err)
+			}
+		})
+	}
+	defer func() {
+		if retErr != nil {
+			cleanupFailedConstruction(s, closeStore)
+		}
+	}()
+
+	resolved, err := resolveServerConfig(settings, store)
+	if err != nil {
+		return nil, err
+	}
+	cfgStore := resolved.configStore
+	secretBox := resolved.secretBox
+	cfg := resolved.config
+	worktreesDir := resolved.worktreesDir
+
+	s = &Server{
 		store:        store,
 		configStore:  cfgStore,
 		settings:     settings,
@@ -442,33 +514,18 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 		tlsConfig:    tlsCfg,
 		loginLimiter: newLoginRateLimiter(settings.LoginRateLimit),
 	}
-	// Both come from the resolved file limit, recorded before any request can be served.
-	httputil.SetMessageBodyBytes(httputil.MessageBodyBytes(settings.FileSizeLimitBytes()))
-	cfgStore.SetFileSizeLimitMB(settings.FileSizeLimitMegabytes())
-
-	// One answer for the whole process, so an advertised link can never point at a 404.
-	cfgStore.SetTLSCAAvailable(s.localCAvailable())
 	// Built before any step can reference it: a registration reads the method value now, so a component
 	// assigned later would register a nil step, which `reg()` refuses.
 	s.base, s.baseCancel = context.WithCancel(context.Background())
-	defer s.reg(stageLoginRateLimiter, "login rate limiter", s.loginLimiter.Stop)()
-	// Cancelled before any resource a detached operation might still be writing through is taken away.
-	defer s.reg(stageDetachedWork, "detached work", s.baseCancel)()
-
-	s.store.StartVacuumSweep(s.base)
-	// First thing built, last thing closed: every step above reads or writes through it. The pool's wait
-	// count is logged on the way out: a zero is the evidence the single connection is not the constraint.
-	defer s.reg(stageDatabase, "database", func() {
-		stats := store.DBStats()
-		logging.For(logging.HTTP).Infof("database pool over this run: %d connection waits totalling %s (open=%d, inUse=%d, maxOpen=%d)", stats.WaitCount, stats.WaitDuration.Round(time.Millisecond), stats.OpenConnections, stats.InUse, stats.MaxOpenConnections)
-		if err := store.Close(); err != nil {
-			logging.For(logging.HTTP).Infof("shutdown: closing database: %v", err)
-		}
-	})()
+	if err := s.initLifecycle(settings, closeStore); err != nil {
+		return nil, err
+	}
 	s.gitProject.Configure(requestLockSlowWait, requestWaitReporter())
 	s.previewStore = newPreviewStore()
+	if err := s.register(stagePreviewSweeper, "preview sweeper", s.previewStore.stopSweeper); err != nil {
+		return nil, err
+	}
 	s.previewStore.startSweeper()
-	defer s.reg(stagePreviewSweeper, "preview sweeper", s.previewStore.stopSweeper)()
 
 	// The ceremony ticket seal is one use of this install's secret rather than the secret itself, so a
 	// ticket copied out of a database is unreadable by another install.
@@ -489,14 +546,15 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 
 	worktreeMgr := git.NewWorktreeManager(store, cfgStore)
 	s.appStreamMgr = stream.NewAppStreamManager(store, worktreeMgr)
+	// Close websocket watchers before the resources they use.
+	if err := s.register(stageWebsocketWatchers, "websocket watchers", s.appStreamMgr.Close); err != nil {
+		return nil, err
+	}
 	s.appStreamMgr.SetStorageProbe(workspaceStorageProbe(cfgStore.WorkspaceDir))
 	// The worktree walk a project's task figure is built from. The stream caches it per project and runs
 	// it on its own goroutine, so nothing here waits for a checkout, and a project no board has open is
 	// never walked at all.
 	s.appStreamMgr.SetTaskSpaceProbe(worktreeMgr.MeasureProjectTaskSpace)
-	// First to close: a watcher runs git and container work on its own goroutines, and everything it
-	// can reach is torn down below it.
-	defer s.reg(stageWebsocketWatchers, "websocket watchers", s.appStreamMgr.Close)()
 	// The boot decisions both sandbox managers share: whether this process claimed the host's
 	// container namespace, and where the bridge binary lives.
 	boot := sandboxBootDecisions(settings)
@@ -539,6 +597,9 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	}
 
 	s.sandboxMgr = sandbox.NewSandboxManager(boot)
+	if err := s.register(stageSandboxContainers, "sandbox containers", s.sandboxMgr.Cleanup); err != nil {
+		return nil, err
+	}
 	// About states the release that same probe read, so the row and the sandboxing decision describe one
 	// host.
 	cfgStore.SetGVisorVersion(s.sandboxMgr.GVisorVersion())
@@ -547,16 +608,19 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	sandbox.SetScratchRoot(worktreesDir)
 	installImageBuildLimits(settings)
 	sandbox.SweepScratch()
-	defer s.reg(stageImageBuilds, "image builds", sandbox.CancelBuilds)()
-	defer s.reg(stageSandboxContainers, "sandbox containers", s.sandboxMgr.Cleanup)()
+	if err := s.register(stageImageBuilds, "image builds", sandbox.CancelBuilds); err != nil {
+		return nil, err
+	}
 	// Emits a sandbox_stats task event only when usage changes, and a sandbox_network_stats event when
 	// a task's flow table or run totals change.
 	s.sandboxStatsSampler = stream.NewSandboxStatsSampler(s.sandboxMgr, store, s.appStreamMgr,
 		stream.DefaultSandboxSampleInterval, stream.DefaultSandboxStatsInterval, stream.DefaultSandboxNetworkSampleInterval)
+	if err := s.register(stageSandboxStatsSampler, "sandbox stats sampler", s.sandboxStatsSampler.Stop); err != nil {
+		return nil, err
+	}
 	s.appStreamMgr.SetSandboxStatsProvider(s.sandboxStatsSampler.LatestStatsProvider())
 	s.appStreamMgr.SetSandboxNetworkStatsProvider(s.sandboxStatsSampler.LatestNetworkStatsProvider())
 	s.sandboxStatsSampler.Start()
-	defer s.reg(stageSandboxStatsSampler, "sandbox stats sampler", s.sandboxStatsSampler.Stop)()
 	// The sampler only sees a live container; this sink is what outlives it.
 	s.sandboxMgr.SetMemoryPeakSink(sandboxMemoryPeakSink(store))
 	s.sandboxMgr.SetNetworkTotalsSink(sandboxNetTotalsSink(store))
@@ -564,7 +628,9 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	s.terminalMgr = term.NewTerminalManager(store, cfgStore, s.sandboxMgr, nil, sandbox.DangerZone(settings.DangerZone)) // agentRegistry wired after creation
 	// Before the sandbox containers: killing a session's shell after its container is gone leaves the
 	// shell running.
-	defer s.reg(stageTerminalSessions, "terminal sessions", s.terminalMgr.Close)()
+	if err := s.register(stageTerminalSessions, "terminal sessions", s.terminalMgr.Close); err != nil {
+		return nil, err
+	}
 	s.terminalMgr.SetOnPortsAssigned(func(taskID, projectID string, ports []types.AssignedPort) {
 		// Column-only write: a full-row write from a row read a moment ago could
 		// undo a concurrent status or execution_state change.
@@ -597,9 +663,14 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 
 	extRegistry := extensions.NewRegistryClient()
 	s.extSandboxMgr = extensions.NewExtensionSandboxManager(extRegistry, s.extStore, boot)
-	defer s.reg(stageExtensionSandboxManager, "extension sandbox manager", s.extSandboxMgr.Close)()
+	if err := s.register(stageExtensionSandboxManager, "extension sandbox manager", s.extSandboxMgr.Close); err != nil {
+		return nil, err
+	}
 	s.extSandboxMgr.SetExtraMountRoots(settings.ExtMountRoots)
 	s.extLSPMgr = lsp.NewExtensionLSPManager(s.extStore, s.extSandboxMgr, store, settings.FileSizeLimitBytes())
+	if err := s.register(stageExtensionLSPManager, "extension lsp manager", s.extLSPMgr.Close); err != nil {
+		return nil, err
+	}
 	s.extToolRegistry = extensions.NewToolRegistry(s.extStore)
 	cfgStore.SetServerToolLister(s.extToolRegistry)
 	// The MCP registry joins the config's server list to each project's opt-in list. It holds no
@@ -613,7 +684,6 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	if settings.RestrictStatReset {
 		logging.For(logging.Startup).Infof("token stats cannot be reset because of %s: usage keeps being recorded, and deleting a task or project still removes its own rows", config.EnvRestrictStatReset)
 	}
-	defer s.reg(stageExtensionLSPManager, "extension lsp manager", s.extLSPMgr.Close)()
 
 	// Enabled `llm` extensions rewrite MIKE's provider requests; their mappings files are
 	// re-collected on every extension change below.
@@ -683,8 +753,10 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 				Enabled: cfgStore.ReclaimIdleSandbox,
 				Holds:   s.terminalMgr.HasSession,
 			})
+		if err := s.register(stageMemorySupervisor, "memory supervisor", memSup.Stop); err != nil {
+			return nil, err
+		}
 		memSup.Start()
-		defer s.reg(stageMemorySupervisor, "memory supervisor", memSup.Stop)()
 		logging.For(logging.Startup).Infof("memory supervisor: gate capacity %d MB (%d%% of %d MB total, %s)",
 			capacityMB, memPct, totalMB, startup.EnvMemoryBudgetPct)
 	}
@@ -731,7 +803,9 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	s.extHandler = extensions.NewExtensionHandler(s.extStore, s.extSandboxMgr, extRegistry, extCfg)
 	extLSPRegistry := lsp.NewExtensionRegistry(s.extStore)
 	s.lspHandler = lsp.NewLSPHandler(extLSPRegistry, s.extLSPMgr)
-	defer s.reg(stageLSPHandler, "lsp handler", s.lspHandler.Close)()
+	if err := s.register(stageLSPHandler, "lsp handler", s.lspHandler.Close); err != nil {
+		return nil, err
+	}
 	// The LSP workspace becomes the bind-mount source of the language server's container, so it
 	// answers to the same jail as every other host path the server opens. See lspWorkspaceAllowed.
 	s.lspHandler.SetWorkspaceValidator(s.lspWorkspaceAllowed)

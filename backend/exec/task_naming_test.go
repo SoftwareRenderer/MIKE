@@ -10,7 +10,9 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"mike/backend/types"
 )
@@ -332,6 +334,68 @@ func TestNameTask(t *testing.T) {
 			t.Errorf("branch = %q; the branch was renamed while a turn held the worktree", task.Branch)
 		}
 	})
+}
+
+func TestNameTaskAsyncStopsWithDetachedParent(t *testing.T) {
+	te, _, projectID, _ := setupExecutorWithGit(t)
+	parent, cancelParent := context.WithCancel(t.Context())
+	defer cancelParent()
+	te.detached = func() (context.Context, context.CancelFunc) {
+		return context.WithCancel(parent)
+	}
+
+	started := make(chan struct{}, 1)
+	done := make(chan struct{}, 1)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseProvider := func() { releaseOnce.Do(func() { close(release) }) }
+	defer releaseProvider()
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+	}))
+	defer func() {
+		releaseProvider()
+		server.CloseClientConnections()
+		server.Close()
+	}()
+
+	const taskID = "task-naming-detached"
+	namingTask(t, te, projectID, taskID, server.URL, true)
+	te.NameTaskAsync(projectID, taskID)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("naming request did not start")
+	}
+	cancelParent()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		task, err := te.store.Task(projectID, taskID)
+		if err != nil {
+			t.Fatalf("get task after cancellation: %v", err)
+		}
+		if !task.TitleGenerating {
+			releaseProvider()
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("provider handler did not stop during test cleanup")
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("naming did not finish after its provider request was cancelled")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 func hasRole(rows []types.TaskMessage, role string) bool {
