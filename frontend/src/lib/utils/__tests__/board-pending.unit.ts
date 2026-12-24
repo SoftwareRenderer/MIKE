@@ -38,6 +38,17 @@ describe('addInProgress', () => {
         expect(reading()).toEqual({ failed: false, percent: null, caption: t('board.pending.adding'), history: [], detail: '' });
     });
 
+    it('carries the latest received bytes and current rate', () => {
+        const pending = reading({ cloneReceivedBytes: 1572864, cloneBytesPerSecond: 2359296 });
+        expect(pending).toMatchObject({ receivedBytes: 1572864, bytesPerSecond: 2359296 });
+    });
+
+    it('omits measurements that are not finite, nonnegative numbers', () => {
+        const pending = reading({ cloneReceivedBytes: NaN, cloneBytesPerSecond: -1 });
+        expect(pending).not.toHaveProperty('receivedBytes');
+        expect(pending).not.toHaveProperty('bytesPerSecond');
+    });
+
     it('puts the newest line in the caption and the rest above it, in the order they were said', () => {
         expect(reading({ cloneLog: ['Cloning x into y...', 'Receiving objects...', 'Resolving deltas...'] }))
             .toMatchObject({

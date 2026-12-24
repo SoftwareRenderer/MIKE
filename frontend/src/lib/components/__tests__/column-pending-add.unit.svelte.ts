@@ -10,6 +10,8 @@ vi.mock('$lib/stores', () => ({
 
 import Column from '$lib/components/Column.svelte';
 import { addInProgress } from '$lib/utils/board-pending';
+import { formatBytes } from '$lib/utils/format';
+import { t } from '$lib/i18n';
 import type { Project } from '$lib/types';
 
 /**
@@ -67,6 +69,23 @@ describe('the backlog column while its project is being added', () => {
         expect(container.querySelector('.pending-percent')?.textContent).toBe('42%');
     });
 
+    it('shows received bytes and the current rate while the object bar is indeterminate', () => {
+        const received = 1572864;
+        const rate = 2359296;
+        const { container } = renderColumn(pendingOf({
+            cloneProgress: 0,
+            cloneReceivedBytes: received,
+            cloneBytesPerSecond: rate,
+            cloneLog: ['Receiving objects...'],
+        }));
+
+        expect(container.querySelector('.pending-received')?.textContent)
+            .toBe(t('board.pending.received', { bytes: formatBytes(received) }));
+        expect(container.querySelector('.pending-rate')?.textContent)
+            .toBe(t('board.pending.rate', { rate: formatBytes(rate) }));
+        expect((bar(container) as HTMLElement).className).toContain('indeterminate');
+    });
+
     it('draws an indeterminate bar where git has no number to show', () => {
         // git prints its 100% before the deltas, the checkout and the submodules, and prints nothing
         // at all while the remote is still counting and compressing.
@@ -80,6 +99,7 @@ describe('the backlog column while its project is being added', () => {
         expect(track.getAttribute('aria-valuenow')).toBeNull();
         expect(track.getAttribute('aria-valuemax')).toBeNull();
         expect(container.querySelector('.pending-percent')).toBeNull();
+        expect(container.querySelector('.pending-transfer')).toBeNull();
         expect(caption(container)?.textContent).toBe('Fetching submodules...');
     });
 

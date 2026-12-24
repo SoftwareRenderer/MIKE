@@ -6,20 +6,28 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 )
 
-// cloneProgressRe reads the percentage off `git clone --progress`'s "Receiving objects: 42% (123/456)"
-// line. No other phase's percentage feeds the bar: an earlier phase reaches its own 100% before a byte of
-// the repository has arrived.
-var cloneProgressRe = regexp.MustCompile(`Receiving objects:\s+(\d{1,3})%`)
+// cloneProgressRe matches Git's receiving-objects percentage.
+// Earlier phases can reach 100% before any repository data arrives.
+var cloneProgressRe = regexp.MustCompile(`^Receiving objects:\s+(\d{1,3})%`)
 
-// clonePhases are the phases `git clone --progress` names. Only these reach the browser as what the
-// clone is doing: everything else git writes to stderr — its error text, a repository's text inside
-// it — stays out.
+// Git appends optional transfer measurements such as ", 1.5 MiB | 2.25 MiB/s".
+var cloneTransferRe = regexp.MustCompile(`^Receiving objects:\s+\d{1,3}%\s+\(\d+/\d+\)(?:,\s*([0-9]+(?:\.[0-9]+)?)\s*(B|KiB|MiB|GiB|TiB|KB|MB|GB|TB|kB))?(?:\s*\|\s*([0-9]+(?:\.[0-9]+)?)\s*(B|KiB|MiB|GiB|TiB|KB|MB|GB|TB|kB)/s)?`)
+
+// CloneProgress is a receiving-objects update; nil measurements were not reported by Git.
+type CloneProgress struct {
+	Percent        int
+	ReceivedBytes  *int64
+	BytesPerSecond *int64
+}
+
+// Only these phases reach the browser; other Git output can contain repository-controlled text.
 var clonePhases = []string{
 	"Enumerating objects",
 	"Counting objects",
@@ -29,9 +37,7 @@ var clonePhases = []string{
 	"Checking out files",
 }
 
-// clonePhaseName names the phase a progress segment reports being in, and answers "" for any other line.
-// A count must follow the colon, which every phase line git writes carries ("Receiving objects:  42%
-// (123/456)", "Enumerating objects: 23, done.") and no error line does.
+// clonePhaseName recognizes phase lines only when a count follows the colon.
 func clonePhaseName(segment string) string {
 	for _, phase := range clonePhases {
 		rest, ok := strings.CutPrefix(segment, phase+":")
@@ -170,9 +176,9 @@ func submoduleEnv(widen []string) []string {
 	return envWithPinned(submodulePinned, append([]string{"GIT_ALLOW_PROTOCOL=" + strings.Join(submoduleProtocols, ":")}, widen...)...)
 }
 
-// CloneContext clones under ctx on the allowed transports, reporting the percentage whenever it increases and
-// the phase whenever it changes. Either report may be nil.
-func CloneContext(ctx context.Context, src, dst string, onProgress func(percent int), onPhase func(phase string)) (string, error) {
+// CloneContextWithProgress clones under ctx and reports each receiving-objects update and phase change.
+// Either callback may be nil.
+func CloneContextWithProgress(ctx context.Context, src, dst string, onProgress func(progress CloneProgress), onPhase func(phase string)) (string, error) {
 	// `git clone` is silent on stdout — stderr carries progress and errors — so stdout is discarded.
 	cmd := CommandContext(ctx, "", CloneArgs(src, dst)...)
 	cmd.Env = CloneEnv()
@@ -187,7 +193,6 @@ func CloneContext(ctx context.Context, src, dst string, onProgress func(percent 
 	}
 
 	var out bytes.Buffer
-	last := -1
 	lastPhase := ""
 	scanner := bufio.NewScanner(stderr)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
@@ -196,26 +201,20 @@ func CloneContext(ctx context.Context, src, dst string, onProgress func(percent 
 		_, _ = out.WriteString(line + "\n")
 		// git rewrites the progress line in place with carriage returns, so one scanned line holds many
 		// updates.
-		if onPhase != nil {
-			for _, segment := range strings.Split(line, "\r") {
+		for _, segment := range strings.Split(line, "\r") {
+			if onPhase != nil {
 				phase := clonePhaseName(segment)
-				if phase == "" || phase == lastPhase {
-					continue
+				if phase != "" && phase != lastPhase {
+					lastPhase = phase
+					onPhase(phase)
 				}
-				lastPhase = phase
-				onPhase(phase)
 			}
-		}
-		if onProgress == nil {
-			continue
-		}
-		for _, m := range cloneProgressRe.FindAllStringSubmatch(line, -1) {
-			pct, convErr := strconv.Atoi(m[1])
-			if convErr != nil || pct <= last {
+			if onProgress == nil {
 				continue
 			}
-			last = pct
-			onProgress(pct)
+			if progress, ok := parseCloneProgress(segment); ok {
+				onProgress(progress)
+			}
 		}
 	}
 
@@ -227,4 +226,66 @@ func CloneContext(ctx context.Context, src, dst string, onProgress func(percent 
 		return out.String(), waitErr
 	}
 	return out.String(), nil
+}
+
+func parseCloneProgress(segment string) (CloneProgress, bool) {
+	match := cloneProgressRe.FindStringSubmatch(segment)
+	if match == nil {
+		return CloneProgress{}, false
+	}
+	percent, err := strconv.Atoi(match[1])
+	if err != nil || percent > 100 {
+		return CloneProgress{}, false
+	}
+	progress := CloneProgress{Percent: percent}
+	transfer := cloneTransferRe.FindStringSubmatch(segment)
+	if transfer == nil {
+		return progress, true
+	}
+	if transfer[1] != "" {
+		if received, ok := parseCloneSize(transfer[1], transfer[2]); ok {
+			progress.ReceivedBytes = &received
+		}
+	}
+	if transfer[3] != "" {
+		if rate, ok := parseCloneSize(transfer[3], transfer[4]); ok {
+			progress.BytesPerSecond = &rate
+		}
+	}
+	return progress, true
+}
+
+func parseCloneSize(value, unit string) (int64, bool) {
+	var multiplier float64
+	switch unit {
+	case "B":
+		multiplier = 1
+	case "KiB":
+		multiplier = 1 << 10
+	case "MiB":
+		multiplier = 1 << 20
+	case "GiB":
+		multiplier = 1 << 30
+	case "TiB":
+		multiplier = 1 << 40
+	case "KB", "kB":
+		multiplier = 1e3
+	case "MB":
+		multiplier = 1e6
+	case "GB":
+		multiplier = 1e9
+	case "TB":
+		multiplier = 1e12
+	default:
+		return 0, false
+	}
+	number, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+		return 0, false
+	}
+	scaled := math.Round(number * multiplier)
+	if scaled < 0 || scaled >= float64(math.MaxInt64) {
+		return 0, false
+	}
+	return int64(scaled), true
 }

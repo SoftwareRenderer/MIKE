@@ -579,7 +579,7 @@ return. It does **not** stop a child that never gets killed, so a context-less `
 to the completion of the TCP timeout, not of MIKE's patience.
 
 A cancelled context therefore exists only where a caller has something worth cancelling: `git clone`
-(`CloneContext`, on the request context, so closing the tab stops it), pull/push (`handleGitRemote`, which
+(`CloneContextWithProgress`, on the request context, so closing the tab stops it), pull/push (`handleGitRemote`, which
 used to hold the per-project mutex for the full ssh timeout), and the extension install's
 `clone`/`checkout`/`rev-parse`. The task branch's catch-up fetch and push (`fetchBranch` and `runPush` in
 `backend/exec/push.go`) join that list, each under its own timeout: the same code runs at the end of a turn,

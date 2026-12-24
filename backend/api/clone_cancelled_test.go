@@ -18,11 +18,8 @@ import (
 	"mike/pkg/logging"
 )
 
-// A clone is the one long operation the browser stops: `CloneContext` runs on the request context, so
-// closing the tab stops it, by design. The claim that has to hold is therefore the other one: a stopped
-// clone leaves nothing a later request can mistake for a project. A half-written checkout with a row beside
-// it is a project whose files are not there, and one without a row is a directory no request can name;
-// both look like success from the board.
+// A clone runs on the request context, so closing the tab stops it. Cleanup must leave neither a project row
+// nor a partial checkout.
 
 func TestCloneCancelledByClientLeavesNoProjectAndNoCheckout(t *testing.T) {
 	h, _, st := testProjectHandlerWithStore(t)

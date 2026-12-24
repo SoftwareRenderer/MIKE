@@ -106,11 +106,11 @@ export interface Project {
     id: string;
     name: string;
     path: string;
-    // The "clone from git" placeholder row's own fields. The server never sends or stores them:
-    // `cloning` marks the entry no row exists for, `cloneProgress` is the streamed percentage 0-100,
-    // `cloneLog` holds the lines the server said in order, and `cloneFailure` the outcome it stopped at.
+    // Clone placeholder fields are client-only; the server does not send or store them.
     cloning?: boolean;
     cloneProgress?: number;
+    cloneReceivedBytes?: number;
+    cloneBytesPerSecond?: number;
     cloneLog?: string[];
     cloneFailure?: CloneFailureInfo;
     /** The folder at `path` is one this server cloned. With `initialized` it is the grant that lets a

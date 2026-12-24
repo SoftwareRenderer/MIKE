@@ -94,13 +94,13 @@ func TestCloneAnswersWatchedAndUnwatchedCallers(t *testing.T) {
 
 			var events []int
 			var phases []string
-			progress := func(pct int) { events = append(events, pct) }
+			progress := func(report CloneProgress) { events = append(events, report.Percent) }
 			phase := func(name string) { phases = append(phases, name) }
 			if !tc.watched {
 				progress = nil
 				phase = nil
 			}
-			out, err := CloneContext(t.Context(), tc.src(t), dst, progress, phase)
+			out, err := CloneContextWithProgress(t.Context(), tc.src(t), dst, progress, phase)
 			if err != nil {
 				t.Fatalf("clone: %v (output: %s)", err, out)
 			}
@@ -117,8 +117,8 @@ func TestCloneAnswersWatchedAndUnwatchedCallers(t *testing.T) {
 				if pct < 0 || pct > 100 {
 					t.Fatalf("progress out of range: %d", pct)
 				}
-				if i > 0 && pct <= events[i-1] {
-					t.Fatalf("progress not strictly increasing: %v", events)
+				if i > 0 && pct < events[i-1] {
+					t.Fatalf("progress decreased: %v", events)
 				}
 			}
 			if events[len(events)-1] != 100 {
@@ -136,6 +136,114 @@ func TestCloneAnswersWatchedAndUnwatchedCallers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestParseCloneProgressReadsReceivedBytesAndRate(t *testing.T) {
+	tests := []struct {
+		name        string
+		segment     string
+		percent     int
+		received    int64
+		rate        int64
+		hasReceived bool
+		hasRate     bool
+	}{
+		{
+			name:        "binary units",
+			segment:     "Receiving objects:  42% (123/456), 1.5 MiB | 2.25 MiB/s",
+			percent:     42,
+			received:    1572864,
+			rate:        2359296,
+			hasReceived: true,
+			hasRate:     true,
+		},
+		{
+			name:        "bytes and a finished line",
+			segment:     "Receiving objects: 100% (456/456), 512 KiB | 100 B/s, done.",
+			percent:     100,
+			received:    524288,
+			rate:        100,
+			hasReceived: true,
+			hasRate:     true,
+		},
+		{
+			name:        "decimal units",
+			segment:     "Receiving objects:  10% (10/100), 1.5 MB | 2 KB/s",
+			percent:     10,
+			received:    1500000,
+			rate:        2000,
+			hasReceived: true,
+			hasRate:     true,
+		},
+		{
+			name:    "percentage only",
+			segment: "Receiving objects:  10% (10/100)",
+			percent: 10,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			progress, ok := parseCloneProgress(tt.segment)
+			if !ok {
+				t.Fatal("progress segment was not recognized")
+			}
+			if progress.Percent != tt.percent {
+				t.Errorf("percent = %d, want %d", progress.Percent, tt.percent)
+			}
+			if tt.hasReceived {
+				if progress.ReceivedBytes == nil || *progress.ReceivedBytes != tt.received {
+					t.Errorf("received bytes = %v, want %d", progress.ReceivedBytes, tt.received)
+				}
+			} else if progress.ReceivedBytes != nil {
+				t.Errorf("received bytes = %v, want nil", *progress.ReceivedBytes)
+			}
+			if tt.hasRate {
+				if progress.BytesPerSecond == nil || *progress.BytesPerSecond != tt.rate {
+					t.Errorf("bytes per second = %v, want %d", progress.BytesPerSecond, tt.rate)
+				}
+			} else if progress.BytesPerSecond != nil {
+				t.Errorf("bytes per second = %v, want nil", *progress.BytesPerSecond)
+			}
+		})
+	}
+
+	if _, ok := parseCloneProgress("remote: Receiving objects: 42% (123/456), 1.5 MiB | 2.25 MiB/s"); ok {
+		t.Error("a repository line was accepted as clone progress")
+	}
+}
+
+func TestCloneContextWithProgressReportsTransferMeasurements(t *testing.T) {
+	tmp := t.TempDir()
+	src := filepath.Join(tmp, "source")
+	makeCloneSource(t, src, 20)
+	dst := filepath.Join(tmp, "dst")
+
+	var updates []CloneProgress
+	out, err := CloneContextWithProgress(t.Context(), "file://"+src, dst, func(progress CloneProgress) {
+		updates = append(updates, progress)
+	}, nil)
+	if err != nil {
+		t.Fatalf("clone: %v (output: %s)", err, out)
+	}
+
+	var sawReceived, sawRate bool
+	for _, progress := range updates {
+		if progress.ReceivedBytes != nil {
+			sawReceived = true
+			if *progress.ReceivedBytes <= 0 {
+				t.Errorf("received bytes = %d, want a positive measurement", *progress.ReceivedBytes)
+			}
+		}
+		if progress.BytesPerSecond != nil {
+			sawRate = true
+			if *progress.BytesPerSecond <= 0 {
+				t.Errorf("bytes per second = %d, want a positive measurement", *progress.BytesPerSecond)
+			}
+		}
+	}
+	if !sawReceived || !sawRate {
+		t.Fatalf("clone did not report both measurements (received=%v rate=%v; output: %q)", sawReceived, sawRate, out)
 	}
 }
 
@@ -219,7 +327,7 @@ func TestClone_Error(t *testing.T) {
 	tmp := t.TempDir()
 	missing := filepath.Join(tmp, "does-not-exist")
 
-	out, err := CloneContext(t.Context(), missing, filepath.Join(tmp, "dst"), nil, nil)
+	out, err := CloneContextWithProgress(t.Context(), missing, filepath.Join(tmp, "dst"), nil, nil)
 	if err == nil {
 		t.Fatal("expected error cloning a missing source")
 	}
