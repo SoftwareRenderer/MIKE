@@ -239,9 +239,9 @@
 
     let showStartButton = $derived(taskStatus === 'backlog' && !isLoading);
 
-    // The last entry ignoring the client-side error notices (connection lost, queued). An error entry sits
-    // after the message it relates to, so the Resume and Restart conditions must look past it.
+    // Resume needs the latest stored row and the latest non-error row separately.
     let lastNonErrorEntry = $derived([...entries].reverse().find(e => e.role !== 'error'));
+    let latestStoredEntry = $derived([...entries].reverse().find(e => e.local !== true));
 
     // A task stopped mid-run stays in the In Progress column, and ReviewBar offers Resume over the input.
     // The answer comes from the task row, not the board's copy.
@@ -268,7 +268,8 @@
         summarizing: isSummarizing,
         awaitingResponse,
         startingTurn,
-        lastEntry: lastNonErrorEntry,
+        latestStoredEntry,
+        lastNonErrorEntry,
     }));
 
     // The user message ids with no assistant response after them. Safe on a window: the window always ends
