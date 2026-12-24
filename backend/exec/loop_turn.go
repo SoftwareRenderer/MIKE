@@ -109,7 +109,12 @@ func (te *TaskExecutor) finalizeToolTurn(setup *taskExecSetup, lc *loopContext, 
 	// Auto-commit file changes as a checkpoint.
 	te.createCheckpoint(setup.ctx, setup.projectID, setup.task.ID, row.id)
 
+	manualCompaction := lc.manualCompaction != nil
 	te.summarize.maybeAutoSummarize(setup, lc, activeModel, nextCallProceeds)
+	if manualCompaction && lc.manualCompaction == nil {
+		te.finishIdleTask(setup)
+		return turnWaitIdle
+	}
 
 	// The turn continues into another LLM call with the tool results; it does not fall through to the
 	// blocking select.
@@ -664,7 +669,12 @@ func (te *TaskExecutor) finalizeReasoningTurn(setup *taskExecSetup, lc *loopCont
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Reasoning-only response, requesting action"))
 
 	// The reasoning turn goes on to another call, so the auto triggers run before it.
+	manualCompaction := lc.manualCompaction != nil
 	te.summarize.maybeAutoSummarize(setup, lc, activeModel, nextCallProceeds)
+	if manualCompaction && lc.manualCompaction == nil {
+		te.finishIdleTask(setup)
+		return turnWaitIdle
+	}
 
 	return turnNextLLMCall
 }

@@ -128,6 +128,10 @@ func reportedConversation(lc *loopContext) int {
 // conversation already past the budget is summarized, otherwise the tool results that do not fit are trimmed.
 // Trimming lands on this copy and never on lc.messages, so every send cuts again from the full conversation.
 func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext, activeModel string) []types.ChatMessage {
+	if lc.manualCompaction != nil && lc.manualCompaction.ctx.Err() != nil {
+		te.summarize.retireCompactionHint(setup, lc)
+		lc.manualCompaction = nil
+	}
 	llmMessages := buildLLMContext(lc.messages)
 	budget := 0
 	if lc.contextWindow != nil {
@@ -141,9 +145,17 @@ func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext
 		return llmMessages
 	}
 	if cause == causeHistory {
-		te.summarize.summarizeNow(setup, lc, activeModel, nextCallProceeds)
-		llmMessages = buildLLMContext(lc.messages)
-		extra = 0
+		answered, pending := compactionHintStatus(lc.messages, setup.task.ID)
+		switch {
+		case pending && answered && lc.compactionHintFailedLen != len(lc.messages):
+			te.summarize.summarizeNow(setup, lc, activeModel, nextCallProceeds)
+			llmMessages = buildLLMContext(lc.messages)
+			extra = 0
+		case !pending && !realUserTurnPending(lc.messages, setup.task.ID) && len(lc.messages) != lc.summarizedAtLen && te.summarize.queueCompactionHint(setup, lc, nil):
+			// The hint is the next turn's input. Compaction waits until that turn has answered.
+			llmMessages = buildLLMContext(lc.messages)
+			extra = max(reportedConversation(lc)-conversationTokens(llmMessages), 0)
+		}
 	}
 	// trimToFit measures the request itself, so it is charged the same shortfall. A batch cause leaves the
 	// conversation inside the budget, so this stays positive.

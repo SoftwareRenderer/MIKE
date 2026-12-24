@@ -137,6 +137,9 @@ func TestAutoSummarizePublishesCompressedContextUsed(t *testing.T) {
 	lc.messages = append(lc.messages, types.ChatMessage{Role: "user", Content: conversation})
 	before := contextTokensUsed(lc)
 
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", compactionOnly)
+	answerCompactionHint(t, te, setup, lc, "notes written")
+
 	// Captured while it runs: the marker and its note are rows, so once they land the trim drops both frames.
 	frame := summarizationFrame(t, taskStreamFramesDuring(t, te.appStreamMgr, setup.projectID, setup.task.ID, func() {
 		te.summarize.maybeAutoSummarize(setup, lc, "test-model", compactionOnly)

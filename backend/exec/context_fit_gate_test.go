@@ -184,6 +184,14 @@ func TestFitRequestSummarizesWhenTheConversationIsTheCause(t *testing.T) {
 		{Role: "user", Content: filler(3000, "aa")},
 	}, convWith(trimRow{id: "c1", name: types.ToolBash, output: "listed"})[2:]...)
 
+	te.fitRequestToWindow(setup, lc, "test-model")
+	if _, pending := compactionHintStatus(lc.messages, setup.task.ID); !pending {
+		t.Fatal("the oversized conversation did not emit its compaction hint")
+	}
+	if got := summarizationRows(t, te, setup.task.ID, "thread-1"); got != 0 {
+		t.Errorf("%d summarization rows before the hint turn, want 0", got)
+	}
+	answerCompactionHint(t, te, setup, lc, "notes written")
 	sent := te.fitRequestToWindow(setup, lc, "test-model")
 
 	if !strings.Contains(sent[0].Content, "SUMMARY-GATE") {
@@ -256,6 +264,8 @@ func TestSummarizeNowAnswersOneConversationStateOnce(t *testing.T) {
 			{Role: "user", Content: filler(3000, "aa")},
 		}
 
+		te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+		answerCompactionHint(t, te, setup, lc, "notes written")
 		te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 		te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
 

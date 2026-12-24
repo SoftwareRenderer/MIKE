@@ -655,6 +655,7 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 
 		AllowPrivateSubmoduleHosts: settings.AllowPrivateSubmoduleHosts,
 		FileSizeLimitBytes:         settings.FileSizeLimitBytes(),
+		Detached:                   s.Detached,
 	})
 	s.executor.SetLLMAdapter(s.llmAdapter)
 	// The budget is measured on the same tick that samples the containers it counts, and reports

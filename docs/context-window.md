@@ -40,11 +40,12 @@ words alone it reads as free and reaches the provider over its limit. The gate i
 the margin — cutting too much costs the model one re-read, sending too much costs a refused request.
 
 `classifyOverflow` splits the request with `conversationTokens`: what it would cost without the newest run of
-tool results. Over budget with the batch gone means the conversation is the cause, and `summarizeNow`
-compacts it. Otherwise `trimToFit` shortens results, oldest first, each to the room left, never below
-`minKeptTokens`, and each keeps a notice naming the route back: `offset` and `limit` for a read, a narrowed
-re-run for a command. A cut ends on a line break, or inside a line too dense to fit one. A cut is reported to
-the log with its `task_id` and the count dropped.
+tool results. Over budget with the batch gone means the conversation is the cause, and the loop emits its
+persisted pre-compaction hint instead of compacting immediately. Once that hint has answered, `summarizeNow`
+compacts the resulting conversation. Otherwise `trimToFit` shortens results, oldest first, each to the room
+left, never below `minKeptTokens`, and each keeps a notice naming the route back: `offset` and `limit` for a
+read, a narrowed re-run for a command. A cut ends on a line break, or inside a line too dense to fit one. A
+cut is reported to the log with its `task_id` and the count dropped.
 
 `reportedConversation` is where the provider's count enters. It adds the answer and the results appended
 since that call to what the provider counted. The room `trimToFit` is given shrinks by whatever the estimate
@@ -57,9 +58,22 @@ row. Without it the first call of every resumed run is priced by estimate alone,
 already failed on window size fails again the moment it is retried.
 
 Two triggers can ask for a summary in one iteration — the usage trigger `maybeAutoSummarize` and the cause
-rule here — and both reach the provider through `summarizeNow`, which holds the one rule that keeps that
-from costing two summaries: `loopContext.summarizedAtLen` is the conversation length a summarization left
-behind, and nothing summarizes again until it grows.
+rule here. Both first pass through the same hint state, and actual compaction reaches the provider through
+`summarizeNow`. `loopContext.summarizedAtLen` is the conversation length a summarization left behind; an
+unchanged conversation neither summarizes nor emits another hint.
+
+## The pre-compaction notes hint
+
+Notes guidance is not part of the main system prompt. At the automatic threshold, and for a manual
+Summarize request, MIKE persists a user-role row with kind `compaction_hint`. Its text names
+`/tmp/notes_<taskID>.md` and asks the agent to write any notes it needs before compaction. The row is sent
+through the normal hint event and is rebuilt from the message store after a restart.
+
+The hint gets one agent turn. Automatic compaction then runs after that turn's assistant response; manual
+compaction follows the same sequence and answers its request when the summary is installed. A real user
+message supersedes an unanswered hint and gets its turn first. If a manual request is still outstanding, a
+fresh hint follows that input rather than compacting the interrupted conversation. An answered hint whose
+summary was not written is completed when a run is restarted.
 
 ## The cut point
 
@@ -102,7 +116,7 @@ the model needed, on a number nothing told us.
 
 ## Checking this
 
-`go test ./backend/exec/ -run 'TestPromptBudget|TestTrimToFit|TestFitRequest|TestGate|TestRunTrims|TestRenderRecentContext|TestContextCut'` —
+`go test ./backend/exec/ -run 'TestPromptBudget|TestTrimToFit|TestFitRequest|TestGate|TestRunTrims|TestRenderRecentContext|TestContextCut|TestCompactionHint'` —
 `TestRunTrimsAnOversizedReadBeforeTheProviderSeesIt` runs a task end to end and judges the bytes the provider
 was handed. `TestRunTrimsWhatTheReportedUsagePutOverBudget` runs one against a provider that reported a usage
 leaving no room at all. `TestFitRequestPricesAResumedConversationFromTheStoredCount` covers the resumed run,

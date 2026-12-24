@@ -290,6 +290,9 @@ type Deps struct {
 	// FileSizeLimitBytes bounds one uploaded file. Zero is "not given", not "unlimited":
 	// NewTaskExecutor falls to the default ceiling.
 	FileSizeLimitBytes int64
+	// Detached parents work that must outlive its HTTP request. Production supplies Server.Detached;
+	// a nil value keeps request-scoped test executors on the request context.
+	Detached func() (context.Context, context.CancelFunc)
 }
 
 // NewTaskExecutor wires an executor and the collaborators split out of it. Every TaskExecutor in
@@ -338,7 +341,7 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 			"waited %s for the task's worktree lock - a tool call holds it", waited.Round(time.Second))
 	})
 	te.merge = te.newMergeOrchestrator()
-	te.summarize = te.newSummarizeOrchestrator()
+	te.summarize = te.newSummarizeOrchestrator(deps.Detached)
 	te.tools = te.newToolRunner()
 	return te
 }
@@ -764,9 +767,9 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 	}
 
 	// The conversation already ends with the assistant, so the agent is done and waits for the user —
-	// that is review. Leaving the row in_progress would show "Pending" with nothing pending: this start
-	// has no work to do.
-	if len(existingMsgs) > 0 && existingMsgs[len(existingMsgs)-1].Role == "assistant" {
+	// that is review. An answered pre-compaction hint is the exception: its deferred summary is work.
+	answeredHint, pendingHint := compactionHintStatus(groupTaskMessages(existingMsgs), task.ID)
+	if len(existingMsgs) > 0 && existingMsgs[len(existingMsgs)-1].Role == "assistant" && !(pendingHint && answeredHint) {
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("last message is from assistant, skipping LLM call -> review (awaiting user)")
 		te.releasePrepared(execSetup)
 		if fresh, err := te.store.Task(projectID, taskID); err == nil {
@@ -976,6 +979,16 @@ func (te *TaskExecutor) ForwardUserMessage(projectID, taskID string, um stream.U
 	requestedType := "llm"
 	if te.configStore.IsAgentProvider(um.ServerURL) {
 		requestedType = "agent"
+	}
+
+	// A DB-started summary has no safe lazy-start while its provider call is in flight. The hint
+	// turn before that call is different: a real message is allowed to supersede it.
+	if task, _ := te.store.TaskByID(taskID); task != nil && task.Summarizing && te.summarize.dbSummaryInFlight(taskID) {
+		logging.For(logging.Exec).With(logging.TaskID, taskID).Infof("blocking message: deferred summarization in progress")
+		te.summarize.blockedMessages.mu.Lock()
+		te.summarize.blockedMessages.tasks[taskID] = struct{}{}
+		te.summarize.blockedMessages.mu.Unlock()
+		return
 	}
 
 	te.taskMu.Lock()

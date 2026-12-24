@@ -42,9 +42,9 @@ func readAgentsFile(worktreePath string) string {
 	return string(data)
 }
 
-// BuildSystemPrompt renders the system prompt a task turn is given. taskID names the task's notes file;
+// BuildSystemPrompt renders the system prompt a task turn is given.
 // createdAt is the task row's creation time, which is the date the prompt shows; a row storing none is dated today.
-func BuildSystemPrompt(taskID, worktreePath, cwd, summary string, skillRoots []prompts.SkillRoot, operatingMode types.OperatingMode, createdAt time.Time) string {
+func BuildSystemPrompt(worktreePath, cwd, summary string, skillRoots []prompts.SkillRoot, operatingMode types.OperatingMode, createdAt time.Time) string {
 	var tools []types.ChatTool
 	switch operatingMode {
 	case types.ModePlan:
@@ -66,7 +66,6 @@ func BuildSystemPrompt(taskID, worktreePath, cwd, summary string, skillRoots []p
 
 	data := prompts.PromptData{
 		WorktreePath:     cwd,
-		TaskID:           taskID,
 		TaskCreationDate: prompts.TaskDate(createdAt),
 		PlanMode:         operatingMode == types.ModePlan,
 		ExploreMode:      operatingMode == types.ModeExplore,

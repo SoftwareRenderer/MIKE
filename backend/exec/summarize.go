@@ -48,18 +48,30 @@ type summarizeOrchestrator struct {
 	chatCompletion func(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, opts *ChatCompletionOpts) (*types.ChatUsage, string, error)
 	// priceCall charges the task for the summary call. See TaskExecutor.PriceCall.
 	priceCall         func(taskID, serverURL, model string, usage *types.ChatUsage)
+	detached          func() (context.Context, context.CancelFunc)
 	dbSummarizeCancel struct {
 		mu    sync.Mutex
 		tasks map[string]context.CancelFunc
+	}
+	// dbSummaryActive marks the provider call itself, not the hint turn before it. ForwardUserMessage
+	// may block a DB-started request only during that call; real input must be able to supersede the hint.
+	dbSummaryActive struct {
+		mu    sync.Mutex
+		tasks map[string]struct{}
 	}
 	blockedMessages struct {
 		mu    sync.Mutex
 		tasks map[string]struct{}
 	}
+	// manualRequests carries a request from the idle DB path into the executor it starts.
+	manualRequests struct {
+		mu    sync.Mutex
+		tasks map[string]*summarizeRequest
+	}
 }
 
 // newSummarizeOrchestrator wires every executor's summarize collaborator the same way.
-func (te *TaskExecutor) newSummarizeOrchestrator() *summarizeOrchestrator {
+func (te *TaskExecutor) newSummarizeOrchestrator(detached func() (context.Context, context.CancelFunc)) *summarizeOrchestrator {
 	s := &summarizeOrchestrator{
 		store:        te.store,
 		configStore:  te.configStore,
@@ -75,9 +87,12 @@ func (te *TaskExecutor) newSummarizeOrchestrator() *summarizeOrchestrator {
 		utilityTarget:  te.utilityTarget,
 		chatCompletion: te.ChatCompletion,
 		priceCall:      te.PriceCall,
+		detached:       detached,
 	}
 	s.dbSummarizeCancel.tasks = make(map[string]context.CancelFunc)
+	s.dbSummaryActive.tasks = make(map[string]struct{})
 	s.blockedMessages.tasks = make(map[string]struct{})
+	s.manualRequests.tasks = make(map[string]*summarizeRequest)
 	return s
 }
 
@@ -103,6 +118,22 @@ type summarizeResult struct {
 // is set. It is config's default, not a copy: the Settings UI shows that number, so a turn
 // must summarize at the percentage it advertises.
 const defaultSummarizeThreshold = config.DefaultAutoSummarizeThreshold
+
+const summarizeRequestTimeout = 120 * time.Second
+
+// newRequestContext gives a summarization a timeout and a lifetime independent of the browser. The
+// server supplies a detached parent; request-scoped test executors retain their request parent.
+func (s *summarizeOrchestrator) newRequestContext(parent context.Context) (context.Context, context.CancelFunc) {
+	if s.detached != nil {
+		detached, cancelDetached := s.detached()
+		ctx, cancel := context.WithTimeout(detached, summarizeRequestTimeout)
+		return ctx, func() {
+			cancel()
+			cancelDetached()
+		}
+	}
+	return context.WithTimeout(parent, summarizeRequestTimeout)
+}
 
 // shouldSummarize reports whether usage has crossed the prompt budget.
 func shouldSummarize(usedTokens, contextWindow, thresholdPct int) bool {
@@ -455,7 +486,13 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 		serverURL = utilURL
 		modelName = utilModel
 	}
+	s.dbSummaryActive.mu.Lock()
+	s.dbSummaryActive.tasks[taskID] = struct{}{}
+	s.dbSummaryActive.mu.Unlock()
 	sumResult, err := s.summarizeContext(ctx, taskID, messages, serverURL, modelName, prevSummary, cut)
+	s.dbSummaryActive.mu.Lock()
+	delete(s.dbSummaryActive.tasks, taskID)
+	s.dbSummaryActive.mu.Unlock()
 	if err != nil {
 		logging.For(logging.Summarize).With(logging.TaskID, taskID).Warnf("summarization failed: %v", err)
 		clearFlag()
@@ -483,22 +520,42 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 	return messages, sumResult.summary, summaryAt
 }
 
-// maybeAutoSummarize summarizes when usage crosses the threshold. It runs right after an assistant message
-// is appended, so it acts on the crossing rather than when the task goes idle.
+// maybeAutoSummarize arms the notes hint at the threshold. Once that hint has answered, the same
+// method performs the deferred compaction instead of arming another hint.
 func (s *summarizeOrchestrator) maybeAutoSummarize(setup *taskExecSetup, lc *loopContext, activeModel string, proceed proceedRow) {
-	if lc.contextWindow == nil {
+	if lc.manualCompaction != nil && lc.manualCompaction.ctx.Err() != nil {
+		s.retireCompactionHint(setup, lc)
+		lc.manualCompaction = nil
+		return
+	}
+	answered, pending := compactionHintStatus(lc.messages, setup.task.ID)
+	if pending {
+		if answered && lc.compactionHintFailedLen != len(lc.messages) {
+			s.summarizeNow(setup, lc, activeModel, proceed)
+		}
+		return
+	}
+	if lc.manualCompaction != nil {
+		// A manual request does not wait for the automatic threshold: the user asked for this
+		// compaction, and a real user turn that superseded an older hint has already had its turn.
+		s.queueCompactionHint(setup, lc, lc.manualCompaction)
+		return
+	}
+	if len(lc.messages) == lc.summarizedAtLen || lc.contextWindow == nil {
 		return
 	}
 	if !shouldSummarize(contextTokensUsed(lc), *lc.contextWindow, s.configStore.AutoSummarizeThreshold()) {
 		return
 	}
-	s.summarizeNow(setup, lc, activeModel, proceed)
+	s.queueCompactionHint(setup, lc, nil)
 }
 
-// summarizeNow compacts the conversation and installs the summary for the loop's next call. Both triggers
-// come here, and neither gets a second summary out of a conversation that has not grown.
+// summarizeNow compacts the conversation and installs the summary for the loop's next call. A manual
+// request keeps its result channel and uses the conversation-intact cut; automatic requests retain the
+// context-cut advisory and Proceed behavior.
 func (s *summarizeOrchestrator) summarizeNow(setup *taskExecSetup, lc *loopContext, activeModel string, proceed proceedRow) {
-	if len(lc.messages) == lc.summarizedAtLen {
+	req := lc.manualCompaction
+	if req == nil && len(lc.messages) == lc.summarizedAtLen {
 		return
 	}
 	// The cut point is read from the conversation as it stands, because the summarization drops it.
@@ -506,18 +563,32 @@ func (s *summarizeOrchestrator) summarizeNow(setup *taskExecSetup, lc *loopConte
 	// Summarization goes to the task's CURRENT provider — lc.mc follows mid-run switches, setup.serverURL
 	// does not.
 	serverURL, _ := lc.mc.get()
-	messages, summary, markerAt := s.applySummarization(setup, setup.ctx, lc.messages, serverURL, activeModel, nil, cutByContextLimit)
+	cut := cutByContextLimit
+	ctx := setup.ctx
+	var resultCh chan error
+	if req != nil {
+		cut = conversationIntact
+		ctx = req.ctx
+		resultCh = req.resultCh
+	}
+	messages, summary, markerAt := s.applySummarization(setup, ctx, lc.messages, serverURL, activeModel, resultCh, cut)
 	if summary != "" {
 		lc.messages = messages
 		// The note belongs to the compaction, so it carries the marker's instant. Anything that arrived
 		// while the summary was being answered lands after both, and never between them.
-		s.injectAdvisory(setup, lc, advisory{kind: advisoryContextCut, text: cutNote, at: markerAt})
-		if proceed == nextCallProceeds {
+		if req == nil {
+			s.injectAdvisory(setup, lc, advisory{kind: advisoryContextCut, text: cutNote, at: markerAt})
+		}
+		if req == nil && proceed == nextCallProceeds {
 			s.injectProceedMessage(setup, lc)
 		}
 		// The Proceed instruction belongs to what this summarization left behind.
 		lc.summarizedAtLen = len(lc.messages)
+		lc.compactionHintFailedLen = 0
+	} else {
+		lc.compactionHintFailedLen = len(lc.messages)
 	}
+	lc.manualCompaction = nil
 	lc.detector.reset()
 	lc.detector.clearHints()
 }
@@ -530,6 +601,17 @@ func (s *summarizeOrchestrator) cancelSummarize(taskID string) {
 		delete(s.dbSummarizeCancel.tasks, taskID)
 	}
 	s.dbSummarizeCancel.mu.Unlock()
+
+	s.manualRequests.mu.Lock()
+	if req := s.manualRequests.tasks[taskID]; req != nil {
+		req.cancel()
+		delete(s.manualRequests.tasks, taskID)
+	}
+	s.manualRequests.mu.Unlock()
+
+	if task, err := s.store.TaskByID(taskID); err == nil && task != nil {
+		s.retireCompactionHint(&taskExecSetup{task: task, projectID: task.ProjectID}, &loopContext{})
+	}
 
 	state := s.runningState(taskID)
 	if state != nil {
@@ -575,9 +657,10 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		defer func() {
 			task = publishStoredSummarizing(s.store, s.appStreamMgr, projectID, task)
 		}()
-		// A background context: the summarize must survive the browser going away. A newer
-		// request or the timeout cancels it.
-		reqCtx, reqCancel := context.WithTimeout(context.Background(), 120*time.Second)
+		// The summarize must survive the browser going away. A newer request or the timeout
+		// cancels it.
+		reqCtx, reqCancel := s.newRequestContext(r.Context())
+		defer reqCancel()
 		resultCh := make(chan error, 1)
 		req := &summarizeRequest{ctx: reqCtx, resultCh: resultCh, cancel: reqCancel}
 
@@ -588,6 +671,13 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		}
 		state.activeSummarize.request = req
 		state.activeSummarize.mu.Unlock()
+		defer func() {
+			state.activeSummarize.mu.Lock()
+			if state.activeSummarize.request == req {
+				state.activeSummarize.request = nil
+			}
+			state.activeSummarize.mu.Unlock()
+		}()
 
 		select {
 		case state.summarizeCh <- req:
@@ -623,63 +713,12 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	// Idle task: summarize from the DB, on a context the browser cannot cancel.
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	s.dbSummarizeCancel.mu.Lock()
-	s.dbSummarizeCancel.tasks[taskID] = cancel
-	s.dbSummarizeCancel.mu.Unlock()
-
-	go func() {
-		defer func() {
-			s.dbSummarizeCancel.mu.Lock()
-			delete(s.dbSummarizeCancel.tasks, taskID)
-			s.dbSummarizeCancel.mu.Unlock()
-		}()
-
-		clearFlag := func() {
-			task = publishStoredSummarizing(s.store, s.appStreamMgr, projectID, task)
-		}
-
-		taskMsgs, _ := s.store.TaskMessages(task.ID, task.CurrentThreadID)
-		project, _ := s.store.Project(projectID)
-		scope := promptScopeOf(project)
-		worktreePath, _ := s.worktreeMgr.WorktreePath(taskID)
-
-		messages := buildMessagesFromDB(task, taskMsgs, worktreePath, scope)
-		previousSummary := extractPrevSummary(messages)
-
-		serverURL, modelName, _ := s.utilityTarget(task)
-		sumResult, err := s.summarizeContext(ctx, taskID, messages, serverURL, modelName, previousSummary, conversationIntact)
-		if err != nil {
-			logging.For(logging.Summarize).With(logging.TaskID, taskID).Warnf("manual summarization failed: %v", err)
-			clearFlag()
-			return
-		}
-
-		// Here the anchor is the newest existing message: every taskMsg predates the summary.
-		var summaryAnchor time.Time
-		for _, m := range taskMsgs {
-			if m.CreatedAt.After(summaryAnchor) {
-				summaryAnchor = m.CreatedAt
-			}
-		}
-
-		// Only the estimate is wanted here; this path holds no live conversation.
-		_, compressedUsed := installSummary(messages, task, worktreePath, scope, sumResult.summary)
-		s.recordSummary(projectID, taskID, task.CurrentThreadID, modelName, sumResult, summaryAnchor, compressedUsed)
-
-		logging.For(logging.Summarize).With(logging.TaskID, taskID).Infof("manual summarization complete (messages preserved, LLM context compressed)")
-
-		clearFlag()
-
-		s.blockedMessages.mu.Lock()
-		_, hasBlocked := s.blockedMessages.tasks[taskID]
-		delete(s.blockedMessages.tasks, taskID)
-		s.blockedMessages.mu.Unlock()
-		if hasBlocked {
-			s.lazyStart(projectID, taskID, "", "", "", "", false)
-		}
-	}()
+	// Idle task: persist the hint and start the run that answers it. The following turn compacts.
+	if err := s.startIdleCompaction(projectID, task, r.Context()); err != nil {
+		setSummarizing(s.store, s.appStreamMgr, projectID, task, false)
+		httputil.Fault(w, "summarize", err)
+		return
+	}
 
 	httputil.JSONResponse(w, http.StatusOK, map[string]any{
 		"status": "summarizing",
