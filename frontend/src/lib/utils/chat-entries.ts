@@ -411,6 +411,7 @@ export function buildEntriesFromMessages(
                     resultTruncated: m.result_truncated,
                     originalLines: result?.original_lines,
                     originalBytes: result?.original_bytes,
+                    bytesWritten: result?.bytes_written,
                     messageId: m.id,
                     success: result?.success ?? true,
                     interrupted: result?.interrupted === true,

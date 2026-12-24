@@ -41,8 +41,11 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 		}
 	}
 	workingWrite := func(dir string) writeFunc {
-		return func(_ context.Context, path, content string) error {
-			return os.WriteFile(filepath.Join(dir, path), []byte(content), 0644)
+		return func(_ context.Context, path, content string) (int64, error) {
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0644); err != nil {
+				return 0, err
+			}
+			return int64(len(content)), nil
 		}
 	}
 	// dying is a callback on the connection that died: it fails every time, so a retry that reused
@@ -56,12 +59,15 @@ func TestExecuteTool_BridgeRecoveryRetriesEachToolCall(t *testing.T) {
 	dyingWrite := func(marker string, a *bridgeAttempts, dir string) writeFunc {
 		// Unlike the reader, the writer is the callback the call was dispatched with, so the retry
 		// runs through this one: it refuses once, as a connection that died does, then writes.
-		return func(_ context.Context, path, content string) error {
+		return func(_ context.Context, path, content string) (int64, error) {
 			a.failed++
 			if a.failed == 1 {
-				return fmt.Errorf("%s", marker)
+				return 0, fmt.Errorf("%s", marker)
 			}
-			return os.WriteFile(filepath.Join(dir, path), []byte(content), 0o644)
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(content), 0o644); err != nil {
+				return 0, err
+			}
+			return int64(len(content)), nil
 		}
 	}
 

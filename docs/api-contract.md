@@ -106,6 +106,10 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
 - **Outbound** frames are sent as flat maps built where they're broadcast, with no shared envelope struct in
   Go. A `task_event` carries `task_id`/`event` beside `data`, so the client reads `msg.task_id`, **not**
   `msg.data.task_id`.
+- `tool_result` carries `bytes_written` only after a successful `write_file`, using the count returned by
+  the writer after the atomic write lands. The same field is persisted in the tool-call row's result JSON.
+  `tool_progress` never carries a write count; failed and interrupted calls omit it, while a confirmed
+  zero-byte write carries an explicit zero.
 - `sandbox_network_stats` is one of those frames: `flows` and `closed` carry the task container's relay
   ledger (`local`, `remote`, `state`, `rx_bytes`, `tx_bytes`). The relay meters each frame at the instant
   it moves, and `rx_bytes` is what the guest received. `blocked` carries folded relay refusals, and

@@ -930,18 +930,33 @@ func logStatsSpeed(taskID, model string, processedTokens, predictedTokens, promp
 // toolResultFrame is what one finished tool call says about itself. Each field is the frame key it is
 // written under; streamed and messageID are read only for the two tools whose output is previewed.
 type toolResultFrame struct {
-	toolID      string
-	toolName    string
-	result      string
-	success     bool
-	interrupted bool
-	duration    int64
-	args        map[string]any
-	rawArgs     string
-	path        string
-	sandbox     bool
-	streamed    bool
-	messageID   string
+	toolID       string
+	toolName     string
+	result       string
+	success      bool
+	interrupted  bool
+	duration     int64
+	args         map[string]any
+	rawArgs      string
+	path         string
+	sandbox      bool
+	streamed     bool
+	messageID    string
+	bytesWritten *int64
+}
+
+// toolResultData is the persisted tool_result shape. bytesWritten is present only when a writer confirmed it.
+func toolResultData(result string, success, interrupted bool, duration int64, bytesWritten *int64) map[string]any {
+	data := map[string]any{
+		"output":      result,
+		"success":     success,
+		"interrupted": interrupted,
+		"duration":    duration,
+	}
+	if bytesWritten != nil {
+		data["bytes_written"] = *bytesWritten
+	}
+	return data
 }
 
 // buildToolResultEvent builds the data payload of a WSTypeToolResult event. bash and read_file send a preview
@@ -969,6 +984,9 @@ func buildToolResultEvent(f toolResultFrame) map[string]any {
 		data["message_id"] = f.messageID
 	} else {
 		data["output"] = f.result
+	}
+	if f.bytesWritten != nil {
+		data["bytes_written"] = *f.bytesWritten
 	}
 
 	return data

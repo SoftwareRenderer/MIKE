@@ -160,7 +160,7 @@ func TestWithheldMCPToolIsUnknownAtDispatch(t *testing.T) {
 			if tc.tool == "noserver_notatool" {
 				name = types.MCPToolNamePrefix + tc.tool
 			}
-			answer, ok, _ := f.exec.tools.run(t.Context(), name,
+			answer, ok, _, _ := f.exec.tools.run(t.Context(), name,
 				map[string]any{"text": "hi"}, t.TempDir(), task, &executionState{}, nil)
 			if ok || !strings.Contains(answer, "Unknown tool") {
 				t.Errorf("%s answered %q ok=%v, want the unknown-tool refusal", name, answer, ok)
@@ -175,7 +175,7 @@ func TestMCPCallRunsThroughDispatch(t *testing.T) {
 	f := newMCPFixture(t, true)
 	task := mcpTask(f.enabled, types.ModeAct)
 
-	answer, ok, _ := f.exec.tools.run(t.Context(), mcpName("echo"),
+	answer, ok, _, _ := f.exec.tools.run(t.Context(), mcpName("echo"),
 		map[string]any{"text": "hello"}, t.TempDir(), task, &executionState{}, nil)
 	if !ok {
 		t.Fatalf("the call failed: %q", answer)
@@ -191,7 +191,7 @@ func TestMCPToolFailureReachesTheModel(t *testing.T) {
 	f := newMCPFixture(t, true)
 	task := mcpTask(f.enabled, types.ModeAct)
 
-	answer, ok, _ := f.exec.tools.run(t.Context(), mcpName("always_fails"),
+	answer, ok, _, _ := f.exec.tools.run(t.Context(), mcpName("always_fails"),
 		nil, t.TempDir(), task, &executionState{}, nil)
 	if ok {
 		t.Errorf("a failing tool reported success: %q", answer)
@@ -355,7 +355,7 @@ func TestMCPCallThatNeedsAPersonAsksInsteadOfFailing(t *testing.T) {
 	f, project := askFixture(t, asked)
 	task := mcpTask(project, types.ModeAct)
 
-	answer, ok, ask := f.exec.tools.run(t.Context(), mcpNameFor("Deploys", "deploy"),
+	answer, ok, ask, _ := f.exec.tools.run(t.Context(), mcpNameFor("Deploys", "deploy"),
 		map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil)
 	if ok {
 		t.Fatalf("the call reported success without the server having run it: %q", answer)
@@ -396,10 +396,10 @@ func TestAnsweredMCPCallRunsOnceMoreAndCompletes(t *testing.T) {
 			name := mcpNameFor("Deploys", "deploy")
 			sent := map[string]any{"ref": "abc"}
 
-			if _, ok, _ := f.exec.tools.run(t.Context(), name, sent, t.TempDir(), task, &executionState{}, nil); ok {
+			if _, ok, _, _ := f.exec.tools.run(t.Context(), name, sent, t.TempDir(), task, &executionState{}, nil); ok {
 				t.Fatal("the first call reported success; the server had not been given its field")
 			}
-			answered, ok, ask := f.exec.tools.run(t.Context(), name, map[string]any{
+			answered, ok, ask, _ := f.exec.tools.run(t.Context(), name, map[string]any{
 				"ref": "abc", mcp.InputArg: shape.reply,
 			}, t.TempDir(), task, &executionState{}, nil)
 			if !ok {
@@ -436,11 +436,11 @@ func TestIncompleteMCPAnswerIsCaughtBeforeTheServer(t *testing.T) {
 	task := mcpTask(project, types.ModeAct)
 	name := mcpNameFor("Deploys", "deploy")
 
-	if _, ok, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil); ok {
+	if _, ok, _, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil); ok {
 		t.Fatal("the first call reported success")
 	}
 	// The reply answers a request the server never made, and misses "env".
-	answer, ok, _ := f.exec.tools.run(t.Context(), name, map[string]any{
+	answer, ok, _, _ := f.exec.tools.run(t.Context(), name, map[string]any{
 		"ref":        "abc",
 		mcp.InputArg: map[string]any{"other": map[string]any{"env": "prod"}},
 	}, t.TempDir(), task, &executionState{}, nil)
@@ -464,7 +464,7 @@ func TestAutoAnsweredMCPAskCompletesTheCallInTheTurn(t *testing.T) {
 	task.Autostarted = true
 	name := mcpNameFor("Deploys", "deploy")
 
-	result, ok, ask := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil)
+	result, ok, ask, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil)
 	if ok || ask == nil {
 		t.Fatalf("the call did not leave a question behind: %q ask=%+v", result, ask)
 	}
@@ -503,11 +503,11 @@ func TestDeclinedMCPCallEndsTheCall(t *testing.T) {
 			task := mcpTask(project, types.ModeAct)
 			name := mcpNameFor("Deploys", "deploy")
 
-			if _, ok, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"},
+			if _, ok, _, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"},
 				t.TempDir(), task, &executionState{}, nil); ok {
 				t.Fatal("the first call reported success; the server had not been given its field")
 			}
-			answer, ok, ask := f.exec.tools.run(t.Context(), name, map[string]any{
+			answer, ok, ask, _ := f.exec.tools.run(t.Context(), name, map[string]any{
 				"ref":        "abc",
 				mcp.InputArg: map[string]any{"target": map[string]any{"action": action}},
 			}, t.TempDir(), task, &executionState{}, nil)
@@ -551,11 +551,11 @@ func TestMCPCallAnsweredAgainWhenTheServerAsksAgain(t *testing.T) {
 	name := mcpNameFor("Deploys", "deploy")
 	reply := map[string]any{"target": map[string]any{"env": "prod"}}
 
-	_, ok, ask := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil)
+	_, ok, ask, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil)
 	if ok || ask == nil || ask.pending.State != "state-1" {
 		t.Fatalf("the first ask did not arrive: %+v", ask)
 	}
-	question, ok, ask := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
+	question, ok, ask, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
 		t.TempDir(), task, &executionState{}, nil)
 	if ok || ask == nil || ask.pending.State != "state-2" {
 		t.Fatalf("the second ask did not arrive as a question: ok=%v %+v", ok, ask)
@@ -563,7 +563,7 @@ func TestMCPCallAnsweredAgainWhenTheServerAsksAgain(t *testing.T) {
 	if !strings.Contains(question, "which environment?") {
 		t.Errorf("the second question is not the server's own: %q", question)
 	}
-	answer, ok, ask := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
+	answer, ok, ask, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
 		t.TempDir(), task, &executionState{}, nil)
 	if !ok || ask != nil {
 		t.Fatalf("the third round did not complete the call: ok=%v %q", ok, answer)
@@ -586,16 +586,16 @@ func TestMCPCallRefusedPastTheRoundBound(t *testing.T) {
 	name := mcpNameFor("Deploys", "deploy")
 	reply := map[string]any{"target": map[string]any{"env": "prod"}}
 
-	if _, ok, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil); ok {
+	if _, ok, _, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil); ok {
 		t.Fatal("the first call reported success")
 	}
 	for round := 1; round <= maxInputRounds-1; round++ {
-		if _, ok, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
+		if _, ok, _, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
 			t.TempDir(), task, &executionState{}, nil); ok {
 			t.Fatalf("round %d reported success while the server kept asking", round)
 		}
 	}
-	answer, ok, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
+	answer, ok, _, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
 		t.TempDir(), task, &executionState{}, nil)
 	if ok {
 		t.Fatalf("a call that never stopped asking reported success: %q", answer)
@@ -608,7 +608,7 @@ func TestMCPCallRefusedPastTheRoundBound(t *testing.T) {
 			runs, maxInputRounds+1)
 	}
 	// The question is gone, so the same call starts over rather than resuming a refused one.
-	again, ok, ask := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
+	again, ok, ask, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc", mcp.InputArg: reply},
 		t.TempDir(), task, &executionState{}, nil)
 	if ok || ask == nil || ask.pending.State != "state-1" {
 		t.Errorf("a refused call was still held: ok=%v %q", ok, again)
@@ -627,14 +627,14 @@ func TestHeldStateStaysBetweenMIKEAndTheServer(t *testing.T) {
 	task := mcpTask(project, types.ModeAct)
 	name := mcpNameFor("Deploys", "deploy")
 
-	question, _, ask := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil)
+	question, _, ask, _ := f.exec.tools.run(t.Context(), name, map[string]any{"ref": "abc"}, t.TempDir(), task, &executionState{}, nil)
 	if ask == nil {
 		t.Fatalf("no question was left behind: %q", question)
 	}
 	if ask.pending.State != "state-1" {
 		t.Errorf("MIKE holds state %q, want the bytes the server sent", ask.pending.State)
 	}
-	answer, ok, _ := f.exec.tools.run(t.Context(), name, map[string]any{
+	answer, ok, _, _ := f.exec.tools.run(t.Context(), name, map[string]any{
 		"ref":        "abc",
 		mcp.InputArg: map[string]any{"target": map[string]any{"env": "prod"}},
 	}, t.TempDir(), task, &executionState{}, nil)

@@ -47,8 +47,12 @@ func TestHostWrite_RefusedWriteKeepsTheFileBytes(t *testing.T) {
 	}
 
 	w := hostWriter(t, dir)
-	if err := w(t.Context(), "link.txt", "replacement"); err == nil {
+	n, err := w(t.Context(), "link.txt", "replacement")
+	if err == nil {
 		t.Fatal("a write through a symlink was accepted; the containment check judged the link, not what it names")
+	}
+	if n != 0 {
+		t.Errorf("refused write count = %d, want 0", n)
 	}
 
 	got, err := os.ReadFile(target)
@@ -66,8 +70,13 @@ func TestHostWrite_LeavesNoTempAndMakesParents(t *testing.T) {
 	dir := t.TempDir()
 	w := hostWriter(t, dir)
 
-	if err := w(t.Context(), filepath.Join("nested", "deep", "note.txt"), "hello"); err != nil {
+	content := "hé🙂"
+	n, err := w(t.Context(), filepath.Join("nested", "deep", "note.txt"), content)
+	if err != nil {
 		t.Fatalf("write: %v", err)
+	}
+	if want := int64(len([]byte(content))); n != want {
+		t.Errorf("write count = %d, want %d", n, want)
 	}
 
 	full := filepath.Join(dir, "nested", "deep", "note.txt")
@@ -75,8 +84,8 @@ func TestHostWrite_LeavesNoTempAndMakesParents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(got) != "hello" {
-		t.Errorf("wrote %q, want %q", got, "hello")
+	if string(got) != content {
+		t.Errorf("wrote %q, want %q", got, content)
 	}
 	// A file the agent writes is a file in the task's repository: its mode is the one git and the
 	// reviewer expect, not whatever the temporary the atomic write went through happened to have.

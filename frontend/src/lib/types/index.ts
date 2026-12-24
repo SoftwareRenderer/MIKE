@@ -292,7 +292,7 @@ export interface ToolCallInfo {
     interrupted?: boolean; // stopped by a user message, not a failure
     duration?: number;
     isPending?: boolean;
-    bytesWritten?: number;
+    bytesWritten?: number; // confirmed on-disk bytes for a completed write_file
     linesAdded?: number;
     linesRemoved?: number;
     startedAt?: number;
