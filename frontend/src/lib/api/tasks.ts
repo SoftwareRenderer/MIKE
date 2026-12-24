@@ -1,7 +1,7 @@
 import type { ChatTurn, MemoryAlertAckPayload, Task, TaskMessage, TaskSyncDigest } from '../types';
 import { API_BASE, apiFetch, apiFetchWithin, apiError, generateId, readEventStream } from './helpers';
 import { RECOVERY_READ_TIMEOUT_MS } from '$lib/constants';
-import { setBoardCache, getBoardCache, messagesCacheKey, messageFullCacheKey, dropCachedMessage, cutCachedMessagesFrom } from '../storage';
+import { setBoardCache, getBoardCache, messagesCacheKey, messageFullCacheKey, dropCachedMessage, cutCachedMessagesFrom, clearPendingCreateFilesForTask } from '../storage';
 import { mergeCachedRows } from '../utils/chat-window';
 import { markCached } from './cache';
 import { REVIEW_STATUS } from '../utils/review-notify';
@@ -26,6 +26,7 @@ import {
     deleteTaskMessagesAfterRaw,
     deleteTaskMessageRaw,
     updateTaskMessageRaw,
+    getTaskMessageHeadRaw,
 } from './raw/tasks';
 import { t } from '$lib/i18n';
 
@@ -74,7 +75,13 @@ export async function updateTask(projectId: string, taskId: string, task: Partia
 
 /** deleteTask deletes a task and its worktree. */
 export async function deleteTask(projectId: string, taskId: string): Promise<void> {
-    await writeOrQueue({ type: 'deleteTask', params: { projectId, taskId } }, () => deleteTaskRaw(projectId, taskId));
+    await writeOrQueue(
+        { type: 'deleteTask', params: { projectId, taskId } },
+        async () => {
+            await deleteTaskRaw(projectId, taskId);
+            await clearPendingCreateFilesForTask(taskId);
+        },
+    );
 }
 
 /** moveTask puts a task in another column. */
@@ -317,10 +324,7 @@ export async function getTaskMessageHead(
     taskId: string,
     limit = MESSAGE_JUMP_LIMIT,
 ): Promise<TaskMessage[]> {
-    const params = new URLSearchParams({ head: '1', limit: String(limit) });
-    const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/messages?${params}`);
-    if (!res.ok) throw await apiError(res, t('api.fetchMessages'));
-    return res.json();
+    return getTaskMessageHeadRaw(projectId, taskId, limit);
 }
 
 /** widenCache caches a fresh window together with the rows the cache already held directly above it, so an offline

@@ -45,7 +45,7 @@ function pictureOf(width: number, height: number, writes: Blob | null = null): D
     return async () => ({ width, height, encode: async () => writes, close: () => {} });
 }
 
-function setup(options: { upload?: boolean; hasTask?: boolean; held?: number; decode?: DecodeImage } = {}) {
+function setup(options: { upload?: boolean; hasTask?: boolean; held?: number; decode?: DecodeImage; defer?: boolean } = {}) {
     const textarea = document.createElement('textarea');
     document.body.append(textarea);
     textarea.value = 'before ';
@@ -53,6 +53,7 @@ function setup(options: { upload?: boolean; hasTask?: boolean; held?: number; de
 
     const images: unknown[] = new Array(options.held ?? 0).fill({ mimeType: 'image/png', data: 'AAAA' });
     const uploaded: string[] = [];
+    const deferred: File[] = [];
     const toasts = vi.spyOn(dialogStore, 'showToast').mockImplementation(() => {});
 
     const intake = useImageAttachments({
@@ -65,10 +66,11 @@ function setup(options: { upload?: boolean; hasTask?: boolean; held?: number; de
             ? undefined
             : async (file) => { uploaded.push(file.name); return `/home/sandbox/p1/.mike-uploads/${file.name}`; },
         hasTask: () => options.hasTask !== false,
+        deferFile: options.defer ? (file) => { deferred.push(file); } : undefined,
         decode: options.decode ?? pictureOf(100, 100),
     });
 
-    return { textarea, intake, images, uploaded, toasts };
+    return { textarea, intake, images, uploaded, deferred, toasts };
 }
 
 beforeEach(() => {
@@ -173,6 +175,45 @@ describe('paste', () => {
         expect(h.toasts.mock.calls[0][0]).toMatch(/task/i);
         expect(h.uploaded).toEqual([]);
         expect(h.textarea.value).toBe('before ');
+    });
+
+    it('defers a binary file when the surface has no task environment yet', async () => {
+        const h = setup({ upload: false, hasTask: false, defer: true });
+
+        h.intake.handlePaste(pasteOf([archive()]));
+
+        await vi.waitFor(() => expect(h.deferred.map(file => file.name)).toEqual(['bundle.zip']));
+        expect(h.uploaded).toEqual([]);
+        expect(h.toasts).not.toHaveBeenCalled();
+    });
+
+    it('refuses empty and over-limit files before keeping them for the new task', async () => {
+        appStore.config = { file_size_limit_mb: 1 } as Config;
+        const h = setup({ upload: false, hasTask: false, defer: true });
+        const empty = new File([], 'empty.zip', { type: 'application/zip' });
+        const large = new File([new Uint8Array(1024 * 1024 + 1)], 'large.zip', { type: 'application/zip' });
+
+        h.intake.handlePaste(pasteOf([empty, large]));
+
+        await vi.waitFor(() => expect(h.toasts).toHaveBeenCalledTimes(2));
+        expect(h.deferred).toEqual([]);
+        const messages = h.toasts.mock.calls.map(call => call[0]).join(' ');
+        expect(messages).toContain(t('attachments.fileEmpty', { name: 'empty.zip' }));
+        expect(messages).toContain(t('attachments.fileTooLarge', { name: 'large.zip', limit: 1 }));
+    });
+
+    it('does not turn an over-limit image into a deferred file', async () => {
+        appStore.config = { file_size_limit_mb: 1 } as Config;
+        const h = setup({ upload: false, hasTask: false, defer: true });
+        const large = new File([new Uint8Array(1024 * 1024 + 1)], 'large.png', { type: 'image/png' });
+
+        h.intake.handlePaste(pasteOf([large]));
+
+        await vi.waitFor(() => expect(h.toasts).toHaveBeenCalled());
+        expect(h.deferred).toEqual([]);
+        expect(h.toasts.mock.calls.map(call => call[0]).join(' ')).toContain(
+            t('attachments.fileTooLarge', { name: 'large.png', limit: 1 }),
+        );
     });
 
     it('takes the files of a clipboard that carries text too, and leaves that text to the browser', async () => {

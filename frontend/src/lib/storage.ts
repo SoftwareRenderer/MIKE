@@ -13,6 +13,7 @@
 //   explorer-layout    — key 'layout' → ExplorerLayout
 //   app-settings       — key: setting key → any
 //   attachments        — key: taskId → DraftAttachment[]
+//   pending-create-files — key: client taskId → PendingCreateFileBatch
 //   board-cache        — key: cache type → BoardCacheEntry (projects, board, config
 //                        mirror, plus per-task offline content)
 //
@@ -34,7 +35,7 @@ import type { Project } from '$lib/types';
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const DB_NAME = 'kanban-storage';
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 // Object store names
 const STORE_COLLAPSED_TASKS = 'collapsed-tasks';
@@ -49,6 +50,7 @@ const STORE_COLLAPSED_DIFF_FILES = 'collapsed-diff-files';
 const STORE_EDITOR_TABS = 'editor-tabs';
 const STORE_APP_SETTINGS = 'app-settings';
 const STORE_ATTACHMENTS = 'attachments';
+const STORE_PENDING_CREATE_FILES = 'pending-create-files';
 const STORE_BOARD_CACHE = 'board-cache';
 
 // Fixed keys for single-value stores
@@ -77,6 +79,7 @@ const ALL_STORES = [
     STORE_COLLAPSED_DIFF_FILES,
     STORE_APP_SETTINGS,
     STORE_ATTACHMENTS,
+    STORE_PENDING_CREATE_FILES,
     STORE_BOARD_CACHE,
 ];
 
@@ -92,6 +95,8 @@ function toPlain<T>(value: T): T {
     if (Array.isArray(value)) return value.map(toPlain) as unknown as T;
     if (value instanceof Set) return [...value].map(toPlain) as unknown as T;
     if (value instanceof Date) return value;
+    // Blob and File values must remain structured-clone values.
+    if (typeof Blob !== 'undefined' && value instanceof Blob) return value;
     // Plain object — recurse into values
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, toPlain(v)])) as T;
 }
@@ -181,6 +186,17 @@ async function dbPut<T>(store: string, key: string, value: T): Promise<void> {
     } catch {
         // IndexedDB unavailable — silently ignore
     }
+}
+
+async function dbPutRequired<T>(store: string, key: string, value: T): Promise<void> {
+    const db = await openDB();
+    await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(store, 'readwrite');
+        tx.objectStore(store).put(toPlain(value), key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+    });
 }
 
 /** Delete a key from an object store. */
@@ -527,6 +543,75 @@ export async function clearDraftAttachments(taskId: string): Promise<void> {
     return dbDelete(STORE_ATTACHMENTS, taskId);
 }
 
+// ─── Files awaiting a create-task worktree (IndexedDB: pending-create-files) ─
+
+export interface PendingCreateFile {
+    id: string;
+    name: string;
+    file: File;
+}
+
+/** The client ID is the storage key; taskId is added after server creation. */
+export interface PendingCreateFileBatch {
+    clientTaskId: string;
+    taskId?: string;
+    files: PendingCreateFile[];
+}
+
+function asPendingCreateFileBatch(raw: unknown): PendingCreateFileBatch | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const batch = raw as Partial<PendingCreateFileBatch>;
+    if (typeof batch.clientTaskId !== 'string' || !Array.isArray(batch.files)) return null;
+    return batch as PendingCreateFileBatch;
+}
+
+/** Save pending files; an empty list removes the record. */
+export async function savePendingCreateFiles(clientTaskId: string, files: PendingCreateFile[]): Promise<boolean> {
+    if (files.length === 0) {
+        await clearPendingCreateFiles(clientTaskId);
+        return true;
+    }
+    const held = asPendingCreateFileBatch(await dbGetRaw(STORE_PENDING_CREATE_FILES, clientTaskId));
+    const batch: PendingCreateFileBatch = { clientTaskId, taskId: held?.taskId, files };
+    try {
+        await dbPutRequired(STORE_PENDING_CREATE_FILES, clientTaskId, batch);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+export async function loadPendingCreateFileBatch(clientTaskId: string): Promise<PendingCreateFileBatch | null> {
+    return asPendingCreateFileBatch(await dbGetRaw(STORE_PENDING_CREATE_FILES, clientTaskId));
+}
+
+/** @knipignore The pending-file tests use this convenience reader for one batch's files. */
+export async function loadPendingCreateFiles(clientTaskId: string): Promise<PendingCreateFile[]> {
+    return (await loadPendingCreateFileBatch(clientTaskId))?.files ?? [];
+}
+
+// Keep the optimistic key when recording the server ID.
+export async function setPendingCreateTaskId(clientTaskId: string, taskId: string): Promise<void> {
+    const held = await loadPendingCreateFileBatch(clientTaskId);
+    if (!held) return;
+    await dbPut(STORE_PENDING_CREATE_FILES, clientTaskId, { ...held, taskId }).catch(() => {});
+}
+
+export async function clearPendingCreateFiles(clientTaskId: string): Promise<void> {
+    return dbDelete(STORE_PENDING_CREATE_FILES, clientTaskId);
+}
+
+// Remove records matching either task ID.
+export async function clearPendingCreateFilesForTask(taskId: string): Promise<void> {
+    const keys = await dbGetAllKeys(STORE_PENDING_CREATE_FILES);
+    for (const key of keys) {
+        const held = asPendingCreateFileBatch(await dbGetRaw(STORE_PENDING_CREATE_FILES, key));
+        if (key === taskId || held?.clientTaskId === taskId || held?.taskId === taskId) {
+            await dbDelete(STORE_PENDING_CREATE_FILES, key);
+        }
+    }
+}
+
 // ─── App settings (IndexedDB: app-settings store) ───────────────────────────
 // Generic key-value store for component-level settings (terminal height, panel ratios, sidebar, etc.)
 
@@ -662,6 +747,8 @@ async function cleanDraftTexts(allTaskIds: Set<string>): Promise<void> {
 /** Remove offline queue entries that reference deleted tasks. */
 async function cleanQueue(allTaskIds: Set<string>): Promise<void> {
     await updateQueue(held => held.filter(action => {
+        // Keep finalizations until they run or are refused; their create may still be queued.
+        if (action.type === 'finalizeCreateTask') return true;
         const taskId = action.params?.taskId;
         return !taskId || allTaskIds.has(taskId);
     }));

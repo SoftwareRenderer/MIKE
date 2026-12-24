@@ -1,5 +1,5 @@
 // One domain's plain HTTP calls: the offline queue replays these, and nothing here knows the queue exists.
-import type { MemoryAlertAckPayload, Task } from '../../types';
+import type { MemoryAlertAckPayload, Task, TaskMessage } from '../../types';
 import { API_BASE, apiFetch, apiError } from '../helpers';
 import { t } from '$lib/i18n';
 
@@ -10,6 +10,12 @@ export async function createTaskRaw(projectId: string, task: Partial<Task>, clie
         body: JSON.stringify({ ...task, ...(clientToken ? { client_token: clientToken } : {}) }),
     });
     if (!res.ok) throw await apiError(res, t('api.createTask'));
+    return res.json();
+}
+
+export async function getTaskRaw(projectId: string, taskId: string): Promise<Task> {
+    const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}`);
+    if (!res.ok) throw await apiError(res, t('api.taskNotFound'));
     return res.json();
 }
 
@@ -64,6 +70,13 @@ export async function commitAndDoneRaw(projectId: string, taskId: string, commit
 export async function clearDoneTasksRaw(projectId: string): Promise<{ deleted: number }> {
     const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/done`, { method: 'DELETE' });
     if (!res.ok) throw await apiError(res, t('api.clearDoneTasks'));
+    return res.json();
+}
+
+export async function getTaskMessageHeadRaw(projectId: string, taskId: string, limit = 25): Promise<TaskMessage[]> {
+    const params = new URLSearchParams({ head: '1', limit: String(limit) });
+    const res = await apiFetch(`${API_BASE}/projects/${projectId}/tasks/${taskId}/messages?${params}`);
+    if (!res.ok) throw await apiError(res, t('api.fetchMessages'));
     return res.json();
 }
 

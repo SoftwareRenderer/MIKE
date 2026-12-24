@@ -1019,7 +1019,8 @@ would write a PNG where a GIF was asked for reports nothing.
 **What cannot be an image becomes a file.** Over the byte cap, undecodable, or a format no canvas writes:
 `readImageAttachments` returns it under `asFiles` with its reason, and the composer's file path writes it into
 the task's `.mike-uploads/` and inserts the path, exactly as a dropped archive does. A toast names the reason.
-Where the surface has no task to write into, that is the sentence instead — an upload was not claimed.
+The Create Task modal has no worktree yet, so it defers those bytes instead of claiming an upload; see
+`docs/reconnection.md → The Offline Queue`.
 
 **The bound that follows is the message bound.** `httputil.MessageBodyBytes` is *derived* from the file
 limit — four attachments, plus the third base64 adds — never written beside it. A raised limit that left a
@@ -1048,6 +1049,16 @@ Tests: `backend/server/handler_message_attachments_test.go`,
 Tests: `frontend/src/lib/utils/__tests__/attachments.unit.ts` (the geometry table, and which bucket each pick
 lands in), `frontend/tests/e2e/chat-image-downscale.spec.ts` (a real pick resampled to the ceiling, and a pick
 that is no picture landing in the task's uploads), and `go test ./backend/httputil/` for the two bounds.
+
+### Deferred uploads name their retry
+
+`POST /api/projects/{projectID}/tasks/{taskID}/uploads` accepts an optional multipart `upload_id` beside the
+`file` part. It is non-empty and at most 256 bytes. The Create Task finalizer reuses the same file name and ID
+on every attempt: the server answers the existing path only when it holds the same bytes, and refuses a
+different payload for that ID with a conflict. Without the field, uploads keep the existing first-free-name
+behavior. The browser-side recovery record and queue ordering are in
+`docs/reconnection.md → The Offline Queue`. `backend/exec/task_files_test.go` and
+`backend/server/handler_task_upload_test.go` hold the write identity.
 
 ## The branch listing names its holder
 

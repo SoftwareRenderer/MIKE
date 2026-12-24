@@ -30,6 +30,8 @@ export interface ImageAttachmentsOptions {
      * props, and a surface can gain its task (or lose it) after this is built.
      */
     uploadFile?: (file: File) => Promise<string>;
+    /** Defer a file until its task has a worktree. */
+    deferFile?: (file: File) => void | Promise<void>;
     /** False where there is no task environment to write into (the create-task modal). */
     hasTask?: () => boolean;
     /**
@@ -58,16 +60,34 @@ export function useImageAttachments(options: ImageAttachmentsOptions) {
         dialogStore.showToast(message, 'error');
     }
 
+    function deferredFileProblem(file: File): string | null {
+        if (file.size === 0) return t('attachments.fileEmpty', { name: file.name });
+        const limit = appStore.fileSizeLimitBytes;
+        if (file.size > limit) {
+            return t('attachments.fileTooLarge', { name: file.name, limit: Math.round(limit / (1024 * 1024)) });
+        }
+        return null;
+    }
+
     async function takeImages(files: File[]): Promise<File[]> {
         // The server's ceiling, read at the gesture: an image over it has no upload path either, so both
         // refusals quote one number.
         const limit = appStore.fileSizeLimitBytes;
         const picked = await readImageAttachments(files, MAX_IMAGES - options.held(), options.decode, limit);
+        if (options.deferFile) {
+            const kept: typeof picked.asFiles = [];
+            for (const entry of picked.asFiles) {
+                const problem = deferredFileProblem(entry.file);
+                if (problem) report(problem);
+                else kept.push(entry);
+            }
+            picked.asFiles = kept;
+        }
         if (picked.accepted.length > 0) options.addImages(picked.accepted);
         // Only say the bytes became a file when they can still land somewhere; with no task to write into,
         // takeFiles reports the refusal.
         const canUpload = !!options.uploadFile && !!options.hasTask?.();
-        const problem = describeRejectedImages(picked, canUpload, limit);
+        const problem = describeRejectedImages(picked, canUpload || !!options.deferFile, limit);
         if (problem) report(problem);
         return picked.asFiles.map(({ file }) => file);
     }
@@ -88,6 +108,22 @@ export function useImageAttachments(options: ImageAttachmentsOptions) {
     }
 
     async function takeFiles(files: File[]) {
+        if (options.deferFile) {
+            for (const file of files) {
+                const problem = deferredFileProblem(file);
+                if (problem) {
+                    report(problem);
+                    continue;
+                }
+                try {
+                    await options.deferFile(file);
+                } catch (err) {
+                    console.error('Failed to keep file for the new task:', err);
+                    report(err instanceof Error && err.message ? err.message : t('attachments.deferFailed', { name: file.name }));
+                }
+            }
+            return;
+        }
         if (!options.uploadFile || !options.hasTask?.()) {
             report(t('attachments.fileNeedsTask', { count: files.length }));
             return;

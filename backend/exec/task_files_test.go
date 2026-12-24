@@ -148,6 +148,46 @@ func TestWriteTaskFileGivesTwoUploadsOfOneNameTheirOwnPaths(t *testing.T) {
 	}
 }
 
+func TestValidateUploadID(t *testing.T) {
+	t.Parallel()
+	if err := ValidateUploadID(""); err == nil {
+		t.Fatal("empty upload ID was accepted")
+	}
+	if err := ValidateUploadID(strings.Repeat("x", maxUploadIDBytes)); err != nil {
+		t.Fatalf("maximum-length upload ID = %v", err)
+	}
+	if err := ValidateUploadID(strings.Repeat("x", maxUploadIDBytes+1)); err == nil {
+		t.Fatal("oversized upload ID was accepted")
+	}
+}
+
+func TestWriteTaskFileWithIDReusesADeferredUploadOnRetry(t *testing.T) {
+	t.Parallel()
+	te, _, wtPath := uploadFixture(t, false)
+
+	first, err := te.WriteTaskFileWithID("p1", "t1", "report.pdf", []byte("first"), "create-1:file-1")
+	if err != nil {
+		t.Fatalf("first deferred upload: %v", err)
+	}
+	second, err := te.WriteTaskFileWithID("p1", "t1", "report.pdf", []byte("first"), "create-1:file-1")
+	if err != nil {
+		t.Fatalf("retry deferred upload: %v", err)
+	}
+	if first != second {
+		t.Fatalf("retry answered %q, want the original path %q", second, first)
+	}
+	entries, err := os.ReadDir(uploadsDir(wtPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("retry left %d files, want one", len(entries))
+	}
+	if _, err := te.WriteTaskFileWithID("p1", "t1", "report.pdf", []byte("different"), "create-1:file-1"); !errs.IsConflict(err) {
+		t.Fatalf("reusing an upload ID with different bytes = %v, want a conflict", err)
+	}
+}
+
 // TestWriteTaskFileKeepsTheUploadOutOfGit: one write declares the exclusion, which is what keeps
 // the upload out of the task's status. What git then cannot do to an excluded directory — `add
 // -A`, `stash -u`, `clean -fd`, a restore — is owned by backend/git's exclude tests, which assert
