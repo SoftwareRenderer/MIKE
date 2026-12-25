@@ -144,22 +144,7 @@ describe('forgetting a task that finished', () => {
     });
 });
 
-describe('the board\'s sweep of explorer records', () => {
-    it('takes the record of a task the board no longer holds and leaves the ones it holds', async () => {
-        const storage = await import('$lib/storage');
-        const gone = `${WS}/${P}/t9/main.go`;
-        await storage.saveEditorTabs(storage.explorerRecordKey(P), tabsOf([PROJECT_FILE]));
-        await storage.saveEditorTabs(storage.explorerRecordKey(P, 't1'), tabsOf([WORKTREE_FILE]));
-        await storage.saveEditorTabs(storage.explorerRecordKey(P, 't9'), tabsOf([gone]));
-        await seedBuffer(WORKTREE_FILE, 'on the board');
-        await seedBuffer(gone, 'deleted with its task');
-
-        await storage.pruneTaskExplorerRecords(P, new Set(['t1']), { workspaceDir: WS });
-
-        expect(stored('editor-tabs').sort()).toEqual([P, storage.explorerRecordKey(P, 't1')].sort());
-        expect(await buffers()).toEqual([WORKTREE_FILE]);
-    });
-
+describe('the project sweep of explorer records', () => {
     it('judges a task\'s record by the project its key names when its project is gone', async () => {
         const storage = await import('$lib/storage');
         await storage.saveEditorTabs(storage.explorerRecordKey(P), tabsOf([PROJECT_FILE]));
@@ -168,9 +153,9 @@ describe('the board\'s sweep of explorer records', () => {
         await storage.saveEditorTabs(storage.explorerRecordKey('p2'), tabsOf(['/repos/beta/x.go']));
         await storage.saveEditorTabs(storage.explorerRecordKey('p2', 't1'), tabsOf([`${WS}/p2/t1/x.go`]));
 
-        // A task id is no project id, so a sweep that read every key as a project would erase the live
-        // project's task records too.
-        await storage.gc(new Set(['t1']), undefined, new Set([P]));
+        // A task ID is not a project ID; treating every key as a project would erase the live project's
+        // task records too.
+        await storage.gc(undefined, new Set([P]));
 
         expect(stored('editor-tabs').sort()).toEqual([P, storage.explorerRecordKey(P, 't1')].sort());
         expect(stored('unsaved-files')).toEqual([storage.explorerRecordKey(P, 't1')]);

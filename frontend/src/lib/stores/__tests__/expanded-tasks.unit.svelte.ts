@@ -1,10 +1,20 @@
 // The collapsed set is this browser's own: what it writes, and what survives a reload.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('$lib/storage', () => ({
-    saveCollapsedTasks: vi.fn(async () => {}),
-    pruneCollapsedTasks: vi.fn(async () => new Set<string>()),
-}));
+vi.mock('$lib/storage', () => {
+    const loadCollapsedTasks = vi.fn(async () => new Set<string>());
+    const saveCollapsedTasks = vi.fn(async (_ids: Set<string>) => {});
+    return {
+        loadCollapsedTasks,
+        saveCollapsedTasks,
+        updateCollapsedTasks: vi.fn(async (change: (collapsed: Set<string>) => void) => {
+            const collapsed = await loadCollapsedTasks();
+            change(collapsed);
+            await saveCollapsedTasks(collapsed);
+            return collapsed;
+        }),
+    };
+});
 
 import { ExpandedTasksStore } from '$lib/stores/expanded-tasks.svelte';
 import * as storage from '$lib/storage';
@@ -14,6 +24,7 @@ describe('ExpandedTasksStore', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        (storage.loadCollapsedTasks as any).mockResolvedValue(new Set<string>());
         store = new ExpandedTasksStore();
     });
 
@@ -36,47 +47,50 @@ describe('ExpandedTasksStore', () => {
 
     it('writes the parents it does not hold as collapsed', async () => {
         store.replace(new Set(['t1', 't3']));
-        await store.persist(new Set(['t1', 't2', 't3', 't4']), new Set(['t1', 't2', 't3', 't4']));
+        await store.persist(new Set(['t1', 't2', 't3', 't4']));
         const saved = (storage.saveCollapsedTasks as any).mock.calls[0][0] as Set<string>;
         expect([...saved].sort()).toEqual(['t2', 't4']);
     });
 
     it('writes every parent when none are expanded', async () => {
-        await store.persist(new Set(['t1', 't2']), new Set(['t1', 't2']));
+        await store.persist(new Set(['t1', 't2']));
         const saved = (storage.saveCollapsedTasks as any).mock.calls[0][0] as Set<string>;
         expect(saved.size).toBe(2);
     });
 
-    it('prunes the stored entries for tasks that no longer exist', async () => {
-        const allIds = new Set(['t1', 't2']);
-        await store.persist(new Set(['t1']), allIds);
-        expect(storage.pruneCollapsedTasks).toHaveBeenCalledWith(allIds);
+    it('preserves collapsed IDs outside the visible parents', async () => {
+        (storage.loadCollapsedTasks as any).mockResolvedValue(new Set(['other', 't1']));
+        store.replace(new Set(['t1']));
+
+        await store.persist(new Set(['t1', 't2']));
+
+        const saved = (storage.saveCollapsedTasks as any).mock.calls[0][0] as Set<string>;
+        expect(saved).toEqual(new Set(['other', 't2']));
     });
 
     it('expands every parent that is not stored as collapsed', async () => {
-        (storage.pruneCollapsedTasks as any).mockResolvedValue(new Set(['t2']));
-        await store.load(new Set(['t1', 't2', 't3']), new Set(['t1', 't2', 't3']));
+        (storage.loadCollapsedTasks as any).mockResolvedValue(new Set(['t2']));
+        await store.load(new Set(['t1', 't2', 't3']));
         expect([...store.all].sort()).toEqual(['t1', 't3']);
     });
 
     it('expands all parents when nothing is stored', async () => {
-        (storage.pruneCollapsedTasks as any).mockResolvedValue(new Set<string>());
-        await store.load(new Set(['t1', 't2']), new Set(['t1', 't2']));
+        await store.load(new Set(['t1', 't2']));
         expect(store.all.size).toBe(2);
     });
 
     it('leaves nothing expanded when every parent is stored as collapsed', async () => {
-        (storage.pruneCollapsedTasks as any).mockResolvedValue(new Set(['t1', 't2']));
-        await store.load(new Set(['t1', 't2']), new Set(['t1', 't2']));
+        (storage.loadCollapsedTasks as any).mockResolvedValue(new Set(['t1', 't2']));
+        await store.load(new Set(['t1', 't2']));
         expect(store.all.size).toBe(0);
     });
 
-    it('prunes against the whole task list before judging the parents', async () => {
-        const allIds = new Set(['t1', 't2', 'gone']);
-        const parents = new Set(['t1', 't2']);
-        await store.load(parents, allIds);
-        const pruned = (storage.pruneCollapsedTasks as any).mock.calls.map((c: unknown[]) => c[0]);
-        expect(pruned[0]).toBe(allIds);
-        expect(pruned[1]).toBe(parents);
+    it('does not prune stored IDs against the visible board', async () => {
+        (storage.loadCollapsedTasks as any).mockResolvedValue(new Set(['gone', 'other']));
+
+        await store.load(new Set(['t1']));
+
+        expect(store.has('t1')).toBe(true);
+        expect(storage.saveCollapsedTasks).not.toHaveBeenCalled();
     });
 });

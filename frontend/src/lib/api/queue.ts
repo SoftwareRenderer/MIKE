@@ -2,7 +2,7 @@ import { generateId, isAborted, registerSetHttpReachable } from './helpers';
 import { QUEUE_RETRY_BASE_DELAY_MS, RECONNECT_MAX_DELAY_MS } from '$lib/constants';
 import { loadQueue as loadQueueFromStorage, updateQueue as updateQueueRecord, seizeQueue, claimQueue, releaseQueue, type QueuedAction as StoredQueuedAction } from '../storage';
 import { shouldReplay } from '$lib/utils/queue-ownership';
-import { getBoardCache, refusedSendsCacheKey, removeBoardCache, setBoardCache, dropCachedMessage, cutCachedMessagesFrom, clearPendingCreateFilesForTask, setPendingCreateTaskId } from '../storage';
+import { getBoardCache, refusedSendsCacheKey, removeBoardCache, setBoardCache, dropCachedMessage, cutCachedMessagesFrom, setPendingCreateTaskId } from '../storage';
 import type { PendingSend } from '../utils/pending-sends';
 import type { Task } from '../types';
 import { projectLifecycle, type LifecycleScope } from '$lib/utils/pause-resume';
@@ -734,8 +734,6 @@ async function executeQueuedAction(action: QueuedAction, idMap: Map<string, stri
             break;
         case 'deleteTask':
             await deleteTaskRaw(p.projectId, taskId);
-            await clearPendingCreateFilesForTask(p.taskId);
-            await clearPendingCreateFilesForTask(taskId);
             break;
         case 'moveTask':
             await moveTaskRaw(p.projectId, taskId, p.status);

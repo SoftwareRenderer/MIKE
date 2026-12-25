@@ -186,9 +186,10 @@ by the commit dialog, by another browser and by the executor, and a rule hung on
 others. Two readings that say the same tasks and statuses are judged once.
 
 - **A move into Done** forgets that task once. A record written afterwards — the files someone opens while
-  reading a finished task — survives until that task leaves the board, so the drop is the move and not the
-  state.
-- **A row the board does not hold** was deleted, here or elsewhere, and its record goes with it.
+  reading a finished task — survives later board readings, so the drop is the move and not the state.
+- **A row missing from a board subset is not deletion evidence.** Its explorer record is removed by the
+  confirmed task-deletion path, not by pruning against the visible board. Queued actions and their pending
+  files stay active until the server confirms deletion.
 
 `forgetTaskExplorer` takes the record, its unsaved marker, and the buffer and undo chain of the files that
 screen was holding. Those last two are keyed by file path, so which paths were the task's comes from two
@@ -200,11 +201,28 @@ says which of them this task opened.
 Two rules keep the wipe off what is live. A path a mounted explorer holds open (`openExplorerPaths`) is under
 someone typing in it. A path another live record of the project names belongs to whoever else named it.
 
+### Deletion cleanup does not infer work from a board
+
+`task_deleted` is the only frontend task-deletion cleanup path for an individual delete, Clear Done,
+and project deletion: the backend broadcasts it to every connected client for every task and descendant,
+with the task's own project scope. The frontend routes each frame through the same `forgetDeletedTask`
+operation. An HTTP delete or
+queued-delete replay does not clean storage itself; a cached board, project switch, or board refresh
+does not do it either.
+
+A cached board, a project switch, or a task absent from the displayed board never authorizes cleanup.
+Queued actions are active work until server confirmation; in particular, queued creates, their dependent
+writes, and `pending-create-files` survive board absence and a refused finalization. `gc()` does not use a
+board's task IDs to prune global drafts, attachments, collapsed state, pending files, or queue entries.
+The deletion cleanup removes task-keyed records only after that confirmation. Project-owned caches and
+explorer records are swept separately against an authoritative project list, scoped by their project key.
+
 ### The gone-project sweep reads a task key back to its project
 
-`gc` takes the project ids and drops both explorer stores' records whose owner project is gone;
-`cleanExplorerRecordsByProject` splits a task key at its separator to find that owner. An empty project list
-sweeps nothing — the rule `editorRecordRoots` already holds for buffers, because a stale list is not evidence.
+`gc` takes live editor roots and project IDs. It drops both explorer stores' records whose owner project is
+gone; `cleanExplorerRecordsByProject` splits a task key at its separator to find that owner. It also removes
+project-owned board/content caches. The App supplies no sweep for an empty project list, because a stale list
+is not evidence. The offline queue is not swept by `gc`; it is changed only by confirmed task-deletion cleanup.
 
 ## The Chat Draft Across a Browser Being Away
 
@@ -354,7 +372,8 @@ Writes performed while offline are stored in the `offline-queue`.
   opening user message, and starts only after that succeeds. The real task ID is written into both the pending
   record and the queued finalization when create succeeds, so a transient finalization failure can be replayed
   after a reload without addressing the optimistic ID. A refused finalization leaves the files for retry and
-  does not start the turn.
+  does not start the turn. Board absence never removes this active work; only confirmed deletion cleanup
+  does.
 - **The pace after a failed send is a wait with an alarm.** `stopAtFirstTransientError` doubles
   `replayRetryDelayMs` and arms `replayWake` at `replayHeldUntil`. The attempt that alarm makes is made
   *by the queue itself*: the reason it would otherwise obey, `httpUnreachable`, is the one that failed send

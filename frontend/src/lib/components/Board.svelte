@@ -6,7 +6,6 @@
     import { moveTask, clearDoneTasks, deleteTask, startTask, startSubtask, updateTask } from '$lib/api';
     import { sortByLastMoved } from '$lib/utils/sort-tasks';
     import { appStore, uiStore, dialogStore, updateTaskInBoard, removeTaskFromBoard } from '$lib/stores';
-    import { gc, editorRecordRoots } from '$lib/storage';
     import { mergeQueuedUpdate, ancestorInProgress, willConsolidateIntoParent } from '$lib/utils/task-utils';
     import { createStatusLabel } from '$lib/utils/subtask-status';
     import { BOARD_COLUMNS } from '$lib/constants/columns';
@@ -53,23 +52,6 @@
     });
 
     let hierarchy = useSubtaskHierarchy(() => tasks, () => undefined);
-
-    // The stale records a deleted task leaves in IndexedDB are collected here, and nowhere else.
-    let gcInitialized = $state(false);
-    $effect(() => {
-        if (gcInitialized) return;
-        if (hierarchy.parentTaskIds.size > 0) {
-            gcInitialized = true;
-            (async () => {
-                const allIds = new Set(tasks.map(t => t.id));
-                const roots = editorRecordRoots(appStore.projects, appStore.config?.workspace_dir);
-                // An empty project list — the board drawn before the projects landed — declares no record
-                // stale, the rule `editorRecordRoots` holds for the buffers beside it.
-                const projectIds = new Set(appStore.projects.map(p => p.id));
-                await gc(allIds, roots.size ? roots : undefined, projectIds.size ? projectIds : undefined, projectId);
-            })().catch(() => {});
-        }
-    });
 
     function handleSelectTask(t: Task) {
         onSelectTask?.(t);

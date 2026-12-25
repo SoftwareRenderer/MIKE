@@ -155,10 +155,8 @@ class SessionBoot {
         this.offerLanguagePack();
     }
 
-    /** Signing out means this browser keeps nothing: the stores hold this person's messages, diffs,
-     *  drafts and queued writes, and `gc()` only prunes tasks that no longer exist. The in-memory
-     *  queue goes with them — a queue left behind is written back into the emptied database by the
-     *  next enqueue. */
+    /** Sign out erases every store and the in-memory queue. A queue left behind would be written back
+     *  by the next enqueue. */
     async signOut(): Promise<void> {
         await logout();
         clearQueue();
