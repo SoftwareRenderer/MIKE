@@ -120,9 +120,9 @@ that output misses both, which is how the branches the refusal produced stayed i
 meant to catch them. The glob is one path segment wide, the shape this repo writes (`task/<id>`,
 `task/<slug>-<random6>`, `thread/<id>`), so a nested branch a person made under the same namespace is never
 read as an orphan. A task branch is `task/<taskID>` or the words its model chose, `task/<slug>`. The random
-tail appears only where that name was already taken, so the parser answers for both shapes. The GC keep-set
-(`taskBranchKeepSet`) keeps every name a live task's rows carry by that exact name — the parser cannot tell a
-final word of `TaskBranchSuffixLen` characters from a tail.
+tail appears only where that name was already taken. The GC keep-set (`taskBranchKeepSet`) matches live
+task IDs, current branches, model names and legacy title slugs exactly or with a validated
+`TaskBranchSuffixLen` tail.
 
 **Tests:** `backend/git/worktree_layout_test.go` (the three-part removal, the decorated orphan, live
 branches kept), `backend/git/branches_test.go` (both markers, slug prefix, one segment),
@@ -511,9 +511,9 @@ for its cap:
   seven-word answer are a name the model did not choose, and git log would show it as if it had.
 - **`types.SlugifyBranchName` truncates, because what it recovers is history** — a branch written before
   that budget existed. Cutting its tail there would drop the branch instead of the name.
-- **`types.TaskBranchSlugPrefix` (with `TaskBranchSuffixLen`) is the matching parser** for both shapes the
-  executor writes, `task/<slug>-<random6>` and `task/<slug>`. A GC that parses a different shape than the
-  executor writes deletes live branches.
+- **`types.TaskBranchSlugPrefix` (with `TaskBranchSuffixLen`) is the recovery parser** for both shapes the
+  executor writes, `task/<slug>-<random6>` and `task/<slug>`. Its result is ambiguous when a final word has
+  `TaskBranchSuffixLen` characters; GC instead uses `taskBranchKept` and `types.IsValidTaskBranchTail`.
 
 Non-ASCII letters are dropped, not transliterated. Never add a second copy of any of them.
 
@@ -531,7 +531,8 @@ Tests: `backend/types/slug_test.go`, `backend/server/handler_fs_test.go`,
 `backend/api/project_test.go`, `backend/extensions/registry_test.go`,
 `backend/exec/executor_test.go` (`TestGenerateBranchName`), `backend/exec/task_naming_test.go`,
 `backend/exec/branch_name_test.go`, `backend/git/worktree_branch_name_test.go`,
-`backend/git/worktree_layout_test.go` (`TestBranchSweepsKeepModelNamedMainBranch`),
+`backend/git/worktree_layout_test.go` (`TestBranchSweepsKeepModelNamedMainBranch`,
+`TestBranchSweepsKeepTaskIDMainBranchWithCollisionTail`),
 `backend/store/tasks_rename_test.go`.
 
 ## Publishing a task branch: `origin` only, never forced

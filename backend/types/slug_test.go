@@ -201,9 +201,6 @@ func TestTaskBranchSlugPrefix(t *testing.T) {
 		}
 	})
 
-	// The contract the GC and Main-thread recovery rely on: a branch name built the way the executor
-	// builds one — with the tail a collision needed, and without it — parses back to exactly
-	// TaskBranchPrefix+slug+"-", the same string taskBranchKeepSet records for the task.
 	t.Run("parses a branch the executor writes", func(t *testing.T) {
 		for _, title := range []string{
 			"Fix login bug #123", "Count lines in hello.c", "WIP", "  spaces  everywhere  ",
@@ -224,19 +221,12 @@ func TestTaskBranchSlugPrefix(t *testing.T) {
 		}
 	})
 
-	// A tail and a final word of the same length are the same string, and many of the words GenerateTaskID
-	// draws are exactly TaskBranchSuffixLen long, so a tail-less name often reads back with its last word taken
-	// for the tail. The parser cannot tell the two apart and does not try. So nothing may decide a branch's
-	// life from this string alone: the sweep in backend/git/gc.go keeps every name a live task holds by that
-	// name, and uses this parser only to find the siblings of a name it recognises.
 	t.Run("a final word the length of a tail reads back as one", func(t *testing.T) {
 		if got, want := TaskBranchSlugPrefix("task/frost-amber-quartz"), "task/frost-amber-"; got != want {
 			t.Errorf("TaskBranchSlugPrefix(task/frost-amber-quartz) = %q, want %q", got, want)
 		}
 	})
 
-	// A tail is only a tail at TaskBranchSuffixLen. The same string is a legal name without one, so the
-	// parser reads it as part of the name — which keeps it, where the other reading would delete it.
 	t.Run("a short tail is part of the name", func(t *testing.T) {
 		for _, branch := range []string{"task/fix-ab", "task/fix-abc1234"} {
 			if want := branch + "-"; TaskBranchSlugPrefix(branch) != want {
@@ -244,4 +234,23 @@ func TestTaskBranchSlugPrefix(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestIsValidTaskBranchTail(t *testing.T) {
+	tests := []struct {
+		tail string
+		want bool
+	}{
+		{tail: "abc123", want: true},
+		{tail: "zimxpq", want: true},
+		{tail: "ABC123", want: false},
+		{tail: "abc1234", want: false},
+		{tail: "abc-23", want: false},
+		{tail: "", want: false},
+	}
+	for _, tc := range tests {
+		if got := IsValidTaskBranchTail(tc.tail); got != tc.want {
+			t.Errorf("IsValidTaskBranchTail(%q) = %v, want %v", tc.tail, got, tc.want)
+		}
+	}
 }
