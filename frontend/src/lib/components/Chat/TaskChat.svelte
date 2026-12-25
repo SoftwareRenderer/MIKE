@@ -1374,10 +1374,9 @@
         handleEvent({ type: event.type as StreamEventType, data: event.data });
     });
 
-    // Mount once: the guard stops the effect re-running when values the opening read touches change;
-    // the body is plain setup, not a derivation.
+    // Mount once without reactive dependencies: a prop update must not re-run setup or destroy its listeners.
     let chatMounted = false;
-    $effect(() => {
+    $effect(() => untrack(() => {
         if (chatMounted) return;
         chatMounted = true;
         // The cleanup is returned synchronously; the initialization runs in a promise.
@@ -1520,7 +1519,7 @@
             heldStream = null;
             unmounted = true;
         };
-    });
+    }));
 
     let unsubQueue: (() => void) | null = null;
     let unsubFlushed: (() => void) | null = null;

@@ -46,7 +46,7 @@ describe('createTabReturn', () => {
         const onReturn = vi.fn();
         watch({ mayBeBehind: () => false, revalidateOnReturn: true, msSinceFrame: () => 0, onReturn });
 
-        window.dispatchEvent(new Event('visibilitychange'));
+        document.dispatchEvent(new Event('visibilitychange'));
 
         expect(onReturn).toHaveBeenCalledWith('visible');
     });
