@@ -12,7 +12,7 @@ import (
 )
 
 // conflictedRepo is a repository with master and feature changing the same line and no merge
-// started. Merge it to reach the state isMergeInProgress and GetConflictedFiles are judged on.
+// started. Merge it to reach the state isMergeInProgress and ConflictedFiles are judged on.
 func conflictedRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -39,7 +39,7 @@ func TestIsMergeInProgress(t *testing.T) {
 		if isMergeInProgress(dir) {
 			t.Fatal("a repository nobody merged into reports a merge in progress")
 		}
-		if files := GetConflictedFiles(dir); len(files) != 0 {
+		if files := ConflictedFiles(dir); len(files) != 0 {
 			t.Fatalf("a clean repository reports conflicted files %v", files)
 		}
 	})
@@ -120,9 +120,9 @@ func TestGetMergeStatusOutput(t *testing.T) {
 	})
 }
 
-// TestGetConflictedFiles_OptionsShapedAndQuotedNames checks that a conflicted file whose name git
+// TestConflictedFiles_OptionsShapedAndQuotedNames checks that a conflicted file whose name git
 // would quote, or read as one of its own options, still comes back as a path and gets staged.
-func TestGetConflictedFiles_OptionsShapedAndQuotedNames(t *testing.T) {
+func TestConflictedFiles_OptionsShapedAndQuotedNames(t *testing.T) {
 	t.Parallel()
 	tmpDir := t.TempDir()
 	testgit.Git(t, tmpDir, "init")
@@ -157,7 +157,7 @@ func TestGetConflictedFiles_OptionsShapedAndQuotedNames(t *testing.T) {
 	merge.Dir = tmpDir
 	_ = merge.Run()
 
-	got := append([]string(nil), GetConflictedFiles(tmpDir)...)
+	got := append([]string(nil), ConflictedFiles(tmpDir)...)
 	slices.Sort(got)
 	// The rename merged cleanly, so neither its target nor its source is conflicted.
 	if want := []string{"--force", "café.txt"}; !slices.Equal(got, want) {
@@ -183,7 +183,7 @@ func TestGetConflictedFiles_OptionsShapedAndQuotedNames(t *testing.T) {
 		}
 	}
 	// "--force" is a real option of git add too, and taken as one it leaves the file conflicted.
-	if still := GetConflictedFiles(tmpDir); len(still) != 0 {
+	if still := ConflictedFiles(tmpDir); len(still) != 0 {
 		t.Errorf("%q is still conflicted after staging the resolution", still)
 	}
 }

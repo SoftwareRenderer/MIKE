@@ -133,8 +133,6 @@ func activeCompactionHintRow(rows []types.TaskMessage, taskID string) *types.Tas
 	return active
 }
 
-// startIdleCompaction persists the hint and starts the notes phase. The request remains associated
-// with the run until compaction answers it.
 func (s *summarizeOrchestrator) startIdleCompaction(projectID string, task *types.Task, parent context.Context) error {
 	reqCtx, reqCancel := s.newRequestContext(parent)
 	req := &summarizeRequest{ctx: reqCtx, resultCh: make(chan error, 1), cancel: reqCancel}
@@ -284,7 +282,6 @@ func (s *summarizeOrchestrator) pendingManualRequest(taskID string) *summarizeRe
 	return s.manualRequests.tasks[taskID]
 }
 
-// The request is retained on the live context until compaction answers it.
 func (s *summarizeOrchestrator) queueCompactionHint(setup *taskExecSetup, lc *loopContext, req *summarizeRequest) bool {
 	if _, found := compactionHintStatus(lc.messages, setup.task.ID); found {
 		if req != nil {

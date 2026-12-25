@@ -780,7 +780,7 @@ func (h *TaskHandler) handConflictToAgent(w http.ResponseWriter, projectID, task
 	logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("merge conflict detected, triggering LLM resolution")
 
 	worktreePath, _ := h.worktreeMgr.WorktreePath(taskID)
-	conflictedFiles := exec.GetConflictedFiles(worktreePath)
+	conflictedFiles := exec.ConflictedFiles(worktreePath)
 
 	userContent, pErr := prompts.RenderMergeConflictPrompt(prompts.MergeConflictData{
 		TaskBranch:      task.Branch,

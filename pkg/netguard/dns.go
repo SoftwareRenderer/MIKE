@@ -193,8 +193,7 @@ func validName(s string) bool {
 	if s == "." || strings.HasSuffix(s, ".") {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		c := s[i]
+	for _, c := range s {
 		if c < 0x21 || c > 0x7e {
 			return false
 		}

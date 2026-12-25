@@ -395,14 +395,22 @@ func TestGenerateCommitMessage_SendsTheRenderedTemplate(t *testing.T) {
 	}
 }
 
-// seedReviewedTurn writes one turn into the thread at the given instant: the instruction, the assistant's
-// answer, and the request_review call that summarizes it.
+// seedReviewedTurn writes a reviewed turn with a successful edit at the given instant.
 func seedReviewedTurn(t *testing.T, te *TaskExecutor, taskID string, at time.Time, instruction, summary string) {
 	t.Helper()
 	assistantID := "a-" + instruction
 	rows := []types.TaskMessage{
 		{ID: "u-" + instruction, TaskID: taskID, Role: "user", Content: instruction, CreatedAt: at},
 		{ID: assistantID, TaskID: taskID, Role: "assistant", Content: "worked on it", CreatedAt: at.Add(time.Second)},
+		{
+			ID:             "e-" + instruction,
+			TaskID:         taskID,
+			Role:           "tool_call",
+			AssistantMsgID: assistantID,
+			ToolCalls:      fmt.Sprintf(`{"tool_id":%q,"tool_name":%q,"raw_args":%q}`, "e-"+instruction, types.ToolEditFile, `{"path":"src/worktree.go"}`),
+			ToolResult:     `{"output":"edited","success":true}`,
+			CreatedAt:      at.Add(time.Second),
+		},
 		{
 			ID:             "c-" + instruction,
 			TaskID:         taskID,

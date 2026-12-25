@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+	"uuid"
 
 	"mike/backend/types"
 )
@@ -179,6 +181,74 @@ func TestCompactionHintWriteSuccessSurvivesRebuild(t *testing.T) {
 				t.Fatalf("compactionHintStatus() = (%t, %t), want (%t, true)", answered, pending, tc.wantAnswered)
 			}
 		})
+	}
+}
+
+func appendCompactionHintToolCycle(t *testing.T, te *TaskExecutor, setup *taskExecSetup, lc *loopContext, call types.ToolCallMsg, success bool) {
+	t.Helper()
+	assistantRow := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
+	const assistantContent = "working"
+	lc.messages = append(lc.messages, types.ChatMessage{
+		Role: "assistant", Content: assistantContent, ToolCalls: []types.ToolCallMsg{call},
+	})
+	if err := te.store.CreateTaskMessage(&types.TaskMessage{
+		ID: assistantRow.id, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID,
+		Role: "assistant", Content: assistantContent, CreatedAt: assistantRow.at,
+	}); err != nil {
+		t.Fatalf("persist hint assistant row: %v", err)
+	}
+
+	toolCallJSON, err := json.Marshal(map[string]any{
+		"tool_id": call.ID, "tool_name": call.Function.Name, "raw_args": call.Function.Arguments,
+	})
+	if err != nil {
+		t.Fatalf("encode hint tool call: %v", err)
+	}
+	toolResultJSON, err := json.Marshal(map[string]any{"output": "result", "success": success})
+	if err != nil {
+		t.Fatalf("encode hint tool result: %v", err)
+	}
+	toolRow := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
+	lc.messages = append(lc.messages, compactionHintResult(call.ID, success))
+	if err := te.store.CreateTaskMessage(&types.TaskMessage{
+		ID: toolRow.id, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID,
+		Role: "tool_call", AssistantMsgID: assistantRow.id, ToolCalls: string(toolCallJSON),
+		ToolResult: string(toolResultJSON), CreatedAt: toolRow.at,
+	}); err != nil {
+		t.Fatalf("persist hint tool row: %v", err)
+	}
+}
+
+func TestCompactionHintReadThenWriteSurvivesRestart(t *testing.T) {
+	chdirRepoRoot(t)
+	te, setup, lc, proj := summarizeSetup(t, "SUMMARY-AFTER-READ")
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	if got := summarizationRows(t, te, setup.task.ID, setup.task.CurrentThreadID); got != 0 {
+		t.Fatalf("summarization rows before hint cycles = %d, want 0", got)
+	}
+
+	readCall := callMsg("read", types.ToolReadFile, `{"path":"README.md"}`)
+	appendCompactionHintToolCycle(t, te, setup, lc, readCall, true)
+
+	rows, err := te.store.TaskMessages(setup.task.ID, setup.task.CurrentThreadID)
+	if err != nil {
+		t.Fatalf("read hint rows: %v", err)
+	}
+	rebuilt := buildMessagesFromDB(setup.task, rows, setup.worktreePath, promptScopeOf(proj))
+	if answered, pending := compactionHintStatus(rebuilt, setup.task.ID); answered || !pending {
+		t.Fatalf("restart after read = (answered=%t, pending=%t), want (false, true)", answered, pending)
+	}
+	lc.messages = rebuilt
+
+	writeCall := callMsg("write", types.ToolWriteFile, fmt.Sprintf(`{"path":%q,"content":"notes"}`, compactionNotesPath(setup.task.ID)))
+	appendCompactionHintToolCycle(t, te, setup, lc, writeCall, true)
+	if answered, pending := compactionHintStatus(lc.messages, setup.task.ID); !answered || !pending {
+		t.Fatalf("restart after write = (answered=%t, pending=%t), want (true, true)", answered, pending)
+	}
+
+	te.summarize.maybeAutoSummarize(setup, lc, "test-model", nextCallProceeds)
+	if got := summarizationRows(t, te, setup.task.ID, setup.task.CurrentThreadID); got != 1 {
+		t.Fatalf("summarization rows after read then write = %d, want 1", got)
 	}
 }
 

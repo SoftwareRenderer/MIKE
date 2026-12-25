@@ -1,8 +1,9 @@
 package netrelay
 
 import (
+	"cmp"
 	"net/netip"
-	"sort"
+	"slices"
 	"time"
 )
 
@@ -90,7 +91,7 @@ func (f *Fragments) Feed(p Packet) (*Packet, int, bool) {
 	if asm.first == nil {
 		return nil, 0, false
 	}
-	sort.Slice(asm.segs, func(i, j int) bool { return asm.segs[i].off < asm.segs[j].off })
+	slices.SortFunc(asm.segs, func(a, b fragSeg) int { return cmp.Compare(a.off, b.off) })
 	var (
 		next  int
 		total int

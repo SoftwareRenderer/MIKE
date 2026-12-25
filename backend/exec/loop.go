@@ -418,14 +418,14 @@ func (te *TaskExecutor) toolDefinitionsFor(ctx context.Context, task *types.Task
 	var tools []types.ChatTool
 	switch {
 	case task.IsPlanMode():
-		tools = llama.GetPlanModeToolDefinitions()
+		tools = llama.PlanModeToolDefinitions()
 	case task.IsExploreMode():
-		tools = llama.GetExploreModeToolDefinitions()
+		tools = llama.ExploreModeToolDefinitions()
 	default:
-		tools = llama.GetToolDefinitions()
+		tools = llama.ToolDefinitions()
 	}
 	if te.lspMgr != nil && te.lspMgr.Registry().HasAnyLSPToolCallsExtension() {
-		tools = append(tools, llama.GetLSPToolDefinitions()...)
+		tools = append(tools, llama.LSPToolDefinitions()...)
 	}
 	tools = append(tools, llama.ContributedToolDefinitions(te.contributedSpecs())...)
 	return append(tools, llama.ContributedToolDefinitions(te.mcpSpecs(ctx, task.ProjectID))...)

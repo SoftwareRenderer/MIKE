@@ -1065,7 +1065,7 @@ func (m *mergeOrchestrator) tryResolveMergeConflicts(dir, taskID, targetBranch, 
 		return fmt.Errorf("merge failed but not in merge state (no MERGE_HEAD): %w", ErrNotAMergeConflict)
 	}
 
-	conflictedFiles := GetConflictedFiles(dir)
+	conflictedFiles := ConflictedFiles(dir)
 
 	// An empty conflict list means git resolved it itself, so let it finish.
 	if len(conflictedFiles) == 0 {
@@ -1145,7 +1145,7 @@ func (m *mergeOrchestrator) writeMergeMessage(taskID, threadID, content, label s
 
 // stageResolvedConflicts stages files whose conflict markers are gone.
 func (m *mergeOrchestrator) stageResolvedConflicts(taskID, worktreePath string) bool {
-	conflictedFiles := GetResolvedConflictedFiles(worktreePath)
+	conflictedFiles := ResolvedConflictedFiles(worktreePath)
 	if len(conflictedFiles) == 0 {
 		return true
 	}

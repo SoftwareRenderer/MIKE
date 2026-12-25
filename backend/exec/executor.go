@@ -107,7 +107,7 @@ func (te *TaskExecutor) toolDisplayName(toolName string) string {
 			return shown
 		}
 	}
-	return llama.GetToolDisplayName(toolName)
+	return llama.ToolDisplayName(toolName)
 }
 
 // SetLLMAdapter wires the provider request adapter from enabled LLM extensions.
@@ -1341,7 +1341,7 @@ func (te *TaskExecutor) handleLazyStart(state *executionState, projectID, taskID
 	// A task with an unresolved merge conflict gets the conflict context in front of the message, which
 	// covers the sync-merge path where no user message was persisted.
 	if task.HasMergeConflict && !strings.Contains(content, "merge conflict occurred") {
-		conflictedFiles := GetConflictedFiles(execSetup.worktreePath)
+		conflictedFiles := ConflictedFiles(execSetup.worktreePath)
 		conflictContext, pErr := prompts.RenderMergeConflictPrompt(te.mergeConflictData(task, projectID, conflictedFiles))
 		if pErr != nil {
 			logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("failed to render merge conflict prompt: %v", pErr)

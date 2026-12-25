@@ -314,7 +314,7 @@ func RenderSystemPrompt(data PromptData) (string, error) {
 type MergeConflictData struct {
 	TaskBranch      string
 	TargetBranch    string
-	ReviewContext   string   // what each request_review reported; when empty the two fields below are used instead
+	ReviewContext   string   // when empty, TaskTitle and TaskDescription are used instead
 	TaskTitle       string   // merge_conflict.tmpl's task line
 	TaskDescription string   // merge_conflict.tmpl's description line, used when ReviewContext is empty
 	ConflictedFiles []string // list of conflicted file paths

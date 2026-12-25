@@ -2,7 +2,7 @@ package netrelay
 
 import (
 	"net/netip"
-	"sort"
+	"slices"
 	"sync"
 	"time"
 )
@@ -232,17 +232,17 @@ func (t *Table) Snapshot() (open []Flow, closed []Flow, blocked []Blocked, rxTot
 		cp := *f
 		open = append(open, cp)
 	}
-	sort.Slice(open, func(i, j int) bool { return open[i].FirstSeen.Before(open[j].FirstSeen) })
+	slices.SortFunc(open, func(a, b Flow) int { return a.FirstSeen.Compare(b.FirstSeen) })
 	closed = make([]Flow, 0, len(t.closed))
 	for _, f := range t.closed {
 		cp := *f
 		closed = append(closed, cp)
 	}
-	sort.SliceStable(closed, func(i, j int) bool { return closed[i].LastSeen.After(closed[j].LastSeen) })
+	slices.SortStableFunc(closed, func(a, b Flow) int { return b.LastSeen.Compare(a.LastSeen) })
 	for _, b := range t.blocked {
 		blocked = append(blocked, *b)
 	}
-	sort.Slice(blocked, func(i, j int) bool { return blocked[i].TS.Before(blocked[j].TS) })
+	slices.SortFunc(blocked, func(a, b Blocked) int { return a.TS.Compare(b.TS) })
 	return open, closed, blocked, rxTotal, txTotal, overflowOpen
 }
 

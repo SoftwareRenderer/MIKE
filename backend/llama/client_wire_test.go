@@ -47,7 +47,7 @@ func TestChatStreamSendsIdenticalBytesForTheSameConversation(t *testing.T) {
 	messages[2].ToolCalls[0].Function.Arguments = `{"path":"main.go"}`
 
 	for range 20 {
-		if _, err := c.ChatStream(t.Context(), messages, GetToolDefinitions(), func(types.ChatChoice) {}, nil, nil); err != nil {
+		if _, err := c.ChatStream(t.Context(), messages, ToolDefinitions(), func(types.ChatChoice) {}, nil, nil); err != nil {
 			t.Fatalf("ChatStream: %v", err)
 		}
 	}
