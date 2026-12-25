@@ -394,6 +394,75 @@ func TestCommitWindowStartsAtTheLastCommit(t *testing.T) {
 	}
 }
 
+func TestCommitWindowIncludesOnlyReviewsWithNewChanges(t *testing.T) {
+	t.Parallel()
+	rows := []types.TaskMessage{{ID: "u1", Role: "user", Content: "Build feature"}}
+	rows = append(rows, reviewRows("a1", "r1", "review before changes")...)
+	rows = append(rows, toolTurn("a2", "e1", types.ToolEditFile, `{"path":"a.go"}`, `{"output":"edited","success":true}`)...)
+	rows = append(rows, reviewRows("a3", "r2", "changed the file")...)
+	rows = append(rows, toolTurn("a4", "e2", types.ToolReadFile, `{"path":"a.go"}`, `{"output":"package main","success":true}`)...)
+	rows = append(rows, reviewRows("a5", "r3", "review without changes")...)
+
+	got := (commitWindow{rows: rows}).text()
+	for _, want := range []string{"Build feature", "changed the file"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("commit context lost %q:\n%s", want, got)
+		}
+	}
+	for _, gone := range []string{"review before changes", "review without changes"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("commit context includes %q:\n%s", gone, got)
+		}
+	}
+}
+
+func TestCommitWindowDoesNotUsePreCommitChangesForPostCommitReview(t *testing.T) {
+	t.Parallel()
+	committed := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	rows := toolTurn("a1", "e1", types.ToolEditFile, `{"path":"a.go"}`, `{"output":"edited","success":true}`)
+	rows = append(rows, reviewRows("a2", "r1", "committed review")...)
+	for i := range rows {
+		rows[i].CreatedAt = committed.Add(-time.Hour)
+	}
+	postCommit := []types.TaskMessage{{ID: "u2", Role: "user", Content: "Continue", CreatedAt: committed.Add(time.Hour)}}
+	postCommit = append(postCommit, reviewRows("a3", "r2", "post-commit review without changes")...)
+	for i := range postCommit {
+		postCommit[i].CreatedAt = committed.Add(time.Hour)
+	}
+	rows = append(rows, postCommit...)
+
+	got := (commitWindow{rows: sinceLastCommit(rows, &committed)}).text()
+	for _, gone := range []string{"committed review", "post-commit review without changes"} {
+		if strings.Contains(got, gone) {
+			t.Errorf("commit context includes %q:\n%s", gone, got)
+		}
+	}
+	if !strings.Contains(got, "Continue") || !strings.Contains(got, "the turn's own prose") {
+		t.Errorf("commit context did not use the prose fallback:\n%s", got)
+	}
+}
+
+func TestCommitWindowRetainsCallsOnQualifyingReview(t *testing.T) {
+	t.Parallel()
+	rows := []types.TaskMessage{
+		{ID: "u1", Role: "user", Content: "Build feature"},
+		{ID: "a1", Role: "assistant", Content: "Done"},
+		toolCallRow("a1", "e1", types.ToolEditFile, `{"path":"a.go"}`, `{"output":"edited","success":true}`),
+		toolCallRow("a1", "r1", types.ToolRequestReview, `{"summary":"Changed a.go"}`, `{"output":"review requested","success":true}`),
+		toolCallRow("a1", "r2", types.ToolRequestReview, `{"summary":"Review without new changes"}`, `{"output":"review requested","success":true}`),
+	}
+
+	got := (commitWindow{rows: rows}).text()
+	for _, want := range []string{"Changed a.go", "edit_file", "a.go"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("commit context lost %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Review without new changes") {
+		t.Errorf("commit context includes a nonqualifying review call:\n%s", got)
+	}
+}
+
 func TestFormatConversationTurns_RequestReviewStaysALabelledTurn(t *testing.T) {
 	t.Parallel()
 	// The checkpoint-label prompt reads whole turns, unchanged by the commit context.
@@ -440,10 +509,22 @@ func TestExtractCommitContext_RequestReviewWithOtherToolCalls(t *testing.T) {
 	}
 }
 
-// --- reviewSummaries Tests ---
+func toolCallRow(assistantID, callID, toolName, rawArgs, result string) types.TaskMessage {
+	return types.TaskMessage{
+		Role:           "tool_call",
+		AssistantMsgID: assistantID,
+		ToolCalls:      fmt.Sprintf(`{"tool_id":%q,"tool_name":%q,"raw_args":%q}`, callID, toolName, rawArgs),
+		ToolResult:     result,
+	}
+}
 
-// reviewRows builds the rows of a turn that asked for review: an assistant row and the tool_call
-// row it owns.
+func toolTurn(assistantID, callID, toolName, rawArgs, result string) []types.TaskMessage {
+	return []types.TaskMessage{
+		{ID: assistantID, Role: "assistant"},
+		toolCallRow(assistantID, callID, toolName, rawArgs, result),
+	}
+}
+
 func reviewRows(assistantID, callID, summary string) []types.TaskMessage {
 	args := "{}"
 	if summary != "" {
@@ -451,37 +532,38 @@ func reviewRows(assistantID, callID, summary string) []types.TaskMessage {
 	}
 	return []types.TaskMessage{
 		{ID: assistantID, Role: "assistant", Content: "the turn's own prose"},
-		{
-			Role:           "tool_call",
-			AssistantMsgID: assistantID,
-			ToolCalls:      fmt.Sprintf(`{"tool_id":%q,"tool_name":"request_review","raw_args":%q}`, callID, args),
-			ToolResult:     `{"output":"Task complete","success":true}`,
-		},
+		toolCallRow(assistantID, callID, types.ToolRequestReview, args, `{"output":"Task complete","success":true}`),
+	}
+}
+
+func TestReviewSummaries_OnlyChangesSincePreviousReview(t *testing.T) {
+	t.Parallel()
+	rows := []types.TaskMessage{{ID: "u1", Role: "user", Content: "the task prompt"}}
+	rows = append(rows, reviewRows("a1", "c1", "review without changes")...)
+	rows = append(rows, toolTurn("a2", "c2", types.ToolEditFile, `{"path":"client.go"}`, `{"output":"edited","success":true}`)...)
+	rows = append(rows, reviewRows("a3", "c3", "changed the client")...)
+	rows = append(rows, toolTurn("a4", "c4", types.ToolReadFile, `{"path":"client.go"}`, `{"output":"package main","success":true}`)...)
+	rows = append(rows, reviewRows("a5", "c5", "review without new changes")...)
+
+	if got, want := reviewSummaries(rows), "changed the client"; got != want {
+		t.Errorf("reviewSummaries = %q, want %q", got, want)
 	}
 }
 
 func TestReviewSummaries_EveryReviewInOrder(t *testing.T) {
 	t.Parallel()
-	// Two reviews changed two things: both summaries arrive, oldest first, and nothing else does.
-	rows := []types.TaskMessage{{ID: "u1", Role: "user", Content: "the task prompt"}}
-	rows = append(rows, reviewRows("a1", "c1", "Added the retry loop")...)
-	rows = append(rows, types.TaskMessage{
-		Role: "tool_call", AssistantMsgID: "a1",
-		ToolCalls:  `{"tool_id":"c0","tool_name":"edit_file","raw_args":"{\"path\":\"client.go\"}"}`,
-		ToolResult: `{"output":"edited client.go","success":true}`,
-	})
-	rows = append(rows, reviewRows("a2", "c2", "Made the ceiling per-provider")...)
+	rows := toolTurn("a1", "c1", types.ToolEditFile, `{"path":"client.go"}`, `{"output":"edited","success":true}`)
+	rows = append(rows, reviewRows("a2", "c2", "Added the retry loop")...)
+	rows = append(rows, toolTurn("a3", "c3", types.ToolWriteFile, `{"path":"config.go","content":"package config"}`, `{"output":"wrote","success":true}`)...)
+	rows = append(rows, reviewRows("a4", "c4", "Made the ceiling per-provider")...)
 
-	got := reviewSummaries(rows)
-	want := "Added the retry loop\n\nMade the ceiling per-provider"
-	if got != want {
-		t.Errorf("reviewSummaries =\n%q\nwant\n%q", got, want)
+	if got, want := reviewSummaries(rows), "Added the retry loop\n\nMade the ceiling per-provider"; got != want {
+		t.Errorf("reviewSummaries = %q, want %q", got, want)
 	}
 }
 
 func TestReviewSummaries_NothingReviewed(t *testing.T) {
 	t.Parallel()
-	// Empty is what selects the caller's fallback.
 	rows := []types.TaskMessage{
 		{ID: "u1", Role: "user", Content: "the task prompt"},
 		{ID: "a1", Role: "assistant", Content: "worked on it"},
@@ -496,12 +578,60 @@ func TestReviewSummaries_NothingReviewed(t *testing.T) {
 
 func TestReviewSummaries_RepeatAppearsOnce(t *testing.T) {
 	t.Parallel()
-	rows := reviewRows("a1", "c1", "Fixed the parser")
+	rows := toolTurn("a1", "c1", types.ToolEditFile, `{"path":"parser.go"}`, `{"output":"edited","success":true}`)
 	rows = append(rows, reviewRows("a2", "c2", "Fixed the parser")...)
-	rows = append(rows, reviewRows("a3", "c3", "And the tests")...)
+	rows = append(rows, toolTurn("a3", "c3", types.ToolEditFile, `{"path":"parser.go"}`, `{"output":"edited","success":true}`)...)
+	rows = append(rows, reviewRows("a4", "c4", "Fixed the parser")...)
+	rows = append(rows, toolTurn("a5", "c5", types.ToolEditFile, `{"path":"parser_test.go"}`, `{"output":"edited","success":true}`)...)
+	rows = append(rows, reviewRows("a6", "c6", "And the tests")...)
 
 	if got, want := reviewSummaries(rows), "Fixed the parser\n\nAnd the tests"; got != want {
 		t.Errorf("reviewSummaries = %q, want %q", got, want)
+	}
+}
+
+func TestReviewSummaries_QualifyingToolCalls(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		toolName string
+		rawArgs  string
+	}{
+		{name: "write file", toolName: types.ToolWriteFile, rawArgs: `{"path":"a.go"}`},
+		{name: "edit file", toolName: types.ToolEditFile, rawArgs: `{"path":"a.go"}`},
+		{name: "LSP rename", toolName: types.ToolLSPRename, rawArgs: `{}`},
+		{name: "state changing bash", toolName: types.ToolBash, rawArgs: `{"command":"sed -i s/a/b/ a.go"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rows := toolTurn("a1", "c1", tt.toolName, tt.rawArgs, `{"success":true}`)
+			rows = append(rows, reviewRows("a2", "c2", "changed")...)
+			if got := reviewSummaries(rows); got != "changed" {
+				t.Errorf("reviewSummaries = %q, want changed", got)
+			}
+		})
+	}
+}
+
+func TestReviewSummaries_IgnoresNonModifyingToolCalls(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name     string
+		toolName string
+		rawArgs  string
+		result   string
+	}{
+		{name: "read file", toolName: types.ToolReadFile, rawArgs: `{"path":"a.go"}`, result: `{"success":true}`},
+		{name: "read-only bash", toolName: types.ToolBash, rawArgs: `{"command":"cat a.go"}`, result: `{"success":true}`},
+		{name: "failed edit", toolName: types.ToolEditFile, rawArgs: `{"path":"a.go"}`, result: `{"success":false}`},
+		{name: "interrupted write", toolName: types.ToolWriteFile, rawArgs: `{"path":"a.go"}`, result: `{"success":true,"interrupted":true}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rows := toolTurn("a1", "c1", tt.toolName, tt.rawArgs, tt.result)
+			rows = append(rows, reviewRows("a2", "c2", "not included")...)
+			if got := reviewSummaries(rows); got != "" {
+				t.Errorf("reviewSummaries = %q, want empty", got)
+			}
+		})
 	}
 }
 

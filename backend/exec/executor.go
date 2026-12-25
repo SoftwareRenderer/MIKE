@@ -827,9 +827,9 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 	}
 
 	// The conversation already ends with the assistant, so the agent is done and waits for the user —
-	// that is review. An answered pre-compaction hint is the exception: its deferred summary is work.
-	answeredHint, pendingHint := compactionHintStatus(groupTaskMessages(existingMsgs), task.ID)
-	if len(existingMsgs) > 0 && existingMsgs[len(existingMsgs)-1].Role == "assistant" && !(pendingHint && answeredHint) {
+	// that is review, unless a pre-compaction hint still needs a notes cycle or a summary.
+	_, pendingHint := compactionHintStatus(groupTaskMessages(existingMsgs), task.ID)
+	if len(existingMsgs) > 0 && existingMsgs[len(existingMsgs)-1].Role == "assistant" && !pendingHint {
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("last message is from assistant, skipping LLM call -> review (awaiting user)")
 		te.releasePrepared(execSetup)
 		if fresh, err := te.store.Task(projectID, taskID); err == nil {

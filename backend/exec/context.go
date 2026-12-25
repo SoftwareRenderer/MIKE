@@ -599,9 +599,10 @@ func commitProse(messages []types.ChatMessage) []types.ChatMessage {
 	return result
 }
 
-// reviewSummaries returns the summaries of every request_review call.
+// reviewSummaries returns summaries for reviews with file changes since the previous review.
 func reviewSummaries(taskMsgs []types.TaskMessage) string {
 	messages := groupTaskMessages(taskMsgs)
+	qualifying := qualifyingReviewCallIDs(messages, successfulToolCallIDs(taskMsgs))
 	seen := make(map[string]bool)
 	var summaries []string
 	for i := range messages {
@@ -609,18 +610,72 @@ func reviewSummaries(taskMsgs []types.TaskMessage) string {
 			continue
 		}
 		for _, tc := range messages[i].ToolCalls {
-			if tc.Function.Name != types.ToolRequestReview {
+			if tc.Function.Name != types.ToolRequestReview || !qualifying[tc.ID] {
 				continue
 			}
 			summary := reviewSummary(tc.Function.Arguments)
-			if summary == "" || seen[summary] {
-				continue
+			if summary != "" && !seen[summary] {
+				seen[summary] = true
+				summaries = append(summaries, summary)
 			}
-			seen[summary] = true
-			summaries = append(summaries, summary)
 		}
 	}
 	return strings.Join(summaries, "\n\n")
+}
+
+// qualifyingReviewCallIDs returns reviews with a successful file-modifying call since the previous review.
+func qualifyingReviewCallIDs(messages []types.ChatMessage, successful map[string]bool) map[string]bool {
+	qualifying := make(map[string]bool)
+	filesModified := false
+	for i := range messages {
+		if messages[i].Role != "assistant" {
+			continue
+		}
+		for _, tc := range messages[i].ToolCalls {
+			if tc.Function.Name == types.ToolRequestReview {
+				if filesModified {
+					qualifying[tc.ID] = true
+				}
+				filesModified = false
+				continue
+			}
+			if successful[tc.ID] && isFileModifyingCall(tc.Function.Name, tc.Function.Arguments) {
+				filesModified = true
+			}
+		}
+	}
+	return qualifying
+}
+
+func successfulToolCallIDs(taskMsgs []types.TaskMessage) map[string]bool {
+	successful := make(map[string]bool)
+	for _, m := range taskMsgs {
+		if m.Role != "tool_call" || m.ToolResult == "" {
+			continue
+		}
+		var result struct {
+			Success     bool `json:"success"`
+			Interrupted bool `json:"interrupted"`
+		}
+		if err := json.Unmarshal([]byte(m.ToolResult), &result); err != nil || !result.Success || result.Interrupted {
+			continue
+		}
+		if id, _, _ := parseToolCallRow(m); id != "" {
+			successful[id] = true
+		}
+	}
+	return successful
+}
+
+func isFileModifyingCall(toolName, rawArgs string) bool {
+	switch toolName {
+	case types.ToolWriteFile, types.ToolEditFile, types.ToolLSPRename:
+		return true
+	case types.ToolBash:
+		return !isReadOnlyCall(toolName, rawArgs)
+	default:
+		return false
+	}
 }
 
 // lastTurnsForPrompt is how many turns a prompt that quotes the conversation takes.
@@ -668,6 +723,25 @@ func commitContextText(conversation []types.ChatMessage) string {
 	return formatTurns(ExtractCommitContext(conversation), foldedRows)
 }
 
+func filterCommitReviewCalls(messages []types.ChatMessage, qualifying map[string]bool) []types.ChatMessage {
+	filtered := make([]types.ChatMessage, len(messages))
+	copy(filtered, messages)
+	for i := range filtered {
+		if filtered[i].Role != "assistant" {
+			continue
+		}
+		var calls []types.ToolCallMsg
+		for _, tc := range filtered[i].ToolCalls {
+			if tc.Function.Name == types.ToolRequestReview && !qualifying[tc.ID] {
+				continue
+			}
+			calls = append(calls, tc)
+		}
+		filtered[i].ToolCalls = calls
+	}
+	return filtered
+}
+
 // turnRender is how the renderer lays a run of assistant rows out. The two readers of the text want
 // different shapes: the conversation prompt re-reads each row as the message the model sent, and the
 // commit-message prompt reads the run as one passage of work.
@@ -688,7 +762,9 @@ type commitWindow struct {
 
 // text renders the window as the transcript the generator is sent.
 func (w commitWindow) text() string {
-	return commitContextText(BuildConversationFromTaskMessages(w.rows))
+	conversation := BuildConversationFromTaskMessages(w.rows)
+	qualifying := qualifyingReviewCallIDs(conversation, successfulToolCallIDs(w.rows))
+	return commitContextText(filterCommitReviewCalls(conversation, qualifying))
 }
 
 // blank reports that the task has a commit and its rendered text, turnText, holds nothing to describe:

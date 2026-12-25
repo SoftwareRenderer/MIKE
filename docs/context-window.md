@@ -69,11 +69,12 @@ Summarize request, MIKE persists a user-role row with kind `compaction_hint`. It
 `/tmp/notes_<taskID>.md` and asks the agent to write any notes it needs before compaction. The row is sent
 through the normal hint event and is rebuilt from the message store after a restart.
 
-The hint gets one agent turn. Automatic compaction then runs after that turn's assistant response; manual
-compaction follows the same sequence and answers its request when the summary is installed. A real user
-message supersedes an unanswered hint and gets its turn first. If a manual request is still outstanding, a
-fresh hint follows that input rather than compacting the interrupted conversation. An answered hint whose
-summary was not written is completed when a run is restarted.
+The hint allows up to two agent response cycles. A cycle with a `write_file` or `edit_file` call, or a
+text-only response, completes the notes phase immediately; otherwise the second cycle is allowed. Automatic compaction
+then runs after the notes phase, and manual compaction follows the same sequence and answers its request
+when the summary is installed. A real user message supersedes an unanswered hint and gets its turn first. If
+a manual request is still outstanding, a fresh hint follows that input rather than compacting the interrupted
+conversation. An answered hint whose summary was not written is completed when a run is restarted.
 
 ## The cut point
 
