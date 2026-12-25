@@ -1,4 +1,4 @@
-import { pruneCollapsedTasks, saveCollapsedTasks } from '$lib/storage';
+import { loadCollapsedTasks, updateCollapsedTasks } from '$lib/storage';
 import { IdSet } from './id-set.svelte';
 
 /**
@@ -29,11 +29,8 @@ export class ExpandedTasksStore extends IdSet {
         }
     }
 
-    /** load starts from what this browser left: drop the stored entries whose task is gone
-     * (`allTaskIds`), then expand every parent that is not collapsed. */
-    async load(parentTaskIds: Set<string>, allTaskIds: Set<string>): Promise<void> {
-        await pruneCollapsedTasks(allTaskIds);
-        const collapsed = await pruneCollapsedTasks(parentTaskIds);
+    async load(parentTaskIds: Set<string>): Promise<void> {
+        const collapsed = await loadCollapsedTasks();
         const expanded = new Set<string>();
         for (const id of parentTaskIds) {
             if (!collapsed.has(id)) expanded.add(id);
@@ -41,14 +38,14 @@ export class ExpandedTasksStore extends IdSet {
         this.replace(expanded);
     }
 
-    /** persist records which parents are collapsed, and forgets the stored ones whose task no longer
-     * exists. Neither outcome is fatal to the board on screen. */
-    async persist(parentTaskIds: Set<string>, allTaskIds: Set<string>): Promise<void> {
-        const collapsed = new Set<string>();
-        for (const id of parentTaskIds) {
-            if (!this.has(id)) collapsed.add(id);
-        }
-        await Promise.all([saveCollapsedTasks(collapsed), pruneCollapsedTasks(allTaskIds)]);
+    /** Update only visible parents so collapsed IDs from other boards survive. */
+    async persist(parentTaskIds: Set<string>): Promise<void> {
+        await updateCollapsedTasks(collapsed => {
+            for (const id of parentTaskIds) {
+                if (this.has(id)) collapsed.delete(id);
+                else collapsed.add(id);
+            }
+        });
     }
 }
 

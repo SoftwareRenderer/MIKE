@@ -128,4 +128,48 @@ describe('app stream socket', () => {
         expect(events).toEqual([['frost-amber', { type: 'complete', data: {} }]]);
         stream.close();
     });
+
+    it('scopes task_deleted to the sole project subscription', () => {
+        const deleted: Array<[string, string | undefined]> = [];
+        const stream = createAppStream({
+            onTaskDeleted: (taskId, projectId) => deleted.push([taskId, projectId]),
+        });
+        const ws = FakeSocket.instances[0];
+        stream.subscribeProject('p1');
+
+        ws.receive(JSON.stringify({ type: 'task_deleted', task_id: 't1' }));
+
+        expect(deleted).toEqual([['t1', 'p1']]);
+        stream.close();
+    });
+
+    it('does not guess a project when several subscriptions could own the frame', () => {
+        const deleted: Array<[string, string | undefined]> = [];
+        const stream = createAppStream({
+            onTaskDeleted: (taskId, projectId) => deleted.push([taskId, projectId]),
+        });
+        const ws = FakeSocket.instances[0];
+        stream.subscribeProject('p1');
+        stream.subscribeProject('p2');
+
+        ws.receive(JSON.stringify({ type: 'task_deleted', task_id: 't1' }));
+
+        expect(deleted).toEqual([['t1', undefined]]);
+        stream.close();
+    });
+
+    it('uses the project named by the frame when subscriptions overlap', () => {
+        const deleted: Array<[string, string | undefined]> = [];
+        const stream = createAppStream({
+            onTaskDeleted: (taskId, projectId) => deleted.push([taskId, projectId]),
+        });
+        const ws = FakeSocket.instances[0];
+        stream.subscribeProject('p1');
+        stream.subscribeProject('p2');
+
+        ws.receive(JSON.stringify({ type: 'task_deleted', task_id: 't1', project_id: 'p2' }));
+
+        expect(deleted).toEqual([['t1', 'p2']]);
+        stream.close();
+    });
 });

@@ -1,7 +1,7 @@
 import type { ChatTurn, MemoryAlertAckPayload, Task, TaskMessage, TaskSyncDigest } from '../types';
 import { API_BASE, apiFetch, apiFetchWithin, apiError, generateId, readEventStream } from './helpers';
 import { RECOVERY_READ_TIMEOUT_MS } from '$lib/constants';
-import { setBoardCache, getBoardCache, messagesCacheKey, messageFullCacheKey, dropCachedMessage, cutCachedMessagesFrom, clearPendingCreateFilesForTask } from '../storage';
+import { setBoardCache, getBoardCache, messagesCacheKey, messageFullCacheKey, dropCachedMessage, cutCachedMessagesFrom } from '../storage';
 import { mergeCachedRows } from '../utils/chat-window';
 import { markCached } from './cache';
 import { REVIEW_STATUS } from '../utils/review-notify';
@@ -86,10 +86,7 @@ export async function updateTask(projectId: string, taskId: string, task: Partia
 export async function deleteTask(projectId: string, taskId: string): Promise<void> {
     await writeOrQueue(
         { type: 'deleteTask', params: { projectId, taskId } },
-        async () => {
-            await deleteTaskRaw(projectId, taskId);
-            await clearPendingCreateFilesForTask(taskId);
-        },
+        () => deleteTaskRaw(projectId, taskId),
     );
 }
 

@@ -1,7 +1,6 @@
 /**
- * Signing out clears every store and the kanban-* pre-paint hints. gc() prunes only
- * tasks whose rows are gone, so without this the next person to open the browser
- * inherits the last one's messages, diffs, drafts and queued writes.
+ * Signing out clears every store and the kanban-* pre-paint hints. Project-scoped GC and confirmed
+ * task deletion remove only their respective records; sign-out must erase the rest.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createFakeIndexedDB, fakeKeysByStore, installFakeIndexedDB } from './fake-indexeddb';

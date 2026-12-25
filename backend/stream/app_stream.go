@@ -475,14 +475,18 @@ func (asm *AppStreamManager) BroadcastTaskUpdated(projectID string, task *types.
 	}
 }
 
-// BroadcastTaskDeleted drops the task's replay buffer and broadcasts deletion.
+// BroadcastTaskDeleted drops the replay buffer and broadcasts the project-scoped deletion to every client.
 func (asm *AppStreamManager) BroadcastTaskDeleted(projectID, taskID string) {
 	// A deleted task's frames are never replayed, and deletion bypasses the lifecycle clear.
 	asm.clearTaskBuffer(projectID + ":" + taskID)
 	asm.forgetConversationRevision(projectID, taskID)
-	asm.sendBoardPayload(projectID, appFrame(types.WSTypeTaskDeleted, map[string]any{
-		"task_id": taskID,
+	out, err := outboundFrameOf(appFrame(types.WSTypeTaskDeleted, map[string]any{
+		"project_id": projectID,
+		"task_id":    taskID,
 	}))
+	if err == nil {
+		asm.BroadcastAll(out.data, out.bucket)
+	}
 	asm.BroadcastProjectCounts()
 }
 

@@ -276,6 +276,10 @@ func TestBroadcastFramesAreFlat(t *testing.T) {
 	// every broadcast below reaches a subscriber that already exists.
 	c.await(t, 5*time.Second, isType("project_branch"), 1, "project subscriber initial data")
 
+	other := dialStream(t, asm)
+	other.sendSubscription(t, "subscribe_task", projectID, taskID)
+	other.flushSubscriptions(t, asm, projectID)
+
 	t.Run("board_refresh", func(t *testing.T) {
 		asm.Broadcast(projectID)
 		frame := c.awaitFrame(t, 5*time.Second, isType("board_refresh"), "board_refresh frame")
@@ -318,8 +322,12 @@ func TestBroadcastFramesAreFlat(t *testing.T) {
 	t.Run("task_deleted", func(t *testing.T) {
 		asm.BroadcastTaskDeleted(projectID, taskID)
 		frame := c.awaitFrame(t, 5*time.Second, isType("task_deleted"), "task_deleted frame")
-		if frame["task_id"] != taskID {
-			t.Errorf("msg.task_id = %v, want %s", frame["task_id"], taskID)
+		if frame["task_id"] != taskID || frame["project_id"] != projectID {
+			t.Errorf("msg.task_id/project_id = %v/%v, want %s/%s", frame["task_id"], frame["project_id"], taskID, projectID)
+		}
+		otherFrame := other.awaitFrame(t, 5*time.Second, isType("task_deleted"), "task-only task_deleted frame")
+		if otherFrame["task_id"] != taskID || otherFrame["project_id"] != projectID {
+			t.Errorf("task-only msg.task_id/project_id = %v/%v, want %s/%s", otherFrame["task_id"], otherFrame["project_id"], taskID, projectID)
 		}
 	})
 }

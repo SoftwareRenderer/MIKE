@@ -23,7 +23,7 @@ export interface AppStreamCallbacks {
     onBranch?: (branch: string) => void;
     onFsEvent?: (op: 'create' | 'delete', path: string) => void;
     onTaskUpdated?: (task: Task) => void;
-    onTaskDeleted?: (task_id: string) => void;
+    onTaskDeleted?: (task_id: string, project_id?: string) => void;
     onCommitStatus?: (task_id: string, status: CommitQueueStatus) => void;
     onTaskEvent?: (task_id: string, event: StreamEvent) => void; // task-scoped events (tokens, tool calls, etc.)
     onProjectPorts?: (ports: Array<{ host_port: number; container_port: number }>) => void; // project-level terminal port mappings
@@ -326,7 +326,11 @@ export function createAppStream(callbacks: AppStreamCallbacks, options: AppStrea
                 callbacks.onTaskUpdated(msg.task);
             }
             if (msg.type === 'task_deleted' && callbacks.onTaskDeleted) {
-                callbacks.onTaskDeleted(msg.task_id);
+                // For legacy frames, use the sole subscribed project; never guess scope from the task ID.
+                const projectId = typeof msg.project_id === 'string' && msg.project_id
+                    ? msg.project_id
+                    : subscribedProjects.size === 1 ? [...subscribedProjects][0] : undefined;
+                callbacks.onTaskDeleted(msg.task_id, projectId);
             }
             if (msg.type === 'commit_status' && callbacks.onCommitStatus) {
                 callbacks.onCommitStatus(msg.task_id, msg.status);

@@ -52,8 +52,7 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         if (expandedInitialized) return;
         if (parentTaskIds.size > 0) {
             expandedInitialized = true;
-            const allIds = new Set(getAllTasks().map(t => t.id));
-            expandedTasksStore.load(parentTaskIds, allIds).catch(() => {});
+            expandedTasksStore.load(parentTaskIds).catch(() => {});
         }
     });
 
@@ -91,8 +90,7 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
         const willExpand = !expandedTasksStore.has(taskId);
         const branch = [taskId, ...descendantIdsOf(taskId, childrenMap).filter(id => childrenMap.has(id))];
         expandedTasksStore.setExpanded(branch, willExpand);
-        const allIds = new Set(getAllTasks().map(t => t.id));
-        expandedTasksStore.persist(parentTaskIds, allIds).catch(() => {});
+        expandedTasksStore.persist(parentTaskIds).catch(() => {});
     }
 
     return {

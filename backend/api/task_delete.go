@@ -48,7 +48,8 @@ func (h *TaskHandler) deleteTaskTrees(projectID string, taskIDs ...string) {
 // broadcastTaskDeleted broadcasts task_deleted event for task and descendants.
 func (h *TaskHandler) broadcastTaskDeleted(projectID, taskID string, descendants []types.Task) {
 	for _, d := range descendants {
-		h.boardStreamMgr.BroadcastTaskDeleted(projectID, d.ID)
+		// Descendants can belong to another project; broadcast with their own scope.
+		h.boardStreamMgr.BroadcastTaskDeleted(d.ProjectID, d.ID)
 	}
 	h.boardStreamMgr.BroadcastTaskDeleted(projectID, taskID)
 }

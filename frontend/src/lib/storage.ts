@@ -17,9 +17,9 @@
 //   board-cache        — key: cache type → BoardCacheEntry (projects, board, config
 //                        mirror, plus per-task offline content)
 //
-// `gc(allTaskIds, allProjectPaths?)` runs after the board loads and prunes entries whose
-// task no longer exists. It is not a sign-out: `clearAll()` erases every store plus the
-// pre-paint localStorage hints.
+// `gc()` sweeps records whose project scope is known. Task-keyed drafts, attachments, collapsed
+// state and queued writes are removed only by confirmed task deletion. `clearAll()` erases every
+// store plus the pre-paint localStorage hints.
 
 // `$lib/i18n` is cycle-free from here: the import surface is `index.ts` →
 // `runtime.svelte.ts` → `en.ts`, and none of those reach this module. The pack
@@ -391,15 +391,60 @@ export async function saveExplorerLayout(layout: ExplorerLayout): Promise<void> 
 
 // ─── Collapsed tasks (IndexedDB: collapsed-tasks store) ─────────────────────
 
-/** Load collapsed task IDs. The app reads them only through `pruneCollapsedTasks`. */
-async function loadCollapsedTasks(): Promise<Set<string>> {
+/** Load collapsed task IDs. */
+export async function loadCollapsedTasks(): Promise<Set<string>> {
     const ids = await dbGet<string[]>(STORE_COLLAPSED_TASKS, KEY_IDS, isArray);
     return ids ? new Set(ids) : new Set();
 }
 
 /** Save collapsed task IDs. */
+// @knipignore Unit fixtures seed the collapsed-task record directly.
 export async function saveCollapsedTasks(ids: Set<string>): Promise<void> {
     return dbPut(STORE_COLLAPSED_TASKS, KEY_IDS, [...ids]);
+}
+
+let collapsedUpdateTail: Promise<void> = Promise.resolve();
+
+/** Serialize read-modify-write transactions so concurrent cleanup cannot lose an ID. */
+export function updateCollapsedTasks(
+    change: (collapsed: Set<string>) => void,
+): Promise<Set<string>> {
+    const result = collapsedUpdateTail.then(() => updateCollapsedTasksRecord(change));
+    collapsedUpdateTail = result.then(() => undefined, () => undefined);
+    return result;
+}
+
+async function updateCollapsedTasksRecord(
+    change: (collapsed: Set<string>) => void,
+): Promise<Set<string>> {
+    try {
+        const db = await openDB();
+        return await new Promise<Set<string>>((resolve, reject) => {
+            const tx = db.transaction(STORE_COLLAPSED_TASKS, 'readwrite');
+            const store = tx.objectStore(STORE_COLLAPSED_TASKS);
+            const request = store.get(KEY_IDS);
+            request.onsuccess = () => {
+                const collapsed = new Set<string>(isArray(request.result) ? request.result : []);
+                try {
+                    change(collapsed);
+                } catch (error) {
+                    tx.abort();
+                    reject(error);
+                    return;
+                }
+                store.put(toPlain([...collapsed]), KEY_IDS);
+                tx.oncomplete = () => resolve(collapsed);
+            };
+            request.onerror = () => reject(request.error);
+            tx.onerror = () => reject(tx.error);
+            tx.onabort = () => reject(tx.error);
+        });
+    } catch {
+        const collapsed = await loadCollapsedTasks();
+        change(collapsed);
+        await saveCollapsedTasks(collapsed);
+        return collapsed;
+    }
 }
 
 // ─── Collapsed board sections (IndexedDB: collapsed-sections store) ─────────
@@ -430,12 +475,22 @@ export async function loadQueue(): Promise<QueuedAction[]> {
     return result ?? [];
 }
 
+let queueUpdateTail: Promise<void> = Promise.resolve();
+
 /**
- * Read the queue, change it, write it back — one `readwrite` transaction, because every window on this profile
- * holds the same record and an in-memory array dumped over it erases what another window queued since. This
- * window's copy stands in only when there is no record to read at all.
+ * Read, change and write the queue in one transaction so updates from other windows are not overwritten.
+ * Updates in this window are serialized; `heldElsewhere` is used only when no record can be read.
  */
-export async function updateQueue(
+export function updateQueue(
+    change: (held: QueuedAction[]) => QueuedAction[],
+    heldElsewhere: QueuedAction[] = [],
+): Promise<QueuedAction[]> {
+    const result = queueUpdateTail.then(() => updateQueueRecord(change, heldElsewhere));
+    queueUpdateTail = result.then(() => undefined, () => undefined);
+    return result;
+}
+
+async function updateQueueRecord(
     change: (held: QueuedAction[]) => QueuedAction[],
     heldElsewhere: QueuedAction[] = [],
 ): Promise<QueuedAction[]> {
@@ -601,7 +656,8 @@ export async function clearPendingCreateFiles(clientTaskId: string): Promise<voi
     return dbDelete(STORE_PENDING_CREATE_FILES, clientTaskId);
 }
 
-// Remove records matching either task ID.
+// Remove records keyed by the optimistic or server task ID.
+// @knipignore Unit fixtures verify pending-file ID-alias cleanup directly.
 export async function clearPendingCreateFilesForTask(taskId: string): Promise<void> {
     const keys = await dbGetAllKeys(STORE_PENDING_CREATE_FILES);
     for (const key of keys) {
@@ -683,84 +739,45 @@ export function editorRecordRoots(
 }
 
 /**
- * Remove all stale entries for task IDs that no longer exist.
- * Call this after the board is loaded to clean up data for deleted tasks.
+ * Sweep records whose project scope is authoritative. Task-keyed drafts, attachments, collapsed
+ * state, pending files and queued writes are left for confirmed deletion cleanup.
  *
- * @param allTaskIds  Set of currently existing task IDs
- * @param allProjectPaths  Paths an editor record may legally be keyed by (`editorRecordRoots`); if provided,
- *                         also cleans the editor records of projects that are gone
- * @param allProjectIds  Optional set of valid project IDs; if provided, also cleans stale board cache
- * @param projectId  Optional current project ID; if provided, also cleans stale message/diff caches for that project
+ * @param allProjectPaths Paths an editor record may legally be keyed by (`editorRecordRoots`); if provided,
+ *                        also cleans the editor records of projects that are gone
+ * @param allProjectIds Optional set of valid project IDs; if provided, also cleans stale project-owned caches
  */
-export async function gc(allTaskIds: Set<string>, allProjectPaths?: Set<string>, allProjectIds?: Set<string>, projectId?: string): Promise<void> {
-    await pruneCollapsedTasks(allTaskIds);
-
-    await cleanDraftTexts(allTaskIds);
-
-    await cleanQueue(allTaskIds);
-
-    await cleanDraftAttachments(allTaskIds);
-
+export async function gc(allProjectPaths?: Set<string>, allProjectIds?: Set<string>): Promise<void> {
     if (allProjectPaths) {
         await cleanEditorRecordsByProject(allProjectPaths);
     }
 
     if (allProjectIds) {
         await cleanBoardCacheByProject(allProjectIds);
-    }
-
-    if (allProjectIds) {
         await cleanExplorerRecordsByProject(allProjectIds);
     }
-
-    if (projectId) {
-        await cleanTaskContentCache(allTaskIds, projectId);
-    }
 }
 
-/** Drop the collapsed entries whose task no longer exists and return the rest, judged against the
- * set the caller names. */
-export async function pruneCollapsedTasks(allTaskIds: Set<string>): Promise<Set<string>> {
-    const collapsed = await loadCollapsedTasks();
-    let changed = false;
-    for (const id of collapsed) {
-        if (!allTaskIds.has(id)) {
-            collapsed.delete(id);
-            changed = true;
-        }
-    }
-    if (changed) {
-        await saveCollapsedTasks(collapsed);
-    }
-    return collapsed;
+async function forgetCollapsedTask(taskId: string): Promise<void> {
+    await updateCollapsedTasks(collapsed => {
+        collapsed.delete(taskId);
+    });
 }
 
-/** Remove draft text entries for deleted tasks. */
-async function cleanDraftTexts(allTaskIds: Set<string>): Promise<void> {
-    const keys = await dbGetAllKeys(STORE_DRAFTS);
-    const toDelete = keys.filter(taskId => !allTaskIds.has(taskId));
-    if (toDelete.length > 0) {
-        await dbDeleteKeys(STORE_DRAFTS, toDelete);
+/** Match a queued action to the confirmed task in the same project. */
+function actionReferencesTask(action: QueuedAction, projectId: string, taskId: string): boolean {
+    const params = action.params ?? {};
+    if (params.projectId !== projectId) return false;
+    if (params.taskId === taskId) return true;
+    if (action.type === 'createTask') {
+        return params.taskData?.id === taskId || params.clientToken === taskId;
     }
+    if (action.type === 'finalizeCreateTask') return params.clientTaskId === taskId;
+    return false;
 }
 
-/** Remove offline queue entries that reference deleted tasks. */
-async function cleanQueue(allTaskIds: Set<string>): Promise<void> {
-    await updateQueue(held => held.filter(action => {
-        // Keep finalizations until they run or are refused; their create may still be queued.
-        if (action.type === 'finalizeCreateTask') return true;
-        const taskId = action.params?.taskId;
-        return !taskId || allTaskIds.has(taskId);
-    }));
-}
-
-/** Remove draft attachments for deleted tasks. */
-async function cleanDraftAttachments(allTaskIds: Set<string>): Promise<void> {
-    const keys = await dbGetAllKeys(STORE_ATTACHMENTS);
-    const toDelete = keys.filter(key => !allTaskIds.has(key));
-    if (toDelete.length > 0) {
-        await dbDeleteKeys(STORE_ATTACHMENTS, toDelete);
-    }
+/** Remove queued work for one confirmed task; board absence never calls this. */
+async function cleanQueueForTask(projectId: string, taskId: string): Promise<void> {
+    await updateQueue(held => held.filter(action => !actionReferencesTask(action, projectId, taskId)));
 }
 
 /** Remove the editor records for files in projects that no longer exist: the buffer and the undo chain that
@@ -790,42 +807,39 @@ async function cleanExplorerRecordsByProject(allProjectIds: Set<string>): Promis
     }
 }
 
-/** Remove board cache entries for projects that no longer exist. */
+/** The project named by a board or per-task content cache key. */
+function boardCacheProject(key: string): string | null {
+    if (key.startsWith('board:')) return key.slice(6);
+    return taskContentCacheOwner(key)?.projectId ?? null;
+}
+
 async function cleanBoardCacheByProject(allProjectIds: Set<string>): Promise<void> {
     const keys = await dbGetAllKeys(STORE_BOARD_CACHE);
     const toDelete = keys.filter(key => {
-        if (key === 'projects' || key === 'config') return false;
-        if (key.startsWith('board:')) {
-            const projectId = key.slice(6);
-            return !allProjectIds.has(projectId);
-        }
-        return false;
+        const projectId = boardCacheProject(key);
+        return projectId !== null && !allProjectIds.has(projectId);
     });
     if (toDelete.length > 0) {
         await dbDeleteKeys(STORE_BOARD_CACHE, toDelete);
     }
 }
 
-/** Remove stale message/diff cache entries for a specific project.
- * Only touches `messages:`/`message-full:`/`diff:` keys whose project part matches `projectId`,
- * and only removes those whose task ID no longer exists in the current project's board.
- * Other projects' caches are left untouched. */
-async function cleanTaskContentCache(allTaskIds: Set<string>, projectId: string): Promise<void> {
+const TASK_CONTENT_CACHE_TYPES = new Set(['messages', 'message-full', 'diff', 'done-stats', 'queued-failed']);
+
+function taskContentCacheOwner(key: string): { projectId: string; taskId: string } | null {
+    const parts = key.split(':');
+    if (parts.length < 3 || !TASK_CONTENT_CACHE_TYPES.has(parts[0])) return null;
+    return { projectId: parts[1], taskId: parts[2] };
+}
+
+/** Remove content caches for one confirmed-deleted task. */
+async function cleanTaskContentCacheForTask(projectId: string, taskId: string): Promise<void> {
     const keys = await dbGetAllKeys(STORE_BOARD_CACHE);
     const toDelete = keys.filter(key => {
-        const parts = key.split(':');
-        // 'diff:<pid>:<tid>', 'diff:<pid>:<tid>:<headSHA>', 'done-stats:<pid>:<tid>' and
-        // 'queued-failed:<pid>:<tid>' all carry the task id at parts[2] and are swept when the task
-        // disappears.
-        if (parts[0] !== 'messages' && parts[0] !== 'message-full' && parts[0] !== 'diff'
-            && parts[0] !== 'done-stats' && parts[0] !== 'queued-failed') return false;
-        if (parts[1] !== projectId) return false; // only current project
-        const taskId = parts[2];
-        return !allTaskIds.has(taskId);
+        const owner = taskContentCacheOwner(key);
+        return owner?.projectId === projectId && owner.taskId === taskId;
     });
-    if (toDelete.length > 0) {
-        await dbDeleteKeys(STORE_BOARD_CACHE, toDelete);
-    }
+    if (toDelete.length > 0) await dbDeleteKeys(STORE_BOARD_CACHE, toDelete);
 }
 
 // ─── Board cache (IndexedDB: board-cache store) ─────────────────────────────
@@ -1017,20 +1031,23 @@ export async function forgetTaskExplorer(
 }
 
 /**
- * Forget the explorer records of tasks this project's board no longer holds — deleted here or in another
- * browser. A task sitting in Done is still on the board, and is not this rule's.
+ * Forget persisted records after the server confirms deletion. Board absence is not evidence:
+ * queued writes and pending files stay until then.
  */
-export async function pruneTaskExplorerRecords(
+export async function forgetDeletedTask(
     projectId: string,
-    liveTaskIds: ReadonlySet<string>,
+    taskId: string,
     options: ForgetTaskExplorer = {},
 ): Promise<void> {
-    const prefix = `${projectId}${TASK_KEY_SEP}`;
-    const gone = (await dbGetAllKeys(STORE_EDITOR_TABS))
-        .filter(key => key.startsWith(prefix))
-        .map(key => key.slice(prefix.length))
-        .filter(taskId => !liveTaskIds.has(taskId));
-    for (const taskId of gone) await forgetTaskExplorer(projectId, taskId, options);
+    await Promise.all([
+        dbDelete(STORE_DRAFTS, taskId),
+        dbDelete(STORE_ATTACHMENTS, taskId),
+        forgetCollapsedTask(taskId),
+        cleanTaskContentCacheForTask(projectId, taskId),
+        forgetTaskExplorer(projectId, taskId, options),
+        clearPendingCreateFilesForTask(taskId),
+        cleanQueueForTask(projectId, taskId),
+    ]);
 }
 
 // ─── Sign-out ────────────────────────────────────────────────────────────────

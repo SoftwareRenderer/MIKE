@@ -105,7 +105,9 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
 - Inbound WebSocket frames use the `stream.AppStreamMessage` structure (`Data` is a `jsontext.Value`).
 - **Outbound** frames are sent as flat maps built where they're broadcast, with no shared envelope struct in
   Go. A `task_event` carries `task_id`/`event` beside `data`, so the client reads `msg.task_id`, **not**
-  `msg.data.task_id`.
+  `msg.data.task_id`. A `task_deleted` frame carries both `project_id` and `task_id` and is broadcast to
+  every connected client, including clients viewing another project. The project scope lets each client
+  clean storage without guessing when several project subscriptions overlap.
 - `tool_result` carries `bytes_written` only after a successful `write_file`, using the count returned by
   the writer after the atomic write lands. The same field is persisted in the tool-call row's result JSON.
   `tool_progress` never carries a write count; failed and interrupted calls omit it, while a confirmed
