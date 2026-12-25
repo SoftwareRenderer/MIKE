@@ -220,6 +220,16 @@ func TestPrepareMergeConflictTurn_CarriesWhatReviewWasTold(t *testing.T) {
 		t.Fatalf("assistant row: %v", err)
 	}
 	if err := s.CreateTaskMessage(&types.TaskMessage{
+		ID: "tc-edit", TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID,
+		Role:           "tool_call",
+		AssistantMsgID: "as-1",
+		ToolCalls:      `{"tool_id":"c0","tool_name":"edit_file","raw_args":"{\"path\":\"src/a.go\"}"}`,
+		ToolResult:     `{"output":"Edited src/a.go","success":true}`,
+		CreatedAt:      time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("edit row: %v", err)
+	}
+	if err := s.CreateTaskMessage(&types.TaskMessage{
 		ID: "tc-1", TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID,
 		Role:           "tool_call",
 		AssistantMsgID: "as-1",
