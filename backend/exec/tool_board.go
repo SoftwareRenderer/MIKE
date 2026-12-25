@@ -274,7 +274,7 @@ func (r *toolRunner) handleEditTask(args map[string]any, currentTask *types.Task
 		target.Prompt = prompt
 	}
 
-	if err := r.store.UpdateTask(target); err != nil {
+	if err := r.store.UpdateTaskPreservingBranch(target); err != nil {
 		return "", fmt.Errorf("failed to update task: %w", err)
 	}
 

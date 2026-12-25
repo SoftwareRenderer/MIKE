@@ -2,7 +2,6 @@ package types
 
 import (
 	"regexp"
-	"strconv"
 	"strings"
 )
 
@@ -16,12 +15,10 @@ const TaskBranchPrefix = "task/"
 // TaskBranchPrefix inside MaxBranchName.
 const branchSlugMaxLen = MaxBranchName - len(TaskBranchPrefix)
 
-// TaskBranchSuffixLen is the length of the random tail a task branch carries when the name it wanted was
-// already taken (task/<slug>-<random6>). exec writes it; taskBranchTailedRe and TaskBranchSlugPrefix read
-// the tailed and the tail-less shape.
+// TaskBranchSuffixLen is the length of the random tail appended to a collision name.
 const TaskBranchSuffixLen = 6
 
-// taskBranchSuffixChars is the alphabet of the random tail, exactly the charset taskBranchTailedRe parses.
+// taskBranchSuffixChars is the alphabet accepted by IsValidTaskBranchTail.
 const taskBranchSuffixChars = "abcdefghijklmnopqrstuvwxyz0123456789"
 
 // RandomTaskBranchSuffix is the tail freeBranchName appends when the name a task wanted was already taken.
@@ -31,6 +28,83 @@ func RandomTaskBranchSuffix() string {
 		b[i] = taskBranchSuffixChars[secureIndex(len(taskBranchSuffixChars))]
 	}
 	return string(b)
+}
+
+// IsValidTaskBranchTail reports whether tail has the shape MIKE appends to a collision name.
+func IsValidTaskBranchTail(tail string) bool {
+	if len(tail) != TaskBranchSuffixLen {
+		return false
+	}
+	for _, r := range tail {
+		if !strings.ContainsRune(taskBranchSuffixChars, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// TaskBranchBases returns owned branch names in recovery priority order.
+// The title slug is a legacy recovery candidate, not a rename target.
+func TaskBranchBases(task *Task) []string {
+	if task == nil {
+		return nil
+	}
+	var bases []string
+	seen := make(map[string]bool)
+	add := func(branch string) {
+		if !strings.HasPrefix(branch, TaskBranchPrefix) || seen[branch] || ValidateBranchName(branch) != nil {
+			return
+		}
+		seen[branch] = true
+		bases = append(bases, branch)
+	}
+	add(task.Branch)
+	if task.BranchName != "" {
+		add(TaskBranchPrefix + task.BranchName)
+	}
+	add(TaskBranchPrefix + task.ID)
+	if slug := SlugifyBranchName(task.Title); slug != "" {
+		add(TaskBranchPrefix + slug)
+	}
+	return bases
+}
+
+// TaskBranchMatchesBase reports whether branch is base itself or base plus MIKE's validated collision tail.
+func TaskBranchMatchesBase(branch, base string) bool {
+	if branch == base {
+		return true
+	}
+	prefix := base + "-"
+	if !strings.HasPrefix(branch, prefix) {
+		return false
+	}
+	return IsValidTaskBranchTail(strings.TrimPrefix(branch, prefix))
+}
+
+// TaskBranchRenameRelated reports whether two rows describe the same task branch.
+// An unrelated explicit branch is not rename evidence.
+func TaskBranchRenameRelated(old, current *Task) bool {
+	if old == nil || current == nil || old.Branch == "" || current.Branch == "" {
+		return false
+	}
+	if old.Branch == current.Branch {
+		return true
+	}
+	for _, base := range TaskBranchBases(current) {
+		if TaskBranchMatchesBase(old.Branch, base) {
+			return true
+		}
+	}
+	for _, base := range TaskBranchBases(old) {
+		// Ignore a model-named base unless the old branch carried that name or its collision tail.
+		if base == TaskBranchPrefix+old.BranchName && old.Branch != base && !TaskBranchMatchesBase(old.Branch, base) {
+			continue
+		}
+		if TaskBranchMatchesBase(current.Branch, base) {
+			return true
+		}
+	}
+	return false
 }
 
 // BranchNameMaxWords is the longest name a model may choose for a task's branch. The same constant fills
@@ -71,9 +145,7 @@ func SlugifyBranchName(title string) string {
 	return Slugify(title, branchSlugMaxLen)
 }
 
-// branchNameBodyRe is the shape Slugify leaves behind: lowercase letters and digits in hyphen-joined
-// runs. It is the shape BranchNameSlug accepts and the shape TaskBranchSlugPrefix recognizes, so the
-// judge and the parser cannot drift apart.
+// branchNameBodyRe is the slug shape accepted by BranchNameSlug.
 var branchNameBodyRe = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // BranchNameSlug judges one line of a model's answer as the name for a task's branch, and returns the slug or
@@ -91,26 +163,4 @@ func BranchNameSlug(line string) string {
 		return "" // the empty slug fails the shape too
 	}
 	return slug
-}
-
-// taskBranchTailedRe matches a task branch carrying its random tail: task/<slug>-<random>.
-var taskBranchTailedRe = regexp.MustCompile(
-	`^(` + regexp.QuoteMeta(TaskBranchPrefix) + `.+)-[a-z0-9]{` + strconv.Itoa(TaskBranchSuffixLen) + `}$`,
-)
-
-// TaskBranchSlugPrefix returns the slug prefix ("task/<slug>-") of a branch MIKE named, or "" when the branch
-// holds nothing a slug can hold. It answers for both shapes the writer emits, with and without the tail.
-//
-// A name is judged by its shape, not by which task wrote it: a bare task/<taskID> is the shape of a
-// tail-less slug and is read as one. That keeps one branch the sweep did not need to keep; the other reading
-// would delete a live task's work.
-func TaskBranchSlugPrefix(branch string) string {
-	if m := taskBranchTailedRe.FindStringSubmatch(branch); len(m) >= 2 {
-		return m[1] + "-"
-	}
-	body := strings.TrimPrefix(branch, TaskBranchPrefix)
-	if body == branch || !branchNameBodyRe.MatchString(body) {
-		return ""
-	}
-	return branch + "-"
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,9 +17,15 @@ import (
 	"mike/backend/stream"
 	"mike/backend/types"
 
+	"mike/pkg/keylock"
 	"mike/pkg/logging"
 	"mike/pkg/subproc"
 )
+
+// projectBranchLocks serializes branch renames and delivery within a project.
+type projectBranchLocks struct{ keylock.Table }
+
+const branchOperationTryLockWait = 10 * time.Millisecond
 
 // mergeOrchestrator owns what happens to a task's commits after a turn ends: branch, merge, commit
 // message, and the commit of a finished conflict resolution.
@@ -37,6 +42,7 @@ type mergeOrchestrator struct {
 	lockWorktree func(taskID string) func()
 	// The same table, asked without waiting; branch_name.go is the only caller.
 	tryLockWorktree func(taskID string) (func(), bool)
+	branchMu        projectBranchLocks
 	storeTask       func(*types.Task, string) error
 	// Diff stats are the watcher's concern, not a merge's.
 	broadcastDiffStats func(projectID, taskID string)
@@ -70,7 +76,7 @@ func (te *TaskExecutor) newMergeOrchestrator() *mergeOrchestrator {
 		commitQueue:        te.commitQueue,
 		lockWorktree:       te.LockWorktree,
 		tryLockWorktree:    te.TryLockWorktree,
-		storeTask:          te.storeTask,
+		storeTask:          te.storeTaskBranch,
 		broadcastDiffStats: te.broadcastParentDiffStats,
 		utilityTarget:      te.utilityTarget,
 		chatCompletion:     te.ChatCompletion,
@@ -168,12 +174,22 @@ func (m *mergeOrchestrator) EnsureParentBranch(projectID string, parent *types.T
 	if err != nil {
 		return fmt.Errorf("get project: %w", err)
 	}
+	release := m.branchMu.Lock(projectID)
+	defer release()
+	return m.ensureParentBranchLocked(projectID, project, parent)
+}
 
+func (m *mergeOrchestrator) ensureParentBranchLocked(projectID string, project *types.Project, parent *types.Task) error {
 	if parent.Branch != "" {
-		if m.branchExists(projectID, parent.Branch) {
+		branch, err := m.resolveExistingBranchLocked(project, parent)
+		if err != nil {
+			return err
+		}
+		if branch != "" {
+			parent.Branch = branch
 			return nil
 		}
-		// Create it from HEAD so the stored name becomes valid again.
+		// Recreate a missing parent branch from HEAD when recovery fails.
 		cmd := git.Command("", "-C", project.Path, "branch", parent.Branch, "HEAD")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			logging.For(logging.Merge).With(logging.TaskID, parent.ID).Warnf("branch %q missing in git, create failed: %s", parent.Branch, string(out))
@@ -227,57 +243,13 @@ func (m *mergeOrchestrator) branchExists(projectID, branchName string) bool {
 	return err == nil
 }
 
-// recoverMissingBranch returns a stale branch sharing the missing branch's slug, or "".
+// recoverMissingBranch returns an owned recovery candidate and logs recovery errors.
 func (m *mergeOrchestrator) recoverMissingBranch(projectID, taskID, missingBranch string) string {
-	slugPrefix := types.TaskBranchSlugPrefix(missingBranch)
-	if slugPrefix == "" {
-		return ""
-	}
-
-	branches, err := m.worktreeMgr.ListProjectBranches(projectID, slugPrefix)
+	recovered, err := m.recoverOwnedBranch(projectID, taskID, missingBranch)
 	if err != nil {
+		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("could not reconcile missing branch %q: %v", missingBranch, err)
 		return ""
 	}
-
-	var matches []string
-	for _, b := range branches {
-		if b != missingBranch {
-			matches = append(matches, b)
-		}
-	}
-	if len(matches) == 0 {
-		return ""
-	}
-
-	// Most recent commit decides among several matches.
-	var recovered string
-	if len(matches) == 1 {
-		recovered = matches[0]
-	} else {
-		var latestTime time.Time
-		for _, b := range matches {
-			tsOut, err := m.worktreeMgr.GitRunInProjectOutput(projectID, "log", "-1", "--format=%ct", b)
-			if err != nil {
-				continue
-			}
-			if ts, err := strconv.ParseInt(strings.TrimSpace(tsOut), 10, 64); err == nil {
-				t := time.Unix(ts, 0)
-				if t.After(latestTime) {
-					latestTime = t
-					recovered = b
-				}
-			}
-		}
-		if recovered == "" {
-			recovered = matches[0]
-		}
-	}
-
-	if err := m.store.SetTaskBranch(taskID, projectID, recovered); err != nil {
-		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("failed to update branch from %q to %q: %v", missingBranch, recovered, err)
-		return ""
-	}
-	logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("recovered missing branch %q → %q", missingBranch, recovered)
 	return recovered
 }
 
@@ -300,9 +272,31 @@ func (m *mergeOrchestrator) logSystemMessage(taskID, threadID, severity, content
 // ResolveMergeTarget answers where the task's work lands: child tasks merge into their parent's branch, root
 // tasks into base_ref or the project's origin branch.
 func (m *mergeOrchestrator) ResolveMergeTarget(projectID string, task *types.Task) string {
+	return m.resolveMergeTarget(projectID, task, false)
+}
+
+func (m *mergeOrchestrator) resolveMergeTargetLocked(projectID string, task *types.Task) string {
+	return m.resolveMergeTarget(projectID, task, true)
+}
+
+func (m *mergeOrchestrator) resolveMergeTarget(projectID string, task *types.Task, locked bool) string {
 	if task.ParentTaskID != "" {
 		// mergeInto creates the parent's branch on demand, so the child's own base_ref is never its target.
 		if parent, err := m.store.TaskByID(task.ParentTaskID); err == nil && parent.Branch != "" {
+			var resolved string
+			var resolveErr error
+			if locked {
+				var project *types.Project
+				project, err = m.store.Project(projectID)
+				if err == nil {
+					resolved, resolveErr = m.resolveExistingBranchLocked(project, parent)
+				}
+			} else {
+				resolved, resolveErr = m.resolveExistingBranch(projectID, parent)
+			}
+			if resolveErr == nil && resolved != "" {
+				return resolved
+			}
 			return parent.Branch
 		}
 	} else if task.BaseRef != "" {
@@ -544,15 +538,14 @@ func (m *mergeOrchestrator) CommitAndMerge(projectID, taskID, worktreePath, comm
 	return nil
 }
 
-// branchToDeliver answers which branch of the task holds the work this call was asked to deliver, and why
-// none does. Every caller arrives because the person's click or the task's own setting asked for the work to
-// land, so "nothing" is an answer they can act on, never a delivery that quietly succeeded — and a stale
-// branch under the same slug is tried before that answer is given.
-//
-// A git that refused to read the project's folder is the other failure, and is never read as an absent
-// branch: see GitNamesNothing.
-func (m *mergeOrchestrator) branchToDeliver(project *types.Project, taskID string, task *types.Task) (string, error) {
-	branch := task.Branch
+// branchToDeliverLocked resolves the task's current branch under the project branch lock.
+// GitNamesNothing distinguishes a missing ref from other git failures.
+func (m *mergeOrchestrator) branchToDeliverLocked(project *types.Project, taskID string, task *types.Task) (string, error) {
+	current, stale, reconcile, err := m.store.ReloadTaskBranchCopy(project.ID, taskID, task)
+	if err != nil {
+		return "", mergeFault("read the task branch", err)
+	}
+	branch := current.Branch
 	if branch == "" {
 		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("no task branch set, so nothing can be delivered")
 		return "", errs.Conflict("this task has no branch yet, so there is nothing to deliver")
@@ -563,13 +556,31 @@ func (m *mergeOrchestrator) branchToDeliver(project *types.Project, taskID strin
 		if !git.GitNamesNothing(string(out)) {
 			return "", gitFault(fmt.Sprintf("read the task branch %s", branch), string(out), err)
 		}
-		if recovered := m.recoverMissingBranch(project.ID, taskID, branch); recovered != "" {
-			branch = recovered
-		}
-		if !m.branchExists(project.ID, branch) {
+		if !reconcile {
 			logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("branch %q is no longer a commit: %s", branch, strings.TrimSpace(string(out)))
 			return "", errs.Conflict(fmt.Sprintf("branch %s no longer exists, so this task has nothing to deliver", branch))
 		}
+		if recovered := m.recoverMissingBranch(project.ID, taskID, branch); recovered != "" {
+			branch = recovered
+			current, err = m.store.Task(project.ID, taskID)
+			if err != nil {
+				return "", mergeFault("reload the recovered task branch", err)
+			}
+			if task != nil {
+				*task = *current
+			}
+			branch = current.Branch
+		}
+		if branch == "" || !m.branchExists(project.ID, branch) {
+			logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("branch %q is no longer a commit: %s", branch, strings.TrimSpace(string(out)))
+			return "", errs.Conflict(fmt.Sprintf("branch %s no longer exists, so this task has nothing to deliver", branch))
+		}
+	} else if reconcile {
+		current, err = m.reconcileTaskBranch(project.ID, taskID, branch, stale, task)
+		if err != nil {
+			return "", mergeFault("reconcile the task branch", err)
+		}
+		branch = current.Branch
 	}
 	return branch, nil
 }
@@ -585,18 +596,30 @@ func (m *mergeOrchestrator) MergeBranch(projectID, taskID string, task *types.Ta
 // mergeBranch is MergeBranch. republish=false is for a branch the ancestor walk merges up: that walk publishes
 // the topmost branch itself.
 func (m *mergeOrchestrator) mergeBranch(projectID, taskID string, task *types.Task, republish bool) error {
+	release := m.branchMu.Lock(projectID)
+	defer release()
+	return m.mergeBranchLocked(projectID, taskID, task, republish)
+}
+
+func (m *mergeOrchestrator) mergeBranchLocked(projectID, taskID string, task *types.Task, republish bool) error {
 	project, err := m.store.Project(projectID)
 	if err != nil {
 		return mergeFault("read the project", err)
+	}
+	if task == nil {
+		task, err = m.store.Task(projectID, taskID)
+		if err != nil {
+			return mergeFault("read the task", err)
+		}
 	}
 
 	// One place decides merge or publish, so the click, the end of a run and the turn that finishes a
 	// conflict cannot disagree about it.
 	if m.pushesInsteadOfMerge(project, task) {
-		return m.PushBranch(projectID, taskID, task, project)
+		return m.pushBranchLocked(projectID, taskID, task, project)
 	}
 
-	taskBranch, err := m.branchToDeliver(project, taskID, task)
+	taskBranch, err := m.branchToDeliverLocked(project, taskID, task)
 	if err != nil {
 		return err
 	}
@@ -614,7 +637,7 @@ func (m *mergeOrchestrator) mergeBranch(projectID, taskID string, task *types.Ta
 		}
 		if parent.Branch == "" {
 			logging.For(logging.Merge).With(logging.TaskID, taskID).Infof("parent %s has no branch, creating it now", parent.ID)
-			if err := m.EnsureParentBranch(projectID, parent); err != nil {
+			if err := m.ensureParentBranchLocked(projectID, project, parent); err != nil {
 				logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("failed to create parent branch: %v, aborting merge", err)
 				m.logSystemMessage(taskID, task.CurrentThreadID, "error",
 					fmt.Sprintf("Error: could not create branch for parent task %q — merge aborted: %v", parent.Title, err))
@@ -654,7 +677,7 @@ func (m *mergeOrchestrator) mergeBranch(projectID, taskID string, task *types.Ta
 			targetBranch = parent.Branch
 		}
 	} else {
-		targetBranch = m.ResolveMergeTarget(projectID, task)
+		targetBranch = m.resolveMergeTargetLocked(projectID, task)
 		if targetBranch == "" {
 			var err error
 			targetBranch, err = m.worktreeMgr.GitRunInProjectOutput(projectID, "rev-parse", "--abbrev-ref", "HEAD")

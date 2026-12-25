@@ -7,12 +7,22 @@ import { tick } from 'svelte';
 
 // The collapsed record is `stores/__tests__/expanded-tasks.unit.svelte.ts`'s subject. Nothing is ever
 // found here, so a mount starts with every parent expanded and `persist` is only watched, not read.
-vi.mock('$lib/storage', () => ({
-    saveCollapsedTasks: vi.fn(async () => {}),
-    pruneCollapsedTasks: vi.fn(async () => new Set<string>()),
-    loadAppSetting: vi.fn(async () => undefined),
-    saveAppSetting: vi.fn(async () => {}),
-}));
+vi.mock('$lib/storage', () => {
+    const loadCollapsedTasks = vi.fn(async () => new Set<string>());
+    const saveCollapsedTasks = vi.fn(async (_ids: Set<string>) => {});
+    return {
+        loadCollapsedTasks,
+        saveCollapsedTasks,
+        updateCollapsedTasks: vi.fn(async (change: (collapsed: Set<string>) => void) => {
+            const collapsed = await loadCollapsedTasks();
+            change(collapsed);
+            await saveCollapsedTasks(collapsed);
+            return collapsed;
+        }),
+        loadAppSetting: vi.fn(async () => undefined),
+        saveAppSetting: vi.fn(async () => {}),
+    };
+});
 
 import Probe from './SubtaskHierarchyProbe.svelte';
 import { expandedTasksStore } from '$lib/stores/expanded-tasks.svelte';
@@ -87,7 +97,7 @@ afterEach(cleanup);
 
 beforeEach(() => {
     vi.clearAllMocks();
-    (storage.pruneCollapsedTasks as any).mockResolvedValue(new Set<string>());
+    (storage.loadCollapsedTasks as any).mockResolvedValue(new Set<string>());
 });
 
 describe('useSubtaskHierarchy recursive expand/collapse', () => {

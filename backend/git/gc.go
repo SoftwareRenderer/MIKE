@@ -122,14 +122,14 @@ func (wm *WorktreeManager) GarbageCollect(dryRun bool) (int, error) {
 			logging.For(logging.Worktree).Infof("skipping project %s this round: a worktree operation holds the lock", p.Name)
 			continue
 		}
-		keepPrefixes := taskBranchKeepSet(wm.store, p.ID)
+		keepNames := taskBranchKeepSet(wm.store, p.ID)
 		branches, err := wm.listBranchNames(p.Path, types.TaskBranchPrefix)
 		if err != nil {
 			continue
 		}
 		for _, branch := range branches {
 			taskID := strings.TrimPrefix(branch, types.TaskBranchPrefix)
-			if !activeSet[taskID] && !activeBranchSet[branch] && !keepPrefixes[types.TaskBranchSlugPrefix(branch)] {
+			if !activeSet[taskID] && !activeBranchSet[branch] && !taskBranchKept(branch, keepNames) {
 				if dryRun {
 					logging.For(logging.Worktree).Infof("would delete orphaned branch %s in project %s", branch, p.Name)
 				} else {
@@ -215,7 +215,7 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 	}
 	activeTaskSet := setOf(activeTaskIDs)
 	activeBranchSet, activeThreadSet := wm.liveBranchAndThreadRefs()
-	keepPrefixes := taskBranchKeepSet(wm.store, projectID)
+	keepNames := taskBranchKeepSet(wm.store, projectID)
 
 	// Prune before listing: a branch a registration still holds is one git refuses to delete
 	// (RemoveWorktree). The prune takes the lock CreateWorktree takes, as in GarbageCollect.
@@ -232,7 +232,7 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 	if branches, err := wm.listBranchNames(project.Path, types.TaskBranchPrefix); err == nil {
 		for _, branch := range branches {
 			taskID := strings.TrimPrefix(branch, types.TaskBranchPrefix)
-			if !activeTaskSet[taskID] && !activeBranchSet[branch] && !keepPrefixes[types.TaskBranchSlugPrefix(branch)] {
+			if !activeTaskSet[taskID] && !activeBranchSet[branch] && !taskBranchKept(branch, keepNames) {
 				logging.For(logging.Worktree).Infof("deleting orphaned branch %s in project %s", branch, project.Name)
 				if wm.deleteBranch(project.Path, branch) == nil {
 					removed++
@@ -260,11 +260,8 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 	return removed
 }
 
-// taskBranchKeepSet returns the slug prefixes of the names a project's live tasks own, which both branch
-// sweeps must keep. A task's own branch and the name its model chose are the two a sweep can otherwise lose:
-// a fork that took the active slot leaves the Main branch in git with no row naming it, and a model's name is
-// not derivable from the title. The title slug stays because branches written before the branch_name column
-// carry that shape.
+// taskBranchKeepSet returns live task branch names for exact and collision-tail matching.
+// GC must use exact names and validated collision tails, not an ambiguous slug parse.
 func taskBranchKeepSet(store *store.Store, projectID string) map[string]bool {
 	set := make(map[string]bool)
 	tasks, err := store.TasksByProject(projectID)
@@ -272,14 +269,33 @@ func taskBranchKeepSet(store *store.Store, projectID string) map[string]bool {
 		return set
 	}
 	for i := range tasks {
-		for _, name := range []string{tasks[i].Branch, types.TaskBranchPrefix + tasks[i].BranchName} {
-			if prefix := types.TaskBranchSlugPrefix(name); prefix != "" {
-				set[prefix] = true
+		for _, name := range []string{
+			tasks[i].Branch,
+			types.TaskBranchPrefix + tasks[i].ID,
+			types.TaskBranchPrefix + tasks[i].BranchName,
+			types.TaskBranchPrefix + types.SlugifyBranchName(tasks[i].Title),
+		} {
+			if !strings.HasPrefix(name, types.TaskBranchPrefix) || name == types.TaskBranchPrefix {
+				continue
 			}
-		}
-		if slug := types.SlugifyBranchName(tasks[i].Title); slug != "" {
-			set[types.TaskBranchPrefix+slug+"-"] = true
+			set[name] = true
 		}
 	}
 	return set
+}
+
+func taskBranchKept(branch string, names map[string]bool) bool {
+	for name := range names {
+		if branch == name {
+			return true
+		}
+		prefix := name + "-"
+		if !strings.HasPrefix(branch, prefix) {
+			continue
+		}
+		if types.IsValidTaskBranchTail(strings.TrimPrefix(branch, prefix)) {
+			return true
+		}
+	}
+	return false
 }

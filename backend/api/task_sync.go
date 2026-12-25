@@ -12,7 +12,8 @@ type taskSyncResponse struct {
 	ExecutionState   types.ExecutionState `json:"execution_state"`
 	Summarizing      bool                 `json:"summarizing"`
 	HasMergeConflict bool                 `json:"has_merge_conflict"`
-	// BranchTip is what a done task's diff is computed against.
+	// Branch and BranchTip invalidate held views after a rename or commit.
+	Branch    string    `json:"branch"`
 	BranchTip string    `json:"branch_tip,omitempty"`
 	UpdatedAt time.Time `json:"updated_at"`
 	// A thread switch replaces a screen's whole window.
@@ -50,6 +51,7 @@ func (h *TaskHandler) syncDigest(task *types.Task) (taskSyncResponse, error) {
 		ExecutionState:   task.ExecutionState,
 		Summarizing:      task.Summarizing,
 		HasMergeConflict: task.HasMergeConflict,
+		Branch:           task.Branch,
 		BranchTip:        task.BranchTip,
 		UpdatedAt:        task.UpdatedAt,
 		Thread:           task.CurrentThreadID,

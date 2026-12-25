@@ -671,7 +671,7 @@ func (te *TaskExecutor) InitTask(projectID, taskID string) (*types.Task, error) 
 	te.pinBaselineAndWatch(projectID, task)
 
 	task.UpdatedAt = time.Now().UTC()
-	if err := te.storeTask(task, projectID); err != nil {
+	if err := te.storeTaskBranch(task, projectID); err != nil {
 		return nil, fmt.Errorf("update task: %w", err)
 	}
 

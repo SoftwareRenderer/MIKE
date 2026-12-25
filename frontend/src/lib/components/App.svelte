@@ -15,7 +15,7 @@
     import { diffStatsStore } from '$lib/stores/diff-stats.svelte';
     import { commitQueueStore } from '$lib/stores/commit-queue.svelte';
     import { taskEventStore } from '$lib/stores/task-events.svelte';
-    import { getProjects, getCachedProjects, CloneFailure, getCachedConfig, getBoard, getConfig, deleteProject, createProject, createProjectFolder, cloneProject, createAppStream, getProjectCounts, setOfflineStatus, loadQueue, flushQueueNow, adoptQueue, onQueueFlushed, waitForFlush, applyQueuedActionsToBoard, isFromCache, initTask, updateTask, getDroppedActions, enqueueAction } from '$lib/api';
+    import { getProjects, getCachedProjects, CloneFailure, getCachedConfig, getBoard, getConfig, deleteProject, createProject, createProjectFolder, cloneProject, createAppStream, getProjectCounts, setOfflineStatus, getOfflineStatus, loadQueue, flushQueueNow, adoptQueue, onQueueFlushed, waitForFlush, applyQueuedActionsToBoard, isFromCache, initTask, updateTask, getDroppedActions, enqueueAction } from '$lib/api';
     import { reconnectBanner } from '$lib/services/reconnect-banner.svelte';
     import { sessionBoot } from '$lib/services/session-boot.svelte';
     import { repoNameFromGitUrl } from '$lib/utils/repo-name';
@@ -27,8 +27,10 @@
     import { urlRouter } from '$lib/services/url-router.svelte';
     import { reviewNotifier } from '$lib/services/review-notifications.svelte';
     import { explorerRecords } from '$lib/services/explorer-records';
+    import { configureTaskDeletion, cleanupDeletedTask } from '$lib/services/task-deletion';
+    import { openExplorerPaths } from '$lib/services/explorer-core.svelte';
     import { confirmDiscardUnsavedEdits } from '$lib/services/unsaved-edits';
-    import { getBoardCache, getBoardCacheEntry, boardCacheKey, doneStatsCacheKey, setBoardCache, removeBoardCache, loadAppSetting, saveAppSetting } from '$lib/storage';
+    import { getBoardCache, getBoardCacheEntry, boardCacheKey, doneStatsCacheKey, setBoardCache, removeBoardCache, loadAppSetting, saveAppSetting, gc, editorRecordRoots } from '$lib/storage';
     import { flushBoardMirror, mirrorBoard } from '$lib/services/board-mirror';
     import { useIsMobile } from '$lib/composables/use-is-mobile.svelte';
     import { useKeyboardShortcuts } from '$lib/composables/use-keyboard-shortcuts.svelte';
@@ -112,6 +114,8 @@
     // The screen holds no copy of this: the store is the collapsed state, and a write below goes to it.
     let collapsed = $derived(appStore.sidebarCollapsed);
     let appStream: ReturnType<typeof createAppStream> | null = $state(null);
+    let currentBoardSource: 'live' | 'mirror' | null = $state(null);
+    let taskDeletionTail: Promise<void> = Promise.resolve();
     let visibilityRetryTimer: ReturnType<typeof setTimeout> | null = null; // retry refresh after network stabilizes
 
     /**
@@ -124,6 +128,7 @@
      */
     function applyBoard(board: BoardData, projectId: string, source: 'live' | 'mirror'): boolean {
         if (!board || appStore.selectedProject?.id !== projectId) return false;
+        currentBoardSource = source;
         if (source === 'live') {
             mirrorBoard(projectId, board);
             reconnectBanner.lastSyncedAt = Date.now();
@@ -133,6 +138,15 @@
         const withQueue = applyQueuedActionsToBoard(board.tasks || [], projectId);
         appStore.board = { ...board, tasks: withQueue };
         return true;
+    }
+
+    /** Sweep project-scoped records from an authoritative, non-empty project list. */
+    function sweepDeletedProjects(projects: Project[]): void {
+        const workspaceDir = appStore.config?.workspace_dir;
+        if (!workspaceDir || projects.length === 0) return;
+        const roots = editorRecordRoots(projects, workspaceDir);
+        const projectIds = new Set(projects.map(project => project.id));
+        void gc(roots.size ? roots : undefined, projectIds.size ? projectIds : undefined).catch(() => {});
     }
 
     /** A board the fetch answered from the mirror is a mirror landing: same age rule, same replay. */
@@ -147,8 +161,8 @@
     }
 
     $effect(() => {
-        // The board on screen tells the notifier which Review cards the person can already see, and the
-        // explorer janitor which tasks have finished or gone and so keep no open files.
+        // The board on screen tells the notifier which Review cards the person can already see. Only a
+        // live reading may drive the explorer janitor; a mirror can repeat stale statuses.
         const board = appStore.board;
         const projectId = appStore.selectedProject?.id;
         if (!board || !projectId) {
@@ -156,7 +170,7 @@
             return;
         }
         reviewNotifier.observeBoard(projectId, board.tasks || []);
-        explorerRecords.observeBoard(projectId, board.tasks || []);
+        if (currentBoardSource === 'live') explorerRecords.observeBoard(projectId, board.tasks || []);
     });
 
     $effect(() => {
@@ -500,31 +514,36 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
                     appStore.selectedTask = updatedTask;
                 }
             },
-            onTaskDeleted: (task_id: string) => {
-                // A frame naming a task this board never held belongs to another project; there is
-                // nothing here to take away.
-                if (appStore.tasks.some(t => t.id === task_id)) {
+            onTaskDeleted: (task_id: string, project_id?: string) => {
+                const selected = appStore.selectedProject;
+                const task = appStore.tasks.find(t => t.id === task_id);
+                // Do not infer project scope from a matching card in an unscoped frame.
+                const cleanupProjectId = project_id || undefined;
+                if (cleanupProjectId) {
+                    // Serialize cleanup and queue adoption so an older read cannot overwrite a newer queue.
+                    taskDeletionTail = taskDeletionTail.then(async () => {
+                        await cleanupDeletedTask(cleanupProjectId, task_id);
+                        await adoptQueue();
+                    }).catch(() => {});
+                    sandboxStatsStore.remove(task_id);
+                    diffStatsStore.remove(task_id);
+                }
+
+                const onCurrentBoard = !!selected && !!cleanupProjectId && !!task && selected.id === cleanupProjectId;
+                if (onCurrentBoard) {
                     removeTaskFromBoard(appStore, task_id);
-                    const project = appStore.selectedProject;
-                    if (project) {
-                        mirrorBoard(project.id, { tasks: appStore.tasks });
-                        reconnectBanner.lastSyncedAt = Date.now();
-                    }
+                    mirrorBoard(selected.id, { tasks: appStore.tasks });
+                    reconnectBanner.lastSyncedAt = Date.now();
                 }
-                sandboxStatsStore.remove(task_id);
-                sandboxNetworkStore.remove(task_id);
-                if (appStore.selectedTask && appStore.selectedTask.id === task_id) {
-                    clearTaskDetail();
-                }
-                diffStatsStore.remove(task_id);
-                const project = appStore.selectedProject;
-                if (project) {
-                    const key = `${project.id}:${task_id}`;
+                if (cleanupProjectId) sandboxNetworkStore.remove(task_id);
+                if (onCurrentBoard && appStore.selectedTask?.id === task_id) clearTaskDetail();
+                if (cleanupProjectId) {
+                    const key = `${cleanupProjectId}:${task_id}`;
                     if (doneStatsCache[key]) {
                         const next = { ...doneStatsCache };
                         delete next[key];
                         doneStatsCache = next;
-                        removeBoardCache(doneStatsCacheKey(project.id, task_id)).catch(() => {});
+                        removeBoardCache(doneStatsCacheKey(cleanupProjectId, task_id)).catch(() => {});
                     }
                 }
             },
@@ -632,6 +651,9 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             // Best-effort each: a server that answers one and not the other still paints what it can.
             const c = await configRead;
             if (c) appStore.config = c;
+            if (!mirrored && !isFromCache(projs)) {
+                sweepDeletedProjects(projs);
+            }
             const counts = await countsRead;
             if (counts) applyProjectCounts(counts);
         } catch (e) {
@@ -656,7 +678,13 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     });
 
     $effect(() => {
-        untrack(() => { void sessionBoot.boot(); });
+        untrack(() => {
+            configureTaskDeletion(() => ({
+                workspaceDir: appStore.config?.workspace_dir || '',
+                heldPaths: openExplorerPaths(),
+            }));
+            void sessionBoot.boot();
+        });
     });
 
     // What this window missed comes back over HTTP: the per-connection event buffer is gone once the
@@ -884,6 +912,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             // socket says nothing about whether the data arrived.
             const projs = await getProjects();
             appStore.projects = projs || [];
+            const projectsLive = !isFromCache(projs);
             let fromMirror = isFromCache(projs);
             const project = appStore.selectedProject;
             if (project) {
@@ -901,6 +930,9 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
             }
             const c = await getConfig();
             appStore.config = c;
+            if (projectsLive) {
+                sweepDeletedProjects(projs);
+            }
             fromMirror = fromMirror || isFromCache(c);
             sessionBoot.servingFromCache = fromMirror;
             if (!fromMirror) reconnectBanner.lastSyncedAt = Date.now();
@@ -1248,12 +1280,14 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         });
         if (!choice) return;
         try {
+            const offline = getOfflineStatus();
             await deleteProject(p.id, choice.deleteData
                 ? { delete_data: true, confirm_name: choice.confirmName }
                 : undefined);
             const index = appStore.projects.findIndex(x => x.id === p.id);
             appStore.projects = appStore.projects.filter(x => x.id !== p.id);
             const rest = appStore.projects;
+            if (!offline) sweepDeletedProjects(rest);
             clearTaskDetail();
             if (rest.length > 0) {
                 selectProject(rest[Math.min(Math.max(index, 0), rest.length - 1)]);

@@ -146,6 +146,9 @@ func TestEveryColumnCanBeGivenToAnOlderDatabase(t *testing.T) {
 		"task_diff_snapshots.base_commit": true, "task_diff_snapshots.branch_tip": true,
 		"task_diff_snapshots.stats_json": true, "task_diff_snapshots.diff_json": true,
 		"task_diff_snapshots.created_at": true,
+		"task_branch_renames.task_id":    true, "task_branch_renames.project_id": true,
+		"task_branch_renames.from_branch": true, "task_branch_renames.to_branch": true,
+		"task_branch_renames.created_at": true,
 	}
 	// fillsNULL holds the columns whose declaration gives SQLite nothing to fill an existing row with: the
 	// row gets NULL, so scanTask, scanProject, scanMessage and scanThread must read NULL for them.

@@ -68,6 +68,48 @@ func TestPUTTask_ABodyItCannotApplyIsRejectedWithoutPanicOrSilence(t *testing.T)
 	}
 }
 
+func TestPUTTaskBranchClearsPendingModelName(t *testing.T) {
+	h, s, _ := newTestTaskHandler(t)
+	setupTaskValidationProject(t, h, s)
+	if err := s.SetTaskBranchName("task-val-proj", "task-val-task", "chosen-name"); err != nil {
+		t.Fatalf("set pending model name: %v", err)
+	}
+	if err := s.CreateThread(&types.TaskThread{TaskID: "task-val-task", Name: "Main", GitBranch: "main"}); err != nil {
+		t.Fatalf("create Main thread: %v", err)
+	}
+	if err := s.CreateThread(&types.TaskThread{TaskID: "task-val-task", Name: "Fork", GitBranch: "thread/fork"}); err != nil {
+		t.Fatalf("create fork thread: %v", err)
+	}
+	rr := doTaskRequest(t, newTaskMux(h), http.MethodPut,
+		"/api/projects/task-val-proj/tasks/task-val-task", jsontext.Value(`{"branch":"feature/operator"}`))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("branch PUT: status %d body %s", rr.Code, rr.Body.String())
+	}
+	stored, err := s.Task("task-val-proj", "task-val-task")
+	if err != nil {
+		t.Fatalf("read stored task: %v", err)
+	}
+	if stored.Branch != "feature/operator" || stored.BranchName != "" {
+		t.Errorf("stored branch/name = %q/%q, want feature/operator and empty", stored.Branch, stored.BranchName)
+	}
+	threads, err := s.ThreadsByTask("task-val-task")
+	if err != nil {
+		t.Fatalf("read threads: %v", err)
+	}
+	for _, thread := range threads {
+		switch thread.Name {
+		case "Main":
+			if thread.GitBranch != "feature/operator" {
+				t.Errorf("Main branch = %q, want feature/operator", thread.GitBranch)
+			}
+		case "Fork":
+			if thread.GitBranch != "thread/fork" {
+				t.Errorf("fork branch = %q, want its own thread branch", thread.GitBranch)
+			}
+		}
+	}
+}
+
 func TestPUTTask_OnlyATitleEditClearsTheModelsMark(t *testing.T) {
 	h, s, _ := newTestTaskHandler(t)
 	setupTaskValidationProject(t, h, s)

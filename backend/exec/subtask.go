@@ -237,13 +237,15 @@ func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, origin StartOr
 
 	// The parent needs a branch to act as the subtask's merge target. This does not change the
 	// parent's status — it stays in its current column.
-	if parent.Branch == "" {
-		if err := te.merge.EnsureParentBranch(projectID, parent); err != nil {
-			return fmt.Errorf("ensure parent branch: %w", err)
-		}
-		parent, _ = te.store.TaskByID(subtask.ParentTaskID)
+	previousBranch := parent.Branch
+	if err := te.merge.EnsureParentBranch(projectID, parent); err != nil {
+		return fmt.Errorf("ensure parent branch: %w", err)
+	}
+	parent, _ = te.store.TaskByID(subtask.ParentTaskID)
+	if parent.Branch != previousBranch {
 		te.appStreamMgr.BroadcastTaskUpdated(projectID, parent)
-	} else {
+	}
+	if parent.Branch != "" {
 		// The stored branch may be stale, for example set before collision resolution, so sync it to
 		// the branch the worktree actually holds.
 		if parentWtPath, wtErr := te.worktreeMgr.WorktreePath(parent.ID); wtErr == nil {
@@ -253,7 +255,7 @@ func (te *TaskExecutor) StartSubtask(projectID, subtaskID string, origin StartOr
 					if actualBranch != "" && actualBranch != parent.Branch {
 						parent.Branch = actualBranch
 						parent.UpdatedAt = time.Now().UTC()
-						_ = te.storeTask(parent, projectID)
+						_ = te.storeTaskBranch(parent, projectID)
 						te.appStreamMgr.BroadcastTaskUpdated(projectID, parent)
 					}
 				}

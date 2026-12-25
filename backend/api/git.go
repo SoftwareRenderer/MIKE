@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io"
@@ -271,26 +272,36 @@ func (h *GitHandler) getOriginTip(path, branch string) string {
 type branchRef struct {
 	Name     string `json:"name"`
 	Worktree string `json:"worktree,omitempty"`
-	// TaskID is the task whose worktree holds this branch.
+	// TaskID is the task row or task-named thread that claims this branch.
 	TaskID string `json:"task_id,omitempty"`
 }
 
-// attachTaskIDs names the task whose row claims each branch, so a screen can offer the task for a branch
-// this checkout cannot take. A store failure leaves the rows unlabelled rather than failing the listing.
+// attachTaskIDs labels refs claimed by task rows or task-named threads.
+// A store failure leaves refs unlabelled.
 func attachTaskIDs(refs []branchRef, s *store.Store, projectID string) {
-	tasks, err := s.TasksByProject(projectID)
+	byBranch := make(map[string]string)
+	err := s.Query(`SELECT owner, branch FROM (
+		SELECT t.id AS owner, t.branch AS branch, 0 AS priority
+		FROM tasks t WHERE t.project_id = ? AND t.branch <> ''
+		UNION ALL
+		SELECT t.id, th.git_branch, 1
+		FROM tasks t JOIN task_threads th ON th.task_id = t.id
+		WHERE t.project_id = ? AND th.git_branch <> ''
+	) ORDER BY priority, owner, branch`, func(rows *sql.Rows) error {
+		for rows.Next() {
+			var owner, branch string
+			if err := rows.Scan(&owner, &branch); err != nil {
+				return err
+			}
+			if _, seen := byBranch[branch]; !seen {
+				byBranch[branch] = owner
+			}
+		}
+		return nil
+	}, projectID, projectID)
 	if err != nil {
 		logging.For(logging.Managers).Warnf("branches: task lookup for project %s failed: %v", projectID, err)
 		return
-	}
-	byBranch := make(map[string]string, len(tasks))
-	for _, task := range tasks {
-		if task.Branch == "" {
-			continue
-		}
-		if _, seen := byBranch[task.Branch]; !seen {
-			byBranch[task.Branch] = task.ID
-		}
 	}
 	for i := range refs {
 		refs[i].TaskID = byBranch[refs[i].Name]

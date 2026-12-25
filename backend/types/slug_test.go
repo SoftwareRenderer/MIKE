@@ -173,75 +173,43 @@ func TestBranchNameSlug(t *testing.T) {
 	})
 }
 
-// TestTaskBranchSlugPrefix pins the parser that matches a live branch back to its task's slug. It must
-// be the shape the executor writes, or a GC that parses a different shape deletes live branches.
-func TestTaskBranchSlugPrefix(t *testing.T) {
-	t.Run("refuses what is not a task branch MIKE named", func(t *testing.T) {
-		for branch, want := range map[string]string{
-			"task/count-hello-files-abc123":    "task/count-hello-files-",
-			"task/fix-login-bug-xyz789":        "task/fix-login-bug-",
-			"task/frost-amber-quartz-abc123":   "task/frost-amber-quartz-",
-			"task/simple-abc123":               "task/simple-",
-			"task/123-abc123":                  "task/123-",
-			"task/fix-login-bug":               "task/fix-login-bug-", // the tail-less name
-			"task/frost-amber-quartz":          "task/frost-amber-",   // its last word is a tail's length
-			"task/frost-amber-stream":          "task/frost-amber-",   // ditto: "stream" is six letters
-			"master":                           "",
-			"main":                             "",
-			"task/UPPER-CASE-SUFFIX-ABC123":    "", // a slug body is lowercase alnum
-			"task/-leading":                    "",
-			"task/trailing-":                   "",
-			"feature/count-hello-files-abc123": "", // outside the task/ namespace
-			"thread/voice-ash":                 "",
-			"task/":                            "",
-		} {
-			if got := TaskBranchSlugPrefix(branch); got != want {
-				t.Errorf("TaskBranchSlugPrefix(%q) = %q, want %q", branch, got, want)
-			}
+func TestTaskBranchMatchesBase(t *testing.T) {
+	tests := []struct {
+		branch string
+		base   string
+		want   bool
+	}{
+		{branch: "task/fix-login-bug", base: "task/fix-login-bug", want: true},
+		{branch: "task/fix-login-bug-abc123", base: "task/fix-login-bug", want: true},
+		{branch: "task/fix-login-bug-abc1234", base: "task/fix-login-bug", want: false},
+		{branch: "task/fix-login-bug-ABC123", base: "task/fix-login-bug", want: false},
+		{branch: "task/fix-login-bug", base: "task/other", want: false},
+		{branch: "task/frost-amber-quartz", base: "task/frost-amber", want: true},
+		{branch: "task/frost-amber-quartz", base: "task/frost-amber-quartz", want: true},
+		{branch: "task/frost-amber-quartz-abc123", base: "task/frost-amber-quartz", want: true},
+	}
+	for _, test := range tests {
+		if got := TaskBranchMatchesBase(test.branch, test.base); got != test.want {
+			t.Errorf("TaskBranchMatchesBase(%q, %q) = %v, want %v", test.branch, test.base, got, test.want)
 		}
-	})
+	}
+}
 
-	// The contract the GC and Main-thread recovery rely on: a branch name built the way the executor
-	// builds one — with the tail a collision needed, and without it — parses back to exactly
-	// TaskBranchPrefix+slug+"-", the same string taskBranchKeepSet records for the task.
-	t.Run("parses a branch the executor writes", func(t *testing.T) {
-		for _, title := range []string{
-			"Fix login bug #123", "Count lines in hello.c", "WIP", "  spaces  everywhere  ",
-			"Fix the flaky checkout test",
-		} {
-			slug := BranchNameSlug(title)
-			if slug == "" {
-				continue
-			}
-			for _, branch := range []string{
-				TaskBranchPrefix + slug,
-				TaskBranchPrefix + slug + "-" + strings.Repeat("a", TaskBranchSuffixLen),
-			} {
-				if want := TaskBranchPrefix + slug + "-"; TaskBranchSlugPrefix(branch) != want {
-					t.Errorf("TaskBranchSlugPrefix(%q) = %q, want %q", branch, TaskBranchSlugPrefix(branch), want)
-				}
-			}
+func TestIsValidTaskBranchTail(t *testing.T) {
+	tests := []struct {
+		tail string
+		want bool
+	}{
+		{tail: "abc123", want: true},
+		{tail: "zimxpq", want: true},
+		{tail: "ABC123", want: false},
+		{tail: "abc1234", want: false},
+		{tail: "abc-23", want: false},
+		{tail: "", want: false},
+	}
+	for _, tc := range tests {
+		if got := IsValidTaskBranchTail(tc.tail); got != tc.want {
+			t.Errorf("IsValidTaskBranchTail(%q) = %v, want %v", tc.tail, got, tc.want)
 		}
-	})
-
-	// A tail and a final word of the same length are the same string, and many of the words GenerateTaskID
-	// draws are exactly TaskBranchSuffixLen long, so a tail-less name often reads back with its last word taken
-	// for the tail. The parser cannot tell the two apart and does not try. So nothing may decide a branch's
-	// life from this string alone: the sweep in backend/git/gc.go keeps every name a live task holds by that
-	// name, and uses this parser only to find the siblings of a name it recognises.
-	t.Run("a final word the length of a tail reads back as one", func(t *testing.T) {
-		if got, want := TaskBranchSlugPrefix("task/frost-amber-quartz"), "task/frost-amber-"; got != want {
-			t.Errorf("TaskBranchSlugPrefix(task/frost-amber-quartz) = %q, want %q", got, want)
-		}
-	})
-
-	// A tail is only a tail at TaskBranchSuffixLen. The same string is a legal name without one, so the
-	// parser reads it as part of the name — which keeps it, where the other reading would delete it.
-	t.Run("a short tail is part of the name", func(t *testing.T) {
-		for _, branch := range []string{"task/fix-ab", "task/fix-abc1234"} {
-			if want := branch + "-"; TaskBranchSlugPrefix(branch) != want {
-				t.Errorf("TaskBranchSlugPrefix(%q) = %q, want %q", branch, TaskBranchSlugPrefix(branch), want)
-			}
-		}
-	})
+	}
 }

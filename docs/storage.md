@@ -15,11 +15,12 @@ The other store tests are in `backend/store/` (`store_test.go`, `schema_test.go`
 
 ## One transaction per section that must land entirely
 
-`Store.tx` (`backend/store/store.go`) is the only way such a section runs — `SetActiveThread`,
-`SwitchActiveThread`, `DeleteThreadWithMessages`, `CopyMessagesToThread`, `DeleteTaskMessagesAfter`,
-`DeleteProjectStats`, `ResetPasskeys` — with `execer` (same file, satisfied by both `*sql.DB` and
-`*sql.Tx`) so a helper's query text exists once. `ResetPasskeys` belongs on that list because a reset that
-left a session alive would not have revoked the device it claims to. It runs through `txContext`, which is
+`Store.tx` (`backend/store/store.go`) is the only way such a section runs. Its callers are `SetActiveThread`,
+`SwitchActiveThread`, `UpdateTaskBranch`, `ReconcileTaskBranch`, `DeleteThreadWithMessages`,
+`CopyMessagesToThread`, `DeleteTaskMessagesAfter`, `DeleteProjectStats`, `ResetPasskeys`; `execer`
+(same file, satisfied by both `*sql.DB` and `*sql.Tx`) keeps a helper's query text in one place.
+`ResetPasskeys` belongs on that list because a reset that left a session alive would not have revoked
+the device it claims to. It runs through `txContext`, which is
 `tx` with a deadline from the caller. The `--reset-passkeys` command needs one: nothing above it can cancel,
 and a database held by another process would otherwise hang the command forever. No other section takes a
 context. A revocation or a commit that a navigated-away browser rolled back would undo the thing the request
@@ -113,6 +114,9 @@ Tests: `backend/api/project_delete_data_test.go` (the refusals and the removal),
   the same rule. Every statement is `IF NOT EXISTS`.
 - A new column goes into `baseSchemaSQL`, in the order its scanner reads it. That declaration is the only
   place a column exists: the upgrade pass reads the same text back rather than keeping a second list.
+- `task_branch_renames` records automatic old-to-new branch edges for one task. It is written inside the same
+  transaction as the task and task-named thread reconciliation, and its task/project foreign keys remove the
+  provenance with the rows. It is evidence for stale-copy recovery, not a second branch owner.
 - `applySchema` (`backend/store/schema_upgrade.go`) runs the statements in two passes with the `ALTER`s
   between them — tables, then the columns the file lacks, then the indexes. The order is the mechanism: an
   index naming a column this release adds fails on the very file being upgraded if it is created first.

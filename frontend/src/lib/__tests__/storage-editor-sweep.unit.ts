@@ -33,10 +33,10 @@ function survivingDrafts(): string[] {
 async function sweep(): Promise<void> {
     const storage = await import('$lib/storage');
     const roots = storage.editorRecordRoots(PROJECTS, WORKSPACE);
-    await storage.gc(new Set(['t1']), roots);
+    await storage.gc(roots);
 }
 
-describe('the board sweep of editor records', () => {
+describe('the project-list sweep of editor records', () => {
     it('keeps the buffer of every project the browser holds, in the spelling its editor used', async () => {
         const storage = await import('$lib/storage');
         await storage.setEditorDraft('/repos/alpha/README.md', 'typed in alpha', 'disk');
@@ -80,7 +80,7 @@ describe('the board sweep of editor records', () => {
 
         // The caller's rule: an empty root set is passed as no roots at all, so nothing is judged stale.
         expect(storage.editorRecordRoots([], WORKSPACE).size).toBe(0);
-        await storage.gc(new Set(['t1']), undefined);
+        await storage.gc(undefined);
 
         expect(survivingDrafts()).toEqual(['/repos/alpha/README.md']);
     });

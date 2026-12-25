@@ -48,8 +48,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     status                       TEXT NOT NULL DEFAULT 'backlog',
     session_id                   TEXT NOT NULL DEFAULT '',
     branch                       TEXT NOT NULL DEFAULT '',
-    -- The branch name the model chose; the branch column above is what git holds. SetTaskBranchName() is
-    -- the only writer, so UpdateTask() cannot clear this with a task copy older than the model's answer.
+    -- The branch name the model chose; the branch column above is what git holds. SetTaskBranchName()
+    -- records the answer; an explicit operator branch update clears it in the same transaction as the row.
     branch_name                  TEXT NOT NULL DEFAULT '',
     base_ref                     TEXT DEFAULT NULL,
     base_commit                  TEXT DEFAULT NULL,
@@ -98,6 +98,19 @@ CREATE TABLE IF NOT EXISTS tasks (
     memory_alert_ack_limit_mb    INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
     FOREIGN KEY (parent_task_id) REFERENCES tasks(id) ON DELETE SET NULL
+);
+
+-- Automatic branch renames are provenance, not another branch owner. Delivery uses it to tell a stale
+-- executor copy from an operator's explicit branch choice; task deletion removes it with the task.
+CREATE TABLE IF NOT EXISTS task_branch_renames (
+    task_id     TEXT NOT NULL,
+    project_id  TEXT NOT NULL,
+    from_branch TEXT NOT NULL,
+    to_branch   TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (task_id, from_branch, to_branch),
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
+    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS config (

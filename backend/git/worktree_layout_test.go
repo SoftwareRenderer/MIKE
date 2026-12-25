@@ -401,6 +401,7 @@ func TestBranchSweepsKeepModelNamedMainBranch(t *testing.T) {
 	}{
 		{"name kept by the model's words", "task/" + modelSlug, modelSlug, false},
 		{"collision tail kept by the model's words", "task/" + modelSlug + "-zimxpq", modelSlug, false},
+		{"ambiguous model slug with collision tail", "task/frost-amber-quartz-abc123", "frost-amber-quartz", false},
 		{"name only a thread row carries", "task/ship-readme", modelSlug, true},
 	}
 
@@ -452,6 +453,52 @@ func TestBranchSweepsKeepModelNamedMainBranch(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestBranchSweepsKeepTaskIDMainBranchWithCollisionTail(t *testing.T) {
+	sweeps := []struct {
+		name string
+		run  func(t *testing.T, wm *WorktreeManager, projectID string)
+	}{
+		{"startup", func(t *testing.T, wm *WorktreeManager, projectID string) {
+			if _, err := wm.GarbageCollect(false); err != nil {
+				t.Fatalf("GarbageCollect: %v", err)
+			}
+		}},
+		{"task deletion", func(t *testing.T, wm *WorktreeManager, projectID string) {
+			wm.PruneOrphanedBranches(projectID)
+		}},
+	}
+
+	for _, sweep := range sweeps {
+		t.Run(sweep.name, func(t *testing.T) {
+			repoDir, taskID, s, _, wm := setupTestRepo(t)
+			task, err := s.Task("test-project", taskID)
+			if err != nil {
+				t.Fatalf("get task: %v", err)
+			}
+			task.Branch = "thread/some-fork"
+			task.Title = "Unrelated title"
+			if err := s.UpdateTask(task); err != nil {
+				t.Fatalf("move the task onto its fork: %v", err)
+			}
+
+			// No thread row names the Main branch; the task ID must preserve it.
+			branch := types.TaskBranchPrefix + taskID + "-abc123"
+			runGit(t, repoDir, "branch", branch)
+			runGit(t, repoDir, "branch", "task/orphan-one-branch")
+
+			sweep.run(t, wm, "test-project")
+
+			branches := getBranches(t, repoDir)
+			if !slices.Contains(branches, branch) {
+				t.Errorf("the sweep deleted live task branch %s", branch)
+			}
+			if slices.Contains(branches, "task/orphan-one-branch") {
+				t.Error("the sweep kept an unrelated orphaned branch")
+			}
+		})
 	}
 }
 

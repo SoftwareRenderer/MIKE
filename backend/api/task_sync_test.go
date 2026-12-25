@@ -81,6 +81,9 @@ func TestSyncDigestTracksTheRowAndTheRowsUnderIt(t *testing.T) {
 	if before.Thread != "thread-1" {
 		t.Errorf("thread = %q, want the conversation the task is on", before.Thread)
 	}
+	if before.Branch != "mike/sync" {
+		t.Errorf("branch = %q, want the task row's branch", before.Branch)
+	}
 	if before.Conversation.Messages != 0 {
 		t.Errorf("conversation counts %d rows, want 0", before.Conversation.Messages)
 	}
