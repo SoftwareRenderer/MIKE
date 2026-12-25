@@ -22,7 +22,7 @@
     } = $props();
 </script>
 
-<div class="config-row-group" class:expanded>
+<div class={["config-row-group", (expanded) && 'expanded']}>
     <button type="button" class="config-row {subsection ? 'config-row-subsection' : 'config-row-expandable'}"
             onclick={() => { expanded = !expanded; }} aria-expanded={expanded} aria-label={ariaLabel}>
         <div class="config-info">
@@ -30,13 +30,13 @@
                 {@render icon()}
             </div>
             <div class="config-text">
-                <span class="config-label" class:collapsed={!expanded}>{label}</span>
+                <span class={["config-label", (!expanded) && 'collapsed']}>{label}</span>
                 {#if expanded}
                     <span class="config-desc">{desc}</span>
                 {/if}
             </div>
         </div>
-        <svg class="chevron" class:chevron-open={expanded} width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <svg class={["chevron", (expanded) && 'chevron-open']} width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <path d="M4 6L8 10L12 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
     </button>

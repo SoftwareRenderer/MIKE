@@ -311,21 +311,14 @@
                 {#if row.value ?? row.def}
                     <button type="button" class="shortcut-action" onclick={() => assign(row.id, '')} aria-label={t('settings.preferences.clearShortcut')} title={t('settings.preferences.disableShortcut')}>{t('settings.preferences.clear')}</button>
                 {/if}
-                <button
-                    type="button"
-                    class="key-chip"
-                    class:capturing={capturingId === row.id}
-                    class:invalid={invalidFlash}
-                    onclick={() => startCapture(row.id)}
-                    aria-label={t('settings.preferences.shortcutAria', {
+                <button type="button" class={["key-chip", (capturingId === row.id) && 'capturing', (invalidFlash) && 'invalid']} onclick={() => startCapture(row.id)} aria-label={t('settings.preferences.shortcutAria', {
                         name: row.name,
                         binding: capturingId === row.id
                             ? t('settings.preferences.capturing')
                             : row.value === ''
                                 ? t('settings.preferences.disabled')
                                 : formatShortcut(row.value ?? row.def),
-                    })}
-                    title={capturingId === row.id
+                    })} title={capturingId === row.id
                         ? (row.click ? t('settings.preferences.clickHint') : t('settings.preferences.keyHint'))
                         : t('settings.preferences.clickToReassign')}
                 >

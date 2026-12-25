@@ -31,11 +31,11 @@
         </div>
     </div>
     <div class="radio-group">
-        <label class="radio-label" class:active={draft.imageSource === 'image'}>
+        <label class={["radio-label", (draft.imageSource === 'image') && 'active']}>
             <input type="radio" name="image-source" value="image" checked={draft.imageSource === 'image'} onchange={() => draft.chooseImageSource('image')} disabled={locked} />
             <span class="radio-text">{t('sandbox.imagePrebuilt')}</span>
         </label>
-        <label class="radio-label" class:active={draft.imageSource === 'dockerfile'}>
+        <label class={["radio-label", (draft.imageSource === 'dockerfile') && 'active']}>
             <input type="radio" name="image-source" value="dockerfile" checked={draft.imageSource === 'dockerfile'} onchange={() => draft.chooseImageSource('dockerfile')} disabled={locked} />
             <span class="radio-text">{t('sandbox.dockerfile')}</span>
         </label>

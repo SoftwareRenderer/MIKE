@@ -76,7 +76,7 @@ export class SandboxDraftOwner {
 
     // ── What the container is publishing right now ───────────────────────────
     /** container_port → host_port, across the project's terminal and every running task. */
-    activeHostPorts = $state<Map<number, number>>(new Map());
+    activeHostPorts: Map<number, number> = $state.raw(new Map());
     terminalPorts = $state<AssignedPort[]>([]);
     hasActivePorts = $derived(this.activeHostPorts.size > 0);
 

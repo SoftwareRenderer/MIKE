@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { onDestroy } from 'svelte';
     import { t } from '$lib/i18n';
     import { escapeHtml } from '$lib/utils/format';
     import { searchFsPaths, type FsSearchResult } from '$lib/api';
@@ -21,7 +20,7 @@
     let useRegex = $state(false);
     let searchContent = $state(true);
 
-    let results = $state<FsSearchResult[]>([]);
+    let results = $state.raw<FsSearchResult[]>([]);
     let rootPath = $state('');
     let loading = $state(false);
     let error = $state('');
@@ -232,7 +231,7 @@
         requestAnimationFrame(() => inputEl?.focus());
     });
 
-    onDestroy(() => {
+    $effect(() => () => {
         if (debounceTimer) clearTimeout(debounceTimer);
         cancelInFlight();
     });
@@ -256,50 +255,26 @@
                 aria-label={t('editor.searchFilesAria')}
             />
             <div class="search-toggles">
-                <button
-                    class="toggle-btn"
-                    class:active={matchCase}
-                    title={t('editor.matchCaseAria')}
-                    aria-label={t('editor.matchCaseAria')}
-                    aria-pressed={matchCase}
-                    onclick={() => { matchCase = !matchCase; handleInput(); }}
+                <button class={["toggle-btn", (matchCase) && 'active']} title={t('editor.matchCaseAria')} aria-label={t('editor.matchCaseAria')} aria-pressed={matchCase} onclick={() => { matchCase = !matchCase; handleInput(); }}
                 >
                     <svg width="14" height="12" viewBox="0 0 14 12" fill="none" aria-hidden="true">
                         <text x="0" y="10" font-size="10" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">Aa</text>
                     </svg>
                 </button>
-                <button
-                    class="toggle-btn"
-                    class:active={wholeWord}
-                    title={t('editor.wholeWordAria')}
-                    aria-label={t('editor.wholeWordAria')}
-                    aria-pressed={wholeWord}
-                    onclick={() => { wholeWord = !wholeWord; handleInput(); }}
+                <button class={["toggle-btn", (wholeWord) && 'active']} title={t('editor.wholeWordAria')} aria-label={t('editor.wholeWordAria')} aria-pressed={wholeWord} onclick={() => { wholeWord = !wholeWord; handleInput(); }}
                 >
                     <svg width="16" height="12" viewBox="0 0 16 12" fill="none" aria-hidden="true">
                         <text x="0" y="10" font-size="10" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">Ab</text>
                         <line x1="0" y1="11" x2="16" y2="11" stroke="currentColor" stroke-width="1"/>
                     </svg>
                 </button>
-                <button
-                    class="toggle-btn"
-                    class:active={useRegex}
-                    title={t('editor.useRegexAria')}
-                    aria-label={t('editor.useRegexAria')}
-                    aria-pressed={useRegex}
-                    onclick={() => { useRegex = !useRegex; handleInput(); }}
+                <button class={["toggle-btn", (useRegex) && 'active']} title={t('editor.useRegexAria')} aria-label={t('editor.useRegexAria')} aria-pressed={useRegex} onclick={() => { useRegex = !useRegex; handleInput(); }}
                 >
                     <svg width="14" height="12" viewBox="0 0 14 12" fill="none" aria-hidden="true">
                         <text x="0" y="10" font-size="11" font-weight="bold" fill="currentColor" stroke="none" font-family="monospace">.*</text>
                     </svg>
                 </button>
-                <button
-                    class="toggle-btn"
-                    class:active={!searchContent}
-                    title={t('editor.filenamesOnlyAria')}
-                    aria-label={t('editor.filenamesOnlyAria')}
-                    aria-pressed={!searchContent}
-                    onclick={() => { searchContent = !searchContent; handleInput(); }}
+                <button class={["toggle-btn", (!searchContent) && 'active']} title={t('editor.filenamesOnlyAria')} aria-label={t('editor.filenamesOnlyAria')} aria-pressed={!searchContent} onclick={() => { searchContent = !searchContent; handleInput(); }}
                 >
                     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                         <path d="M3 1h6l4 4v10a1 1 0 01-1 1H3a1 1 0 01-1-1V2a1 1 0 011-1z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
@@ -340,7 +315,7 @@
             </button>
         {/if}
         <div class="search-results" role="list" aria-label={t('editor.resultsAria')}>
-            {#each visibleGroups as group}
+            {#each visibleGroups as group (group.path)}
                 <div class="result-file-header" title={group.path}>
                     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="file-icon" aria-hidden="true">
                         <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>
@@ -350,7 +325,7 @@
                     <span class="file-match-count">{t('editor.matches', { count: group.results.length })}</span>
                 </div>
                 <!-- Results for this file -->
-                {#each group.results as result}
+                {#each group.results as result (result.path + ':' + (result.line ?? ''))}
                     {#if result.line}
                         <button
                             class="search-result-item"

@@ -1,4 +1,3 @@
-import { onDestroy } from 'svelte';
 import {
     allSelectablePaths,
     applyRowClick,
@@ -163,7 +162,8 @@ export function useFileSelection({ rows }: FileSelectionOptions) {
         return true;
     }
 
-    onDestroy(cancelLongPress);
+    // Component teardown: a long-press timer must not fire into an unmounted listing.
+    $effect(() => () => cancelLongPress());
 
     function rowFromEvent(e: KeyboardEvent): { el: HTMLElement; index: number } | null {
         const el = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[data-index]') : null;

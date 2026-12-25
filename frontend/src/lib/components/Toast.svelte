@@ -7,7 +7,7 @@
 </script>
 
 {#if toast}
-    <div class="toast" class:error={toast.type === 'error'} class:success={toast.type === 'success'} role="alert">
+    <div class={["toast", (toast.type === 'error') && 'error', (toast.type === 'success') && 'success']} role="alert">
         {toast.message}
         {#if toast.action}
             <button

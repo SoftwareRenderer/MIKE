@@ -37,7 +37,7 @@
     <div class="caps-input-wrapper">
         {#if draft.capabilities.length > 0}
             <div class="caps-tags">
-                {#each draft.capabilities as cap}
+                {#each draft.capabilities as cap (cap)}
                     <span class="caps-tag" title={cap}>
                         <span class="caps-tag-text">{cap}</span>
                         {#if !locked}
@@ -52,7 +52,7 @@
             </div>
         {/if}
         <div class="caps-add-row">
-            <div class="caps-input-field" class:focus={draft.capDropdownOpen}>
+            <div class={["caps-input-field", (draft.capDropdownOpen) && 'focus']}>
                 <input
                     type="text"
                     class="caps-input"
@@ -74,7 +74,7 @@
                 {#if draft.capDropdownOpen && draft.capSuggestions.length > 0}
                     <div id="caps-dropdown-list" class="caps-dropdown" role="listbox">
                         {#each draft.capSuggestions as suggestion, i}
-                            <button type="button" class="caps-dropdown-item" class:selected={i === draft.capSelectedIndex} role="option" aria-selected={i === draft.capSelectedIndex} onclick={() => draft.addCapability(suggestion)}>
+                            <button type="button" class={["caps-dropdown-item", (i === draft.capSelectedIndex) && 'selected']} role="option" aria-selected={i === draft.capSelectedIndex} onclick={() => draft.addCapability(suggestion)}>
                                 <span class="caps-dropdown-name">{suggestion}</span>
                                 <span class="caps-dropdown-desc">{capDesc(suggestion)}</span>
                             </button>

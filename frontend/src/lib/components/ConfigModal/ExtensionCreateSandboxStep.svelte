@@ -40,7 +40,7 @@
             </span>
             <span class="step-desc">{t('settings.extensions.createSandboxCapsDesc')}</span>
             <span class="step-caps">
-                {#each DOCKER_DEFAULT_CAPABILITIES as cap}
+                {#each DOCKER_DEFAULT_CAPABILITIES as cap (cap)}
                     <span class="step-cap">{cap}</span>
                 {/each}
             </span>

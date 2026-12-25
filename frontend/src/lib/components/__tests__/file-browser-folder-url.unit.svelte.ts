@@ -9,15 +9,10 @@ import FileBrowserView from '$lib/components/FileBrowserView.svelte';
  * `docs/link-rows.md → The folder being browsed`.
  */
 
-// The component lists its folder once when it mounts. These cases drive the listing by handing down
-// `initialPath`, so a mount that listed first would measure two causes at once: every expectation about
-// `listed` below is about the folder the address bar named, not about the one the component arrived
-// showing. The vitest lane silenced every component's mount for the whole suite; here it is silenced by
-// the one file that depends on it.
-vi.mock('svelte', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('svelte')>()),
-    onMount: () => {},
-}));
+// The first listing comes from the seed effect, which lists the folder the address bar names
+// (`initialPath`) and reports nothing for it. These cases drive the listing by handing down
+// `initialPath`, so every expectation about `listed` below is about the folder the address bar
+// named, not about one the component arrived showing.
 
 const ROOT = '/home/sandbox/proj/browser-back';
 const SRC = `${ROOT}/src`;
@@ -117,8 +112,8 @@ async function handFolder(mounted: Listing, folder: string) {
 }
 
 /**
- * openAt mounts already showing another folder, then lets the address bar hand this one over. `onMount` is a
- * no-op in this suite, so a folder handed down that the listing is not showing is what pulls a listing.
+ * openAt mounts already showing another folder, then lets the address bar hand this one over.
+ * A folder handed down that the listing is not showing is what pulls a listing.
  */
 async function openAt(folder: string): Promise<Listing> {
     const mounted = openBrowser(folder === SRC ? ROOT : SRC);
@@ -139,7 +134,7 @@ describe('the listing follows the folder the address bar names', () => {
         const { container } = openBrowser(SRC);
         await waitFor(() => expect(pathField(container).value).toBe(SRC));
         expect(reported).toEqual([]);
-        expect(listed).toEqual([]);
+        expect(listed).toEqual([SRC]);
     });
 
     it('walks back to a folder the address bar returned to, and forward into one it names again', async () => {
@@ -163,7 +158,7 @@ describe('the listing follows the folder the address bar names', () => {
 
         // A watcher event inside the folder listed reloads it; the person moved nowhere.
         listing.rerender({ pendingFsEvent: { op: 'delete', path: 'src/gone.ts' } });
-        await waitFor(() => expect(listed.filter(p => p === SRC).length).toBe(2));
+        await waitFor(() => expect(listed.filter(p => p === SRC).length).toBe(3));
         expect(reported).toEqual([SRC]);
     });
 });
@@ -175,7 +170,8 @@ describe('the path field reaches the folder that was typed', () => {
         input.value = SRC;
         input.dispatchEvent(new Event('input', { bubbles: true }));
         expect(reported).toEqual([]);
-        expect(listed).toEqual([ROOT]);
+        // openAt first listed the folder it mounted with, then the one handed over.
+        expect(listed).toEqual([SRC, ROOT]);
 
         await fireEvent.keyDown(input, { key: 'Enter' });
         await waitFor(() => expect(rowNames(listing.container)).toContain('a.ts'));

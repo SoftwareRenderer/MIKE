@@ -48,7 +48,7 @@
         </span>
         <div class="divider-actions">
             {#if onViewChanges && commitHash}
-                <button class="view-changes-btn" class:active={showChanges} aria-expanded={showChanges} onclick={() => onViewChanges(commitHash || '', commitLabel)} title={t('chat.checkpoint.viewChanges')}>
+                <button class={["view-changes-btn", (showChanges) && 'active']} aria-expanded={showChanges} onclick={() => onViewChanges(commitHash || '', commitLabel)} title={t('chat.checkpoint.viewChanges')}>
                     <svg width="11" height="11" viewBox="0 0 16 16" fill="none"><rect x="2" y="2" width="5" height="12" rx="1" stroke="currentColor" stroke-width="1.2"/><rect x="9" y="2" width="5" height="12" rx="1" stroke="currentColor" stroke-width="1.2"/><path d="M4 5h1M4 7h1M4 9h1" stroke="currentColor" stroke-width="1" stroke-linecap="round"/><path d="M11 5h1M11 7l1 1M11 9l1-1" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </button>
             {/if}

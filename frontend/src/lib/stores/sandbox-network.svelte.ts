@@ -9,7 +9,7 @@ import type { SandboxNetworkStats } from '$lib/types';
  * @knipignore The tests build their own instance.
  */
 export class SandboxNetworkStore {
-    private stats = $state<Record<string, SandboxNetworkStats>>({});
+    private stats = $state.raw<Record<string, SandboxNetworkStats>>({});
 
     set(taskId: string, stats: SandboxNetworkStats): void {
         this.stats = { ...this.stats, [taskId]: stats };

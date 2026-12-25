@@ -3,7 +3,7 @@
  * reader sees the new one.
  */
 export class MultiSelect {
-    public selectedIds = $state<Set<string>>(new Set());
+    public selectedIds: Set<string> = $state.raw(new Set());
 
     get count(): number {
         return this.selectedIds.size;

@@ -13,11 +13,11 @@
 </script>
 
 <div class="radio-group radio-group-small">
-    <label class="radio-label" class:active={mode === 'rw'}>
+    <label class={["radio-label", (mode === 'rw') && 'active']}>
         <input type="radio" name={name} value="rw" checked={mode === 'rw'} onchange={() => onselect('rw')} />
         <span class="radio-text">rw</span>
     </label>
-    <label class="radio-label" class:active={mode === 'ro'}>
+    <label class={["radio-label", (mode === 'ro') && 'active']}>
         <input type="radio" name={name} value="ro" checked={mode === 'ro'} onchange={() => onselect('ro')} />
         <span class="radio-text">ro</span>
     </label>

@@ -193,18 +193,7 @@
         {@attach measureOverflow} {@attach observeSize(measureOverflow)}
         {@attach onEvent('scroll', measureOverflow, { passive: true })}>
         {#each openFiles as file (file.path)}
-            <div
-                class="editor-tab"
-                class:active={file.path === activeFilePath}
-                class:unsaved={unsavedFiles.has(file.path)}
-                role="tab"
-                tabindex="0"
-                aria-selected={file.path === activeFilePath}
-                aria-controls="editor-panel-{file.path.replace(/[^a-zA-Z0-9]/g, '-')}"
-                onclick={() => onSelectTab(file.path)}
-                onmousedown={(e) => { if (e.button === 1) { e.preventDefault(); onCloseTab(file.path); } }}
-                ondblclick={() => { if (!pinnedFiles.has(file.path)) onPinTab(file.path); }}
-                onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTab(file.path); } }}
+            <div class={["editor-tab", (file.path === activeFilePath) && 'active', (unsavedFiles.has(file.path)) && 'unsaved']} role="tab" tabindex="0" aria-selected={file.path === activeFilePath} aria-controls="editor-panel-{file.path.replace(/[^a-zA-Z0-9]/g, '-')}" onclick={() => onSelectTab(file.path)} onmousedown={(e) => { if (e.button === 1) { e.preventDefault(); onCloseTab(file.path); } }} ondblclick={() => { if (!pinnedFiles.has(file.path)) onPinTab(file.path); }} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelectTab(file.path); } }}
             >
                 <span class="editor-tab-icon">
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -212,7 +201,7 @@
                         <path d="M9 2v4h4" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
                     </svg>
                 </span>
-                <span class="editor-tab-name" class:preview={!pinnedFiles.has(file.path)} title={file.path}>{getFileName(file.path)}</span>
+                <span class={["editor-tab-name", (!pinnedFiles.has(file.path)) && 'preview']} title={file.path}>{getFileName(file.path)}</span>
                 <button
                     class="btn-close-tab"
                     onclick={(e) => { e.stopPropagation(); onCloseTab(file.path); }}
@@ -234,7 +223,7 @@
         {/each}
 
         {#if openFiles.length > 0}
-            <div class="editor-tab-actions" class:fading={moreToTheRight} bind:this={actionsEl}>
+            <div class={["editor-tab-actions", (moreToTheRight) && 'fading']} bind:this={actionsEl}>
                 {#if moreToTheRight}
                     <span class="editor-tab-more" aria-hidden="true">…</span>
                 {/if}
@@ -267,7 +256,7 @@
         {#if archiveViewer.component}
             {@const ArchiveViewer = archiveViewer.component}
             {#each archiveTabs as file (file.path)}
-                <div class="archive-pane" class:active={file.path === activeFilePath}>
+                <div class={["archive-pane", (file.path === activeFilePath) && 'active']}>
                     <ArchiveViewer projectId={projectId} taskId={taskId} path={file.path} />
                 </div>
             {/each}

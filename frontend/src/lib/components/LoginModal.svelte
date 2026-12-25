@@ -168,8 +168,7 @@
             {/if}
             {#if body === 'code'}
                 {#if form.pairingLogin}
-                    <button type="button" class="login-btn btn" class:btn-primary={codeIsSignIn} class:login-secondary={!codeIsSignIn} disabled={busy || !codeAccepted}
-                        onclick={signInWithCode}
+                    <button type="button" class={["login-btn btn", (codeIsSignIn) && 'btn-primary', (!codeIsSignIn) && 'login-secondary']} disabled={busy || !codeAccepted} onclick={signInWithCode}
                     >{busy && form.pending === 'code' ? t('app.login.signingIn') : t('app.login.signInWithCode')}</button>
                 {/if}
                 {#if offersPasskey}
@@ -188,7 +187,7 @@
 
 <BaseModal width="420px" modalClass="login-modal" overlayClass="login-modal-overlay" footer={footer} dismissible={false} header={header}>
     {#if form.error}
-        <div class="login-message" class:login-message-note={form.tone === 'note'} role={form.tone === 'note' ? 'status' : 'alert'}>
+        <div class={["login-message", (form.tone === 'note') && 'login-message-note']} role={form.tone === 'note' ? 'status' : 'alert'}>
             {form.error}
         </div>
     {/if}

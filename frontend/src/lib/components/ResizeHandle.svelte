@@ -61,15 +61,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<div
-    role="separator"
-    aria-orientation={axis}
-    aria-label={ariaLabel}
-    class="resize-handle"
-    class:dragging={dragging}
-    data-axis={axis === 'horizontal' ? 'horizontal' : undefined}
-    onmousedown={handlePointerDown}
-    ontouchstart={handlePointerDown}
+<div role="separator" aria-orientation={axis} aria-label={ariaLabel} class={["resize-handle", (dragging) && 'dragging']} data-axis={axis === 'horizontal' ? 'horizontal' : undefined} onmousedown={handlePointerDown} ontouchstart={handlePointerDown}
 ></div>
 
 <style>

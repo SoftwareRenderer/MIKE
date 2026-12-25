@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { onDestroy } from 'svelte';
     import { dialogStore } from '$lib/stores';
     import BaseModal from '../BaseModal.svelte';
     import Spinner from '$lib/components/Spinner.svelte';
@@ -202,7 +201,7 @@
         return () => window.removeEventListener('keydown', handleKeydown);
     });
 
-    onDestroy(() => {
+    $effect(() => () => {
         if (abortController) {
             abortController.abort();
         }

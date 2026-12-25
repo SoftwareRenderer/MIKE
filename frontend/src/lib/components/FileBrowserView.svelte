@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, tick } from 'svelte';
+    import { tick } from 'svelte';
     import {
         copyFsPaths, deleteFsPaths, downloadURL, listFsDirectory, moveFsPaths, renameFsPath,
         createFsDirectory, writeFsFile,
@@ -103,7 +103,7 @@
         onToggleFind?: () => void;
     } = $props();
 
-    let entries = $state<FsEntry[]>([]);
+    let entries = $state.raw<FsEntry[]>([]);
     let currentPath = $state('');
     let loading = $state(true);
     let firstLoadComplete = $state(false);
@@ -153,8 +153,10 @@
         const seed = initialPath || rootPath;
         if (seed === adoptedSeed) return;
         adoptedSeed = seed;
-        if (!currentPath) currentPath = seed;
-        else if (seed !== currentPath) void loadDir(seed);
+        if (seed !== currentPath) {
+            currentPath = seed;
+            void loadDir(seed);
+        }
     });
 
     /**
@@ -394,10 +396,6 @@
         }
     });
 
-    onMount(() => {
-        loadDir(currentPath);
-    });
-
     // Dropping files onto the listing uploads them into the directory it shows — `task` is what
     // /api/fs/upload resolves the target through, so a worktree and a checkout need no branching.
     const dropUpload = useFileDropUpload({
@@ -427,7 +425,7 @@
     // True while a delete, paste or rename is in flight; blocks a second one.
     let mutating = $state(false);
     // The paths the Info dialog was opened on; null is no dialog.
-    let infoPaths = $state<string[] | null>(null);
+    let infoPaths = $state.raw<string[] | null>(null);
 
     let rows = $derived(entries.map(e => ({ path: e.path, selectable: rowIsSelectable(e) })));
     const selection = useFileSelection({ rows: () => rows });
@@ -910,7 +908,7 @@
             <button class="breadcrumb-item" onclick={() => loadDir(rootPath)}>{folderName(rootPath)}</button>
             {#each getBreadcrumbParts() as part, index}
                 <span class="breadcrumb-sep">/</span>
-                <button class="breadcrumb-item" class:active={index === getBreadcrumbParts().length - 1} onclick={() => handleBreadcrumbClick(index)}>
+                <button class={["breadcrumb-item", (index === getBreadcrumbParts().length - 1) && 'active']} onclick={() => handleBreadcrumbClick(index)}>
                     {part}
                 </button>
             {/each}
@@ -919,18 +917,7 @@
 
     <!-- The listing is the drop zone, so it renders whatever the directory answered. Its `tabindex` makes
          it the focus target `reclaimKeyboard` falls back to. -->
-    <div
-        class="file-browser-list {listingClass}"
-        class:is-drop-target={dropUpload.isOver}
-        role="tree"
-        tabindex="-1"
-        aria-label={treeAriaLabel}
-        bind:this={listEl}
-        ondragenter={dropUpload.handleDragEnter}
-        ondragover={dropUpload.handleDragOver}
-        ondragleave={dropUpload.handleDragLeave}
-        ondrop={dropUpload.handleDrop}
-        oncontextmenu={handleListContextmenu}
+    <div class={["file-browser-list", listingClass, (dropUpload.isOver) && 'is-drop-target']} role="tree" tabindex="-1" aria-label={treeAriaLabel} bind:this={listEl} ondragenter={dropUpload.handleDragEnter} ondragover={dropUpload.handleDragOver} ondragleave={dropUpload.handleDragLeave} ondrop={dropUpload.handleDrop} oncontextmenu={handleListContextmenu}
     >
         <FileDropProgress drop={dropUpload} />
         {#if loading && entries.length === 0}
@@ -938,7 +925,7 @@
         {:else if !error && entries.length === 0}
             <EmptyState compact title={emptyMessage} />
         {/if}
-        {#each entries as entry, i}
+        {#each entries as entry, i (entry.path)}
             {@const badge = extraEntryInfo ? extraEntryInfo(entry) : null}
             {@const isSelected = selection.isSelected(entry.path)}
             {#if renaming === entry.path}
@@ -980,24 +967,7 @@
                     ><Icon src={closeIcon} width={14} height={14} /></button>
                 </div>
             {:else}
-                <button
-                    class="file-browser-item {rowClass}"
-                    class:dir={entry.isDir}
-                    class:ignored={entry.ignored}
-                    class:selected={isSelected}
-                    class:is-cut={isCut(entry.path)}
-                    role="treeitem"
-                    aria-selected={isSelected}
-                    title={entry.path}
-                    data-index={i}
-                    onclick={(e) => handleRowClick(e, entry, i)}
-                    ondblclick={() => handleRowDblClick(entry)}
-                    onmousedown={(e) => handleRowMiddleClick(e, entry)}
-                    oncontextmenu={(e) => openMenuAt(e, e.clientX, e.clientY, entry, i)}
-                    onpointerdown={(e) => selection.handlePointerDown(e, i)}
-                    onpointermove={selection.handlePointerMove}
-                    onpointerup={selection.cancelLongPress}
-                    onpointercancel={selection.cancelLongPress}
+                <button class={["file-browser-item ", rowClass, (entry.isDir) && 'dir', (entry.ignored) && 'ignored', (isSelected) && 'selected', (isCut(entry.path)) && 'is-cut']} role="treeitem" aria-selected={isSelected} title={entry.path} data-index={i} onclick={(e) => handleRowClick(e, entry, i)} ondblclick={() => handleRowDblClick(entry)} onmousedown={(e) => handleRowMiddleClick(e, entry)} oncontextmenu={(e) => openMenuAt(e, e.clientX, e.clientY, entry, i)} onpointerdown={(e) => selection.handlePointerDown(e, i)} onpointermove={selection.handlePointerMove} onpointerup={selection.cancelLongPress} onpointercancel={selection.cancelLongPress}
                 >
                     {#if entry.isDir}
                         <Icon src={folderIcon} color="currentColor" width={14} height={14} class="file-icon folder-icon" />

@@ -194,11 +194,7 @@
         <span class="symbol-label">{isOutlineMode ? t('explorer.symbols.outlineLabel') : t('explorer.shared.symbols')}</span>
         <div class="symbol-header-actions">
             {#if symbols.length > 0 && !isOutlineMode}
-                <button
-                    class="toggle-btn" class:active={sortAlpha}
-                    onclick={toggleSortAlpha}
-                    title={sortAlpha ? t('explorer.symbols.sortByPosition') : t('explorer.symbols.sortAlphabetically')}
-                    aria-label={sortAlpha ? t('explorer.symbols.switchToPosition') : t('explorer.symbols.switchToAlphabetical')}
+                <button class={["toggle-btn", (sortAlpha) && 'active']} onclick={toggleSortAlpha} title={sortAlpha ? t('explorer.symbols.sortByPosition') : t('explorer.symbols.sortAlphabetically')} aria-label={sortAlpha ? t('explorer.symbols.switchToPosition') : t('explorer.symbols.switchToAlphabetical')}
                 >
                     {#if sortAlpha}
                         <!-- 1-2-3 icon (click to switch to position sort) -->

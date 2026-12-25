@@ -30,14 +30,14 @@
 
     let { content, attachments = [], isFirstUserMessage = false, isLastUserMessage = false, taskStatus = 'backlog', projectId = '', taskId = '', isSubmitting = false, submitMode = 'auto', fill = false, onSubmit, onCancel }: Props = $props();
 
-    let editContent = $state('');
+    // Seeded once at mount: the parent renders this form only while a message is being edited, so a
+    // mount is a new edit. Both are written in place afterwards — the field is typed into, the tray
+    // gains and loses pictures — so neither is a value to derive.
+    // svelte-ignore state_referenced_locally — seed once at mount, per the comment above.
+    let editContent = $state(content);
     let textareaEl: HTMLTextAreaElement | null = $state(null);
-    let editAttachments = $state<DraftAttachment[]>([]);
-
-    // Seed-on-change: both are written in place afterwards — the field is typed into, the tray gains and
-    // loses pictures — so neither is a value to derive.
-    $effect(() => { editContent = content; });
-    $effect(() => { editAttachments = attachments ? [...attachments] : []; });
+    // svelte-ignore state_referenced_locally — seed once at mount, per the comment above.
+    let editAttachments: DraftAttachment[] = $state(attachments ? [...attachments] : []);
     let editFileInput: HTMLInputElement | null = $state(null);
     let canSubmit = $derived(editContent.trim().length > 0 || editAttachments.length > 0);
 
@@ -107,15 +107,7 @@
     });
 </script>
 
-<div
-    class="edit-form image-drop-target"
-    class:is-drop-target={intake.isOver}
-    class:fill
-    role="presentation"
-    ondragenter={intake.handleDragEnter}
-    ondragover={intake.handleDragOver}
-    ondragleave={intake.handleDragLeave}
-    ondrop={intake.handleDrop}
+<div class={["edit-form image-drop-target", (intake.isOver) && 'is-drop-target', (fill) && 'fill']} role="presentation" ondragenter={intake.handleDragEnter} ondragover={intake.handleDragOver} ondragleave={intake.handleDragLeave} ondrop={intake.handleDrop}
 >
     {#if editAttachments.length > 0}
         <div class="edit-attachments">

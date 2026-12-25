@@ -37,7 +37,7 @@ const saved = (commitHash: string): CheckpointState => ({ isPending: false, comm
 const baseProps = {
     threads: [],
     stream: transcriptStream(),
-    isAgentSelected: () => false,
+    isAgentSelected: false,
     taskStatus: 'in_progress',
     taskExecutionState: '',
     projectId: 'test-project',

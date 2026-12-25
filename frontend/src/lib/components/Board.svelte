@@ -2,7 +2,7 @@
     import type { Task } from '$lib/types';
     import Column from './Column.svelte';
     import MultiSelectBar from './MultiSelectBar.svelte';
-    import { tick, onMount } from 'svelte';
+    import { tick, untrack } from 'svelte';
     import { moveTask, clearDoneTasks, deleteTask, startTask, startSubtask, updateTask } from '$lib/api';
     import { sortByLastMoved } from '$lib/utils/sort-tasks';
     import { appStore, uiStore, dialogStore, updateTaskInBoard, removeTaskFromBoard } from '$lib/stores';
@@ -48,8 +48,8 @@
     }));
     let multiSelect = multiSelectActions.multiSelect;
 
-    onMount(() => {
-        multiSelectActions.setup();
+    $effect(() => {
+        untrack(() => multiSelectActions.setup());
     });
 
     let hierarchy = useSubtaskHierarchy(() => tasks, () => undefined);
@@ -295,7 +295,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="board" bind:this={boardEl} role="region" aria-label={t('board.regionAria')} {@attach watchBoardLineOfSight()} onclick={(e) => { if (e.target === e.currentTarget) multiSelect.clear(); }} onkeydown={(e) => { if (e.key === 'Escape' && multiSelect.hasSelection) multiSelect.clear(); }}>
     <div class="sr-only" aria-live="polite" aria-atomic="true">{liveAnnouncement}</div>
-    {#each columns as col}
+    {#each columns as col (col.id)}
         <Column
             columnId={col.id}
             label={t(col.labelKey)}

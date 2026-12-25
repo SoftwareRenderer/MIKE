@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onDestroy, tick } from 'svelte';
+    import { tick } from 'svelte';
     import type { Thread, ChatEntry, ChatTurn } from '$lib/types';
     import type { TranscriptStream } from '$lib/services/stream-state.svelte';
     import { advisoryLabel, type EntryMeta } from '$lib/utils/chat-entries';
@@ -73,7 +73,7 @@
         threads: Thread[];
         /** stream is this task's stream. The rows read the state they show from it. */
         stream: TranscriptStream;
-        isAgentSelected: () => boolean;
+        isAgentSelected: boolean;
         /** The model the selector holds. */
         selectedModel?: string;
         /** What the selected provider calls itself; an agent row can be called this. */
@@ -297,13 +297,13 @@
 
     // Edit diff expand/collapse overrides, keyed by toolId; undefined = the default (auto-expand for
     // trivial diffs). Here so the state survives entry re-renders and content-visibility skips.
-    let editDiffOverrides = $state<Record<string, boolean>>({});
+    let editDiffOverrides = $state.raw<Record<string, boolean>>({});
 
     const BUILD_LOG_BOTTOM_PX = 50; // same tolerance as the build log in SandboxConfigModal
 
     // Build/pull progress boxes: DOM refs + at-bottom tracking, keyed by entry id.
     let buildLogEls = $state<Record<string, HTMLDivElement | undefined>>({});
-    let buildLogAtBottom = $state<Record<string, boolean>>({});
+    let buildLogAtBottom = $state.raw<Record<string, boolean>>({});
 
     function onBuildLogScroll(entryId: string) {
         const el = buildLogEls[entryId];
@@ -325,11 +325,11 @@
     });
 
     // Which reasoning blocks the reader opened; survives the unmount and remount a scroll causes.
-    let reasoningExpandedOverrides = $state<Record<string, boolean>>({});
+    let reasoningExpandedOverrides = $state.raw<Record<string, boolean>>({});
     // Which folded runs the reader opened, keyed by the row that draws the line, kept for the same reason.
-    let focusExpandedOverrides = $state<Record<string, boolean>>({});
+    let focusExpandedOverrides = $state.raw<Record<string, boolean>>({});
     // The full reasoning text once fetched, kept for the same reason.
-    let resolvedReasoningOverrides = $state<Record<string, string>>({});
+    let resolvedReasoningOverrides = $state.raw<Record<string, string>>({});
 
     function handleEditDiffToggle(toolId: string, currentExpanded: boolean) {
         editDiffOverrides = { ...editDiffOverrides, [toolId]: !currentExpanded };
@@ -505,7 +505,7 @@
         });
     }
 
-    onDestroy(() => {
+    $effect(() => () => {
         if (stickyFrame) cancelAnimationFrame(stickyFrame);
         stickyFrame = 0;
     });
@@ -598,12 +598,11 @@
     }
 </script>
 
-<div class="chat-messages-wrapper" class:band-up={bandInPlay} style={!follow.ready ? 'opacity: 0;' : ''}>
+<div class={["chat-messages-wrapper", (bandInPlay) && 'band-up']} style={!follow.ready ? 'opacity: 0;' : ''}>
     {#if entries.length > 0}
         <!-- Mounted whenever there are entries and hidden by class: the sticky line is this element's
              measured bottom edge. -->
-        <div class="chat-sticky-header" class:hidden-header={!computedShowHeader} bind:this={stickyHeaderEl}
-             role="status" aria-live="polite" aria-busy={stickyBusy || undefined}>
+        <div class={["chat-sticky-header", (!computedShowHeader) && 'hidden-header']} bind:this={stickyHeaderEl} role="status" aria-live="polite" aria-busy={stickyBusy || undefined}>
             <button class="chat-sticky-bubble" onclick={handleStickyClickInternal} title={t('chat.entries.scrollToMessage')} aria-label={t('chat.entries.scrollToMessage')}>
                 {#if stickyJumping}<Spinner decorative />{/if}
                 <span class="chat-sticky-text">{computedStickyMessage}</span>
@@ -665,7 +664,7 @@
                     <!-- The gap is said in words: a spacer guessing at the height of unread rows would move the reader. -->
                     <p class="history-notice" role="status">{t('chat.entries.loadingEarlierRows')}</p>
                 {/if}
-                <div class="chat-entry" class:behind-line={entryHidden(entryIdx)} data-entry-id={entry.id}>
+                <div class={["chat-entry", (entryHidden(entryIdx)) && 'behind-line']} data-entry-id={entry.id}>
                 {#if entry.role === 'user'}
                     {#if meta.cpThread || meta.cpState}
                         <div>
@@ -724,7 +723,7 @@
                     </div>
                 {:else if entry.role === 'advisory'}
                     <div class="advisory-entry">
-                        <div class="advisory-card" class:advisory-error={entry.severity === 'error'} class:advisory-cut={entry.kind === 'context_cut'}>
+                        <div class={["advisory-card", (entry.severity === 'error') && 'advisory-error', (entry.kind === 'context_cut') && 'advisory-cut']}>
                             <div class="advisory-header">
                                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                     <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>
@@ -736,7 +735,7 @@
                     </div>
                 {:else if entry.role === 'merge_resolution'}
                     <div class="merge-resolution-entry">
-                        <div class="merge-resolution-card" class:merge-resolution-error={entry.isError}>
+                        <div class={["merge-resolution-card", (entry.isError) && 'merge-resolution-error']}>
                             <div class="merge-resolution-header">
                                 {#if entry.isError}
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

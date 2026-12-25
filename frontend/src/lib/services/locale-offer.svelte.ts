@@ -48,7 +48,7 @@ function idleState(): LocaleOfferState {
 }
 
 class LocaleOfferStore {
-    state = $state<LocaleOfferState>(idleState());
+    state = $state.raw<LocaleOfferState>(idleState());
 
     /** checked allows one detection pass per boot; loadExtensions() runs on every extension_change. */
     private checked = false;

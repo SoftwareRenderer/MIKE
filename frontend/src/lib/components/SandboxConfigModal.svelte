@@ -5,7 +5,7 @@
      * whole configuration — no section saves on its own, and nothing here decides where a task runs
      * except `sandbox_enabled`, which the server stores and never re-reads.
      */
-    import { onMount } from 'svelte';
+    import { untrack } from 'svelte';
     import type { Project, Task } from '$lib/types';
     import { updateProject } from '$lib/api';
     import { dialogStore } from '$lib/stores';
@@ -39,17 +39,14 @@
     $effect(() => { draft.reseed(project); });
 
     // Local count refreshed on mount to avoid stale projectCounts
-    let inProgressCount = $state(0);
+    // Seeded once from the prop; the mount effect replaces it with the server's read.
+    // svelte-ignore state_referenced_locally — seed once from the prop, per the comment above.
+    let inProgressCount = $state(initialInProgressCount);
     let saving = $state(false);
     let error = $state('');
     let showDirectoryPicker = $state(false);
     let showDockerfilePicker = $state(false);
     let isLocked = $derived(inProgressCount > 0);
-
-    // Seed-on-change: the count is re-read from the board below while the screen is open.
-    $effect(() => {
-        inProgressCount = initialInProgressCount;
-    });
 
     // A build may already be running when this screen opens, started by a task, a terminal or another window,
     // so the screen asks the server instead of assuming. It reads only the project's id and whether it
@@ -63,11 +60,13 @@
         return () => draft.stopWatching();
     });
 
-    onMount(async () => {
-        const tasks = await draft.loadActivePorts(project.id);
-        if (tasks) {
-            inProgressCount = tasks.filter((t: Task) => t.status === 'in_progress').length;
-        }
+    $effect(() => {
+        untrack(async () => {
+            const tasks = await draft.loadActivePorts(project.id);
+            if (tasks) {
+                inProgressCount = tasks.filter((t: Task) => t.status === 'in_progress').length;
+            }
+        });
     });
 
     async function handleSave() {

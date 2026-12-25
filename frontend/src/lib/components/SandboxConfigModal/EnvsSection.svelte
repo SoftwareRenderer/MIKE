@@ -30,7 +30,7 @@
     {#if draft.envs.length > 0}
         <div class="env-list">
             {#each draft.envs as env, i}
-                <div class="env-item" class:editing={draft.editingEnvIndex === i} onclick={() => rowForm.start(i)} role="button" tabindex="0" onkeydown={onActivate(() => rowForm.start(i))}>
+                <div class={["env-item", (draft.editingEnvIndex === i) && 'editing']} onclick={() => rowForm.start(i)} role="button" tabindex="0" onkeydown={onActivate(() => rowForm.start(i))}>
                     <div class="env-info">
                         <span class="env-key" title={env.key}>{env.key}</span>
                         <span class="env-value" title={env.value}>{env.value || t('sandbox.empty')}</span>
@@ -56,7 +56,7 @@
             {#if draft.editingEnvIndex !== null}
                 <CancelEditButton onclick={() => draft.cancelEnvEdit()} />
             {/if}
-            <button type="button" class="btn-add-env" class:pending={draft.hasPendingEnv} onclick={() => draft.addEnv()} disabled={locked} title={draft.editingEnvIndex !== null ? t('sandbox.saveVariable') : t('sandbox.addVariable')}>
+            <button type="button" class={["btn-add-env", (draft.hasPendingEnv) && 'pending']} onclick={() => draft.addEnv()} disabled={locked} title={draft.editingEnvIndex !== null ? t('sandbox.saveVariable') : t('sandbox.addVariable')}>
                 <AddRowIcon editing={draft.editingEnvIndex !== null} />
             </button>
         </div>

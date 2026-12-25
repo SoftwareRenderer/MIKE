@@ -96,7 +96,7 @@
             </svg>
             <span class="project-path">{explorerLabel}</span>
             {#if currentBranch}
-                <span class="branch-badge" class:main={isMainBranch} title={currentBranch}>
+                <span class={["branch-badge", (isMainBranch) && 'main']} title={currentBranch}>
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                         <circle cx="6" cy="6" r="2.5"/>
                         <circle cx="10" cy="10" r="2.5"/>

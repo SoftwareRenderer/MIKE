@@ -30,8 +30,8 @@
 </script>
 
 <div class="mode-select" bind:this={dropdownRef}>
-    <button type="button" class="mode-btn" class:open={open} onclick={toggle} onkeydown={(e) => { if (e.key === 'Escape') open = false; }} aria-label={t('app.operatingMode')} aria-expanded={open}>
-        <span class="mode-icon active" class:act={value === 'act'} class:plan={value === 'plan'} class:explore={value === 'explore'}><ModeIcon mode={value} /></span>
+    <button type="button" class={["mode-btn", (open) && 'open']} onclick={toggle} onkeydown={(e) => { if (e.key === 'Escape') open = false; }} aria-label={t('app.operatingMode')} aria-expanded={open}>
+        <span class={["mode-icon active", (value === 'act') && 'act', (value === 'plan') && 'plan', (value === 'explore') && 'explore']}><ModeIcon mode={value} /></span>
         <span class="mode-label">{t(selected.labelKey)}</span>
         <svg class="chevron" width="10" height="10" viewBox="0 0 10 10" fill="none">
             <path d="M2.5 4L5 6.5L7.5 4" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -39,20 +39,10 @@
     </button>
     {#if open}
         <div class="mode-dropdown" role="listbox" tabindex="-1" onkeydown={(e) => { if (e.key === 'Escape') open = false; }}>
-            {#each modes as mode}
-                <button
-                    type="button"
-                    class="mode-option"
-                    class:selected={mode.value === value}
-                    class:act={mode.value === 'act'}
-                    class:plan={mode.value === 'plan'}
-                    class:explore={mode.value === 'explore'}
-                    role="option"
-                    aria-selected={mode.value === value}
-                    onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(mode.value); } }}
-                    onclick={() => select(mode.value)}
+            {#each modes as mode (mode.value)}
+                <button type="button" class={["mode-option", (mode.value === value) && 'selected', (mode.value === 'act') && 'act', (mode.value === 'plan') && 'plan', (mode.value === 'explore') && 'explore']} role="option" aria-selected={mode.value === value} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(mode.value); } }} onclick={() => select(mode.value)}
                 >
-                    <span class="mode-icon" class:active={mode.value === value} class:act={mode.value === 'act'} class:plan={mode.value === 'plan'} class:explore={mode.value === 'explore'}><ModeIcon mode={mode.value} /></span>
+                    <span class={["mode-icon", (mode.value === value) && 'active', (mode.value === 'act') && 'act', (mode.value === 'plan') && 'plan', (mode.value === 'explore') && 'explore']}><ModeIcon mode={mode.value} /></span>
                     <span>{t(mode.labelKey)}</span>
                 </button>
             {/each}

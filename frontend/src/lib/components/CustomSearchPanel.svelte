@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
     import { t } from '$lib/i18n';
     import type { EditorView } from '@codemirror/view';
     import { SelectionRange } from '@codemirror/state';
@@ -29,7 +28,7 @@
     let showReplace = $state(false);
     let query = $state('');
     let currentMatchIndex = $state(0);
-    let matches = $state<Array<{ from: number; to: number }>>([]);
+    let matches = $state.raw<Array<{ from: number; to: number }>>([]);
     /**
      * Read on every render rather than stored, so switching language re-labels a panel that is already
      * open. Empty until the person types something.
@@ -189,15 +188,15 @@
     }
 
     // Register the find-input focus callback with the owner (FileEditor). Uses
-    // $effect (runs right after initial render, cleanup on unmount) rather than
-    // onMount so the contract holds in unit tests where onMount is stubbed out.
+    // $effect (runs right after initial render, cleanup on unmount).
     // Component-scoped — a registration with the caller, which asks for the focus later.
     $effect(() => {
         onFocusFind?.(() => inputEl?.focus());
         return () => onFocusFind?.(null);
     });
 
-    onMount(() => {
+    // window/visualViewport listeners: registered once at mount, removed by the cleanup.
+    $effect(() => {
         visible = true;
         inputEl?.focus();
 
@@ -210,7 +209,7 @@
                 containerEl.style.position = 'fixed';
                 containerEl.style.bottom = (keyboardHeight - 1) + 'px';
             } else {
-                containerEl.style.position = '';  
+                containerEl.style.position = '';
                 containerEl.style.bottom = '';
             }
         }
@@ -233,7 +232,7 @@
 </script>
 
 <div class="search-panel-container" bind:this={containerEl}>
-    <div class="search-panel" class:visible={visible}>
+    <div class={["search-panel", (visible) && 'visible']}>
         <div class="search-row">
             <div class="search-input-wrap">
                 <input
@@ -245,38 +244,20 @@
                     onkeydown={handleKeydown}
                 />
                 <div class="search-toggles">
-                    <button
-                        class="toggle-btn"
-                        class:active={matchCase}
-                        title={t('editor.matchCaseTitle')}
-                        aria-label={t('editor.matchCaseAria')}
-                        aria-pressed={matchCase}
-                        onclick={() => { matchCase = !matchCase; onInput(); }}
+                    <button class={["toggle-btn", (matchCase) && 'active']} title={t('editor.matchCaseTitle')} aria-label={t('editor.matchCaseAria')} aria-pressed={matchCase} onclick={() => { matchCase = !matchCase; onInput(); }}
                     >
                         <svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.2">
                             <text x="1" y="11" font-size="11" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">Aa</text>
                         </svg>
                     </button>
-                    <button
-                        class="toggle-btn"
-                        class:active={wholeWord}
-                        title={t('editor.wholeWordTitle')}
-                        aria-label={t('editor.wholeWordAria')}
-                        aria-pressed={wholeWord}
-                        onclick={() => { wholeWord = !wholeWord; onInput(); }}
+                    <button class={["toggle-btn", (wholeWord) && 'active']} title={t('editor.wholeWordTitle')} aria-label={t('editor.wholeWordAria')} aria-pressed={wholeWord} onclick={() => { wholeWord = !wholeWord; onInput(); }}
                     >
                         <svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.2">
                             <text x="1" y="11" font-size="11" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">Ab</text>
                             <line x1="0" y1="12.5" x2="16" y2="12.5"/>
                         </svg>
                     </button>
-                    <button
-                        class="toggle-btn"
-                        class:active={regex}
-                        title={t('editor.useRegexTitle')}
-                        aria-label={t('editor.useRegexAria')}
-                        aria-pressed={regex}
-                        onclick={() => { regex = !regex; onInput(); }}
+                    <button class={["toggle-btn", (regex) && 'active']} title={t('editor.useRegexTitle')} aria-label={t('editor.useRegexAria')} aria-pressed={regex} onclick={() => { regex = !regex; onInput(); }}
                     >
                         <svg width="16" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.2">
                             <text x="1" y="12" font-size="14" font-weight="bold" fill="currentColor" stroke="none" font-family="sans-serif">.*</text>

@@ -61,15 +61,10 @@
     let capDescriptions = $derived(capabilityDescriptions());
 </script>
 
-<div
-    class="extension-card"
-    data-identity={identityKey(ext.author, ext.name)}
-    class:disabled={!ext.enabled}
-    class:unpublished-card={isLocal}
-    class:card-setup-focus={setupFocus}
+<div class={["extension-card", (!ext.enabled) && 'disabled', (isLocal) && 'unpublished-card', (setupFocus) && 'card-setup-focus']} data-identity={identityKey(ext.author, ext.name)}
 >
     <div class="card-header">
-        <div class="ext-icon" class:ext-lsp={ext.type === 'lsp'} class:ext-ui={ext.type === 'ui'} class:ext-css={ext.type === 'css'} class:ext-agent={ext.type === 'agent'} class:ext-llm={ext.type === 'llm'} class:ext-i18n={ext.type === 'i18n'}>
+        <div class={["ext-icon", (ext.type === 'lsp') && 'ext-lsp', (ext.type === 'ui') && 'ext-ui', (ext.type === 'css') && 'ext-css', (ext.type === 'agent') && 'ext-agent', (ext.type === 'llm') && 'ext-llm', (ext.type === 'i18n') && 'ext-i18n']}>
             {typeBadge(ext.type)}
         </div>
         <div class="ext-info">
@@ -100,8 +95,8 @@
                 {/if}
                 {#if capKeys.length > 0}
                     <div class="capability-badges" role="group" aria-label={t('settings.extensions.capabilitiesGroup')}>
-                        {#each capKeys as capKey}
-                            <button class="cap-badge" class:cap-lsp={capKey === 'lsp'} class:cap-ui={capKey === 'ui'} class:cap-css={capKey === 'css'} class:cap-agent={capKey === 'agent'} class:cap-network={capKey === 'network'} class:cap-llm={capKey === 'llm'} class:cap-i18n={capKey === 'i18n'} aria-label={t('settings.extensions.capAria', { label: capDescriptions[capKey]?.label || capKey, name: ext.manifest.display_name || ext.name })} onclick={() => oncaps(ext)}>
+                        {#each capKeys as capKey (capKey)}
+                            <button class={["cap-badge", (capKey === 'lsp') && 'cap-lsp', (capKey === 'ui') && 'cap-ui', (capKey === 'css') && 'cap-css', (capKey === 'agent') && 'cap-agent', (capKey === 'network') && 'cap-network', (capKey === 'llm') && 'cap-llm', (capKey === 'i18n') && 'cap-i18n']} aria-label={t('settings.extensions.capAria', { label: capDescriptions[capKey]?.label || capKey, name: ext.manifest.display_name || ext.name })} onclick={() => oncaps(ext)}>
                                 {capDescriptions[capKey]?.label || capKey}
                             </button>
                         {/each}
@@ -162,7 +157,7 @@
                 <!-- This button clears every approved folder, so it must not look like it belongs to
                      one row. -->
                 <div class="ext-agent-paths">
-                    {#each granted as entry}
+                    {#each granted as entry (entry.container_path)}
                         <div class="ext-agent-path">
                             <span class="ext-dep-state-label">{t('settings.extensions.agentMounted', { mode: entry.mode || 'ro' })}</span>
                             <code class="ext-dep-path" title={t('settings.extensions.agentMountedTitle', { host: entry.host_path, container: entry.container_path })}>{entry.host_path}</code>
@@ -193,7 +188,7 @@
         <div class="ext-proxy-domains">
             <span class="ext-proxy-label">{t('settings.extensions.connectsTo')}</span>
             <div class="cap-detail-tags">
-                {#each ext.manifest.capabilities.network.allowed_domains as domain}
+                {#each ext.manifest.capabilities.network.allowed_domains as domain (domain)}
                     <button class="cap-detail-tag" onclick={() => oncaps(ext)}>{domain}</button>
                 {/each}
             </div>

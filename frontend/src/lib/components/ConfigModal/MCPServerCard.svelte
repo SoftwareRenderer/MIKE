@@ -127,7 +127,7 @@
     </div>
 
     {#if server.result}
-        <p class="mcp-answer" class:mcp-answer-ok={server.result.ok} class:mcp-answer-fail={!server.result.ok} role="status">
+        <p class={["mcp-answer", (server.result.ok) && 'mcp-answer-ok', (!server.result.ok) && 'mcp-answer-fail']} role="status">
             {server.result.message}
         </p>
     {/if}
@@ -145,7 +145,7 @@
         {#if !locked}
             <span class="mcp-help">{t('settings.mcp.headersHelp')}</span>
         {/if}
-        {#each server.headers as header, i (i)}
+        {#each server.headers as header, i}
             <div class="mcp-header-row">
                 <input
                     type="text"

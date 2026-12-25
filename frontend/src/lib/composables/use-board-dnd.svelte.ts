@@ -6,7 +6,7 @@ import { t } from '$lib/i18n';
 import { applyOptimisticLifecycle } from '$lib/services/pause-resume.svelte';
 
 /** SectionDragState is what a board section draws while a drag is over it. */
-export interface SectionDragState {
+interface SectionDragState {
     isOver: boolean;
     isRejected: boolean;
 }
@@ -16,7 +16,7 @@ export interface SectionDragState {
  * before the move. Props arrive as getters, so $derived and $effect see the live value.
  */
 export function useBoardDnd(getAllTasks: () => Task[], getProjectId: () => string) {
-    let sectionDragState = $state<Map<string, SectionDragState>>(new Map());
+    let sectionDragState: Map<string, SectionDragState> = $state.raw(new Map());
 
     function canDrop(taskId: string, targetStatus: string): boolean {
         const task = getAllTasks().find(t => t.id === taskId);

@@ -87,14 +87,14 @@ export interface EditTaskData {
 }
 
 export class AppStore {
-    public projects = $state<Project[]>([]);
-    public selectedProject = $state<Project | null>(null);
-    public board = $state<Board | null>(null);
-    public selectedTask = $state<Task | null>(null);
-    public config = $state<Config | null>(null);
+    public projects = $state.raw<Project[]>([]);
+    public selectedProject = $state.raw<Project | null>(null);
+    public board = $state.raw<Board | null>(null);
+    public selectedTask = $state.raw<Task | null>(null);
+    public config = $state.raw<Config | null>(null);
 
     /** projectTerminalPorts are the port mappings the project-level terminal holds open. */
-    public projectTerminalPorts = $state<Array<{ host_port: number; container_port: number }>>([]);
+    public projectTerminalPorts = $state.raw<Array<{ host_port: number; container_port: number }>>([]);
 
     /** tasks is the task list on screen, derived from the board, so the board a panel reads and the list
      * the board draws are the same value; there is no second stored task list. */
@@ -115,9 +115,9 @@ export class AppStore {
     public sidebarCollapsed = $state(false);
 
     public showEditTask = $state(false);
-    public editTaskData = $state<EditTaskData | null>(null);
+    public editTaskData = $state.raw<EditTaskData | null>(null);
 
-    public pwaInstallPrompt = $state<Event | null>(null);
+    public pwaInstallPrompt = $state.raw<Event | null>(null);
     public pwaInstalled = $state(false);
 
     // One in-flight config refresh — see refreshConfig(). Not reactive state: nothing

@@ -35,13 +35,13 @@
     {#if draft.mounts.length > 0}
         <div class="mount-list">
             {#each draft.mounts as mount, i}
-                <div class="mount-item" class:editing={draft.editingMountIndex === i} onclick={() => rowForm.start(i)} role="button" tabindex="0" onkeydown={onActivate(() => rowForm.start(i))}>
+                <div class={["mount-item", (draft.editingMountIndex === i) && 'editing']} onclick={() => rowForm.start(i)} role="button" tabindex="0" onkeydown={onActivate(() => rowForm.start(i))}>
                     <div class="mount-info">
                         <span class="mount-path" title={mount.host_path}>{mount.host_path}</span>
                         <span class="mount-container" title={mount.container_path}>{mount.container_path}</span>
                     </div>
                     <div class="mount-actions">
-                        <span class="sandbox-mode" class:sandbox-mode-rw={mount.mode === 'rw'} class:sandbox-mode-ro={mount.mode === 'ro'} title={mount.mode === 'rw' ? t('sandbox.mountReadWrite') : t('sandbox.mountReadOnly')}>{mount.mode}</span>
+                        <span class={["sandbox-mode", (mount.mode === 'rw') && 'sandbox-mode-rw', (mount.mode === 'ro') && 'sandbox-mode-ro']} title={mount.mode === 'rw' ? t('sandbox.mountReadWrite') : t('sandbox.mountReadOnly')}>{mount.mode}</span>
                         <button type="button" class="btn-remove-mount" onclick={(e) => { e.stopPropagation(); draft.removeMount(i); }} disabled={locked} title={t('app.remove')}>
                             <Icon src={closeIcon} width={12} height={12} />
                         </button>
@@ -72,16 +72,16 @@
                 <CancelEditButton onclick={() => draft.cancelMountEdit()} />
             {/if}
             <div class="radio-group radio-group-small">
-                <label class="radio-label" class:active={draft.newMountMode === 'rw'} title={t('sandbox.mountReadWrite')}>
+                <label class={["radio-label", (draft.newMountMode === 'rw') && 'active']} title={t('sandbox.mountReadWrite')}>
                     <input type="radio" name="mount-mode" value="rw" checked={draft.newMountMode === 'rw'} onchange={() => draft.newMountMode = 'rw'} disabled={locked} />
                     <span class="radio-text">rw</span>
                 </label>
-                <label class="radio-label" class:active={draft.newMountMode === 'ro'} title={t('sandbox.mountReadOnly')}>
+                <label class={["radio-label", (draft.newMountMode === 'ro') && 'active']} title={t('sandbox.mountReadOnly')}>
                     <input type="radio" name="mount-mode" value="ro" checked={draft.newMountMode === 'ro'} onchange={() => draft.newMountMode = 'ro'} disabled={locked} />
                     <span class="radio-text">ro</span>
                 </label>
             </div>
-            <button type="button" class="btn-add-mount" class:pending={draft.hasPendingMount} onclick={() => draft.addMount()} disabled={locked} title={draft.editingMountIndex !== null ? t('sandbox.saveMount') : t('sandbox.addMount')}>
+            <button type="button" class={["btn-add-mount", (draft.hasPendingMount) && 'pending']} onclick={() => draft.addMount()} disabled={locked} title={draft.editingMountIndex !== null ? t('sandbox.saveMount') : t('sandbox.addMount')}>
                 <AddRowIcon editing={draft.editingMountIndex !== null} />
             </button>
         </div>

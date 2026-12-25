@@ -40,7 +40,7 @@ beforeAll(() => {
 const baseProps = {
     threads: [],
     stream: transcriptStream(),
-    isAgentSelected: () => false,
+    isAgentSelected: false,
     taskStatus: 'in_progress',
     taskExecutionState: '',
     projectId: 'test-project',

@@ -31,7 +31,7 @@ function renderPanel(config: unknown = null, overrides: Record<string, unknown> 
             selectedReasoningEffort: '',
             operatingMode: 'act',
             isStarting: false,
-            isAgentSelected: () => false,
+            isAgentSelected: false,
             onModelSelect: vi.fn(),
             onOperatingModeToggle,
             onStartTask,
@@ -81,7 +81,7 @@ describe('StartPanel rendering', () => {
     });
 
     it('hides the mode toggle for an agent provider, which has no modes', () => {
-        const { modeToggle } = renderPanel(null, { isAgentSelected: () => true });
+        const { modeToggle } = renderPanel(null, { isAgentSelected: true });
         expect(modeToggle()).toBeNull();
     });
 

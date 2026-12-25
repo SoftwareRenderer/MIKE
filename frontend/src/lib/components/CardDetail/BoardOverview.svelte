@@ -100,15 +100,7 @@
         {@const sectionTasks = sortByLastMoved(allTasks.filter(t => t.status === section.id && !consolidatedSubtaskIds.has(t.id)), sortOldestFirst)}
         {@const sectionCount = sectionTasks.reduce((sum, t) => sum + countWithDescendants(t.id, section.id, childrenMap), 0)}
         {@const sectionState = sectionDragState.get(section.id) || { isOver: false, isRejected: false }}
-        <div
-            class="section-group"
-            class:is-over={sectionState.isOver}
-            class:is-drop-rejected={sectionState.isRejected}
-            style="--col-color: {getColumnColor(section.id)}"
-            role="region"
-            ondragover={(e) => onSectionDragOver(e, section.id)}
-            ondragleave={() => onSectionDragLeave(section.id)}
-            ondrop={(e) => onSectionDrop(e, section.id)}
+        <div class={["section-group", (sectionState.isOver) && 'is-over', (sectionState.isRejected) && 'is-drop-rejected']} style="--col-color: {getColumnColor(section.id)}" role="region" ondragover={(e) => onSectionDragOver(e, section.id)} ondragleave={() => onSectionDragLeave(section.id)} ondrop={(e) => onSectionDrop(e, section.id)}
         >
             <button class="section-header" onclick={() => onToggleSection(section.id)} type="button" aria-expanded={!collapsedSections.has(section.id)} title={collapsedSections.has(section.id) ? t('board.section.expandTitle', { name: section.label }) : t('board.section.collapseTitle', { name: section.label })}>
                 <span class="section-title">

@@ -88,7 +88,7 @@ export function openExplorerPaths(): Set<string> {
  * on one of these, so a fix to any of it lands on both screens.
  */
 export class ExplorerCore {
-    openFiles = $state<OpenFileTab[]>([]);
+    openFiles = $state.raw<OpenFileTab[]>([]);
     activeFilePath = $state('');
     /** Pinned tabs outlive a click on another file; an unpinned one is a preview that gets replaced.
      * Both sets are replace-only — every write assigns a new `Set` — so neither needs a proxy. */
@@ -109,25 +109,25 @@ export class ExplorerCore {
      * person just created is typed into, not merely listed. It is carried down as a prop, never as an
      * event — `docs/navigation.md → File List` holds why. The editor spends the nonce; 0 is no ask.
      */
-    focusRequest = $state<{ path: string; nonce: number } | null>(null);
+    focusRequest = $state.raw<{ path: string; nonce: number } | null>(null);
     private lastFocusNonce = 0;
-    symbols = $state<LSPSymbol[]>([]);
+    symbols = $state.raw<LSPSymbol[]>([]);
     showFind = $state(false);
     activeTab = $state<'files' | 'editor' | 'symbols' | 'changes'>('files');
     editorFullscreen = $state(false);
-    pendingFsEvent = $state<FsEvent | null>(null);
+    pendingFsEvent = $state.raw<FsEvent | null>(null);
     /** fileBrowserEl is the file listing's scroller, bound by the workspace that renders it. */
     fileBrowserEl = $state<HTMLDivElement | null>(null);
 
-    commits = $state<GitCommit[]>([]);
+    commits = $state.raw<GitCommit[]>([]);
     originTip = $state('');
     loadingCommits = $state(true);
     hasMoreCommits = $state(false);
     loadingMoreCommits = $state(false);
 
-    diffCommit = $state<GitCommit | null>(null);
+    diffCommit = $state.raw<GitCommit | null>(null);
     diffCommitIndex = $state(-1);
-    diffCommitFiles = $state<DiffFile[]>([]);
+    diffCommitFiles = $state.raw<DiffFile[]>([]);
     diffLoading = $state(false);
 
     private readonly edges: ExplorerEdges;

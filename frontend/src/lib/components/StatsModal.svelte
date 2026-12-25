@@ -176,7 +176,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {#each sortedModels as model}
+                        {#each sortedModels as model (model.provider_name + ':' + model.model_name)}
                             <tr>
                                 <td class="col-model">
                                     <span class="model-label">{getTokenLabel(model)}</span>

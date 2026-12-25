@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { untrack } from 'svelte';
     import { getGitStatus, discardProjectPaths } from '$lib/api';
     import { dialogStore } from '$lib/stores';
     import { confirmList } from '$lib/utils/file-selection';
@@ -89,8 +89,8 @@
     }
 
     // Any change in the repo can move a status, whatever the listing made of the event.
-    onMount(() => {
-        loadGitStatus();
+    $effect(() => {
+        untrack(loadGitStatus);
     });
 
     /**

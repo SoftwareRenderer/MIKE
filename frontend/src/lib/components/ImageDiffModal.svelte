@@ -50,13 +50,7 @@
             {:else if state[which] === 'error'}
                 <div class="image-pane-status">{t('diff.imageUnavailable')}</div>
             {/if}
-            <img
-                src={url}
-                alt={title}
-                class="image-diff-img"
-                class:hidden={state[which] !== 'loaded'}
-                onload={() => mark(which, true)}
-                onerror={() => mark(which, false)}
+            <img src={url} alt={title} class={["image-diff-img", (state[which] !== 'loaded') && 'hidden']} onload={() => mark(which, true)} onerror={() => mark(which, false)}
             />
         </div>
     </div>

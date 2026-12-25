@@ -17,7 +17,7 @@
     } = $props();
 </script>
 
-<div class="ext-build" class:ext-build-error={!!error}>
+<div class={["ext-build", (!!error) && 'ext-build-error']}>
     <div class="ext-build-bar"><div class="ext-build-fill" style="--pct: {progress}%"></div></div>
     <span class="ext-build-text">{error || message}</span>
 </div>

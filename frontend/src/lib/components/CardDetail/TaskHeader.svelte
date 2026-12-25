@@ -219,7 +219,7 @@
                     <button class="icon-btn sandbox-btn" onclick={() => { showSandboxPanel = true; }} title={sandboxTitle} aria-label={sandboxTitle}>
                         <Icon src={shieldIcon} width={14} height={14} />
                         {#if memDot}
-                            <span class="mem-dot" class:mem-dot-alert={memDot === 'alert'} class:mem-dot-warn={memDot === 'warning'} aria-hidden="true"></span>
+                            <span class={["mem-dot", (memDot === 'alert') && 'mem-dot-alert', (memDot === 'warning') && 'mem-dot-warn']} aria-hidden="true"></span>
                         {/if}
                     </button>
                 {:else}
@@ -285,13 +285,7 @@
 {#if pathTip}
     <div id="task-header-path-tooltip" class="path-tooltip" role="tooltip" bind:this={pathTipEl} style:top="{pathTip.top}px" style:left="{pathTip.left}px">
         <span class="path-tooltip-text">{fullPath}</span>
-        <button
-            type="button"
-            class="path-tooltip-copy"
-            class:copied={pathCopied}
-            title={pathCopied ? t('task.header.copied') : t('task.header.copyPathAria')}
-            aria-label={pathCopied ? t('task.header.pathCopiedAria') : t('task.header.copyPathAria')}
-            onclick={handleCopyPath}
+        <button type="button" class={["path-tooltip-copy", (pathCopied) && 'copied']} title={pathCopied ? t('task.header.copied') : t('task.header.copyPathAria')} aria-label={pathCopied ? t('task.header.pathCopiedAria') : t('task.header.copyPathAria')} onclick={handleCopyPath}
         >
             {#if pathCopied}
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">

@@ -12,11 +12,11 @@ export class UiStore {
     public creatingChildOf = $state<string | null>(null);
     /** createTaskLineSelection is the prompt the Create Task modal opens with when an editor gutter
      * line-selection opened it; null means it opened the usual way. */
-    public createTaskLineSelection = $state<{ prompt: string } | null>(null);
+    public createTaskLineSelection = $state.raw<{ prompt: string } | null>(null);
     /** floatingTask is the floating task view (Chat only) opened after a gutter line-selection task is
      *  created. Session-only — no URL change. The stashed task covers the gap before the board socket
      *  update lands in the task list. */
-    public floatingTask = $state<{ projectId: string; taskId: string; task?: any } | null>(null);
+    public floatingTask = $state.raw<{ projectId: string; taskId: string; task?: any } | null>(null);
     public showConfig = $state(false);
     /** settingsTab is the tab Settings opens on, named by whoever opened it: the update dot names
      *  'about', every other opener leaves it null and Settings opens where it always did. */

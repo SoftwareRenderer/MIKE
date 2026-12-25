@@ -136,12 +136,7 @@
 </script>
 
 {#if visible}
-    <div
-        class="multi-select-bar"
-        class:has-running={hasRunning}
-        transition:fade={{ duration: 150 }}
-        role="toolbar"
-        aria-label={t('board.multiSelect.toolbarAria')}
+    <div class={["multi-select-bar", (hasRunning) && 'has-running']} transition:fade={{ duration: 150 }} role="toolbar" aria-label={t('board.multiSelect.toolbarAria')}
     >
         <button
             type="button"

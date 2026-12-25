@@ -24,7 +24,7 @@
     /** The sibling that owns the login-sessions list, which either spend writes into. */
     let { reloadSessions }: { reloadSessions?: () => void } = $props();
 
-    let passkeys = $state<PasskeyInfo[]>([]);
+    let passkeys = $state.raw<PasskeyInfo[]>([]);
     // Starts true so the first paint is the loading state, not a flash of the empty state.
     let loading = $state(true);
     let error = $state('');
@@ -35,7 +35,7 @@
     let editName = $state('');
     let savingId = $state('');
     /** The outstanding code, and the instant the countdown counts against. */
-    let pairing = $state<PairingCode | null>(null);
+    let pairing = $state.raw<PairingCode | null>(null);
     let minting = $state(false);
     /** What to call the device being paired; it travels in the pairing link, so a code typed by hand
      *  arrives unnamed. */
@@ -296,7 +296,7 @@
     </div>
 
     {#if pairing}
-        <div class="settings-revealed passkeys-pairing" class:passkeys-pairing-expired={expired} role="status" {@attach onInterval(1000, () => { now = Date.now(); })}>
+        <div class={["settings-revealed passkeys-pairing", (expired) && 'passkeys-pairing-expired']} role="status" {@attach onInterval(1000, () => { now = Date.now(); })}>
             <img class="passkeys-qr" src={pairing.qr_png} width="132" height="132" alt={t('settings.passkeys.qrAlt')} />
             <div class="passkeys-pairing-body">
                 <div class="settings-revealed-note">{t('settings.passkeys.pairTitle')}</div>

@@ -51,9 +51,9 @@
 
 <!-- Two extensions can display one name (author is part of the identity, not of the display name), so a
      card is addressed by `data-identity`, never by its text. -->
-<div class="extension-card registry-card" data-identity={identity} class:unpublished-card={unpublished}>
+<div class={["extension-card registry-card", (unpublished) && 'unpublished-card']} data-identity={identity}>
     <div class="card-header">
-        <div class="ext-icon" class:ext-lsp={entry.type === 'lsp'} class:ext-ui={entry.type === 'ui'} class:ext-css={entry.type === 'css'} class:ext-agent={entry.type === 'agent'} class:ext-llm={entry.type === 'llm'} class:ext-i18n={entry.type === 'i18n'}>
+        <div class={["ext-icon", (entry.type === 'lsp') && 'ext-lsp', (entry.type === 'ui') && 'ext-ui', (entry.type === 'css') && 'ext-css', (entry.type === 'agent') && 'ext-agent', (entry.type === 'llm') && 'ext-llm', (entry.type === 'i18n') && 'ext-i18n']}>
             {typeBadge(entry.type)}
         </div>
         <div class="ext-info">
@@ -80,9 +80,9 @@
                 {/if}
                 {#if capKeys.length > 0}
                     <div class="capability-badges" role="group" aria-label={t('settings.extensions.capabilitiesGroup')}>
-                        {#each capKeys as regCapKey}
+                        {#each capKeys as regCapKey (regCapKey)}
                             {@const capInfo = capDescriptions[regCapKey]}
-                            <button class="cap-badge" class:cap-lsp={regCapKey === 'lsp'} class:cap-ui={regCapKey === 'ui'} class:cap-css={regCapKey === 'css'} class:cap-agent={regCapKey === 'agent'} class:cap-network={regCapKey === 'network'} class:cap-llm={regCapKey === 'llm'} class:cap-i18n={regCapKey === 'i18n'} aria-label={t('settings.extensions.capAriaFull', { label: capInfo.label, name: entry.display_name || entry.name, description: capInfo.description })} onclick={() => oncaps(entry)}>
+                            <button class={["cap-badge", (regCapKey === 'lsp') && 'cap-lsp', (regCapKey === 'ui') && 'cap-ui', (regCapKey === 'css') && 'cap-css', (regCapKey === 'agent') && 'cap-agent', (regCapKey === 'network') && 'cap-network', (regCapKey === 'llm') && 'cap-llm', (regCapKey === 'i18n') && 'cap-i18n']} aria-label={t('settings.extensions.capAriaFull', { label: capInfo.label, name: entry.display_name || entry.name, description: capInfo.description })} onclick={() => oncaps(entry)}>
                                 {capInfo.label}
                             </button>
                         {/each}
@@ -140,7 +140,7 @@
         <div class="ext-proxy-domains">
             <span class="ext-proxy-label">{t('settings.extensions.connectsTo')}</span>
             <div class="cap-detail-tags">
-                {#each entry.capabilities.network.allowed_domains as domain}
+                {#each entry.capabilities.network.allowed_domains as domain (domain)}
                     <button class="cap-detail-tag" onclick={() => oncaps(entry)}>{domain}</button>
                 {/each}
             </div>

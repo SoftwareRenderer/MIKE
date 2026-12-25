@@ -60,7 +60,7 @@
     }
 </script>
 
-<div class="provider-card" data-index={index} class:dragging={isDragging}>
+<div class={["provider-card", (isDragging) && 'dragging']} data-index={index}>
     <div class="provider-card-header" onclick={handleToggle} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleToggle(); } }} role="button" aria-expanded={provider.expanded} aria-label={t('settings.provider.toggleAria', { name: provider.name || provider.url ? getProviderDisplayName(provider, providers) : t('settings.provider.newProvider') })} tabindex="0">
         <div class="reorder-buttons">
             {#if !locked}
@@ -100,7 +100,7 @@
                 </button>
             {/if}
             <button type="button" class="btn-expand" onclick={(e) => { e.stopPropagation(); handleToggle(); }} aria-expanded={provider.expanded} aria-label={provider.expanded ? t('settings.provider.collapseAria') : t('settings.provider.expandAria')} title={provider.expanded ? t('settings.provider.collapse') : t('settings.provider.expand')}>
-                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" class:expanded={provider.expanded}>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" class={[(provider.expanded) && 'expanded']}>
                     <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
             </button>
@@ -168,7 +168,7 @@
                     </div>
                 {/if}
                 {#if provider.testResult}
-                    <div class="test-result" class:test-success={provider.testResult.success} class:test-failure={!provider.testResult.success}>
+                    <div class={["test-result", (provider.testResult.success) && 'test-success', (!provider.testResult.success) && 'test-failure']}>
                         {#if provider.testResult.success}
                             <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
                                 <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/>

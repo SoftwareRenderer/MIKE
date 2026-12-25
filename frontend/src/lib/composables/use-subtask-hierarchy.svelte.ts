@@ -71,7 +71,7 @@ export function useSubtaskHierarchy(getAllTasks: () => Task[], getCurrentParentI
     });
 
     // A parent card opens when its first subtask appears.
-    let lastExpandedParents = $state<Set<string>>(new Set());
+    let lastExpandedParents: Set<string> = $state.raw(new Set());
     $effect(() => {
         const currentParents = new Set(childrenMap.keys());
         for (const parentId of currentParents) {

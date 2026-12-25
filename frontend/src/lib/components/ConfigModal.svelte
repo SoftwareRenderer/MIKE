@@ -52,9 +52,9 @@
     let utilityProvider = $state('');
     let utilityModel = $state('');
     // The agent model lists fetched for the Primary Providers rows; empty for LLM providers.
-    let workerAgentModels = $state<Array<{ name: string }>>([]);
+    let workerAgentModels = $state.raw<Array<{ name: string }>>([]);
     let workerAgentModelsLoading = $state(false);
-    let utilityAgentModels = $state<Array<{ name: string }>>([]);
+    let utilityAgentModels = $state.raw<Array<{ name: string }>>([]);
     let utilityAgentModelsLoading = $state(false);
     let defaultAutoCommit = $state(false);
     let defaultAutoMerge = $state(true);
@@ -104,7 +104,7 @@
     // The MCP registry and this project's opt-in list. Both are edited here rather than in the tab: the
     // first rides the config payload, the second the project PUT.
     let mcpServers = $state<MCPServerDraft[]>([]);
-    let projectMCPOpts = $state<string[]>([]);
+    let projectMCPOpts = $state.raw<string[]>([]);
     let _mcpUidCounter = 0;
     // MIKE_RESTRICT_MCP: the registry is shown read-only and leaves the save payload entirely, because the
     // server refuses any write that would change it. A project's own enable list is untouched.
@@ -872,7 +872,7 @@
     }
 
     // An automatic update is silent; a check this button started has to answer.
-    let updateOutcome = $state<UpdateOutcome | null>(null);
+    let updateOutcome = $state.raw<UpdateOutcome | null>(null);
     let checkingUpdates = $state(false);
     const updateOutcomeText = $derived(
         updateOutcome === 'current' ? t('settings.upToDate')
@@ -896,15 +896,15 @@
     <div class="header-wrap">
         <h2 id="modal-title">{title}</h2>
         <div class="header-tabs">
-            <button type="button" class="tab-btn" class:active={activeTab === 'providers'} onclick={() => activeTab = 'providers'}>{t('settings.tab.providers')}</button>
+            <button type="button" class={["tab-btn", (activeTab === 'providers') && 'active']} onclick={() => activeTab = 'providers'}>{t('settings.tab.providers')}</button>
             {#if appStore.selectedProject}
-                <button type="button" class="tab-btn tab-btn-project" class:active={activeTab === 'project-defaults'} onclick={() => activeTab = 'project-defaults'} title={appStore.selectedProject.name}><Icon src={folderIcon} width={12} height={12} class="tab-icon" />{appStore.selectedProject.name}</button>
+                <button type="button" class={["tab-btn tab-btn-project", (activeTab === 'project-defaults') && 'active']} onclick={() => activeTab = 'project-defaults'} title={appStore.selectedProject.name}><Icon src={folderIcon} width={12} height={12} class="tab-icon" />{appStore.selectedProject.name}</button>
             {/if}
-            <button type="button" class="tab-btn" class:active={activeTab === 'task-defaults'} onclick={() => activeTab = 'task-defaults'}>{t('settings.tab.task')}</button>
-            <button type="button" class="tab-btn" class:active={activeTab === 'preferences'} onclick={() => activeTab = 'preferences'}>{t('settings.tab.preferences')}</button>
-            <button type="button" class="tab-btn" class:active={activeTab === 'extensions'} onclick={() => activeTab = 'extensions'}>{t('settings.tab.extensions')}</button>
-            <button type="button" class="tab-btn" class:active={activeTab === 'mcp'} onclick={() => activeTab = 'mcp'}>{t('settings.tab.mcp')}</button>
-            <button type="button" class="tab-btn" class:active={activeTab === 'about'} onclick={() => activeTab = 'about'}>{t('settings.tab.about')}</button>
+            <button type="button" class={["tab-btn", (activeTab === 'task-defaults') && 'active']} onclick={() => activeTab = 'task-defaults'}>{t('settings.tab.task')}</button>
+            <button type="button" class={["tab-btn", (activeTab === 'preferences') && 'active']} onclick={() => activeTab = 'preferences'}>{t('settings.tab.preferences')}</button>
+            <button type="button" class={["tab-btn", (activeTab === 'extensions') && 'active']} onclick={() => activeTab = 'extensions'}>{t('settings.tab.extensions')}</button>
+            <button type="button" class={["tab-btn", (activeTab === 'mcp') && 'active']} onclick={() => activeTab = 'mcp'}>{t('settings.tab.mcp')}</button>
+            <button type="button" class={["tab-btn", (activeTab === 'about') && 'active']} onclick={() => activeTab = 'about'}>{t('settings.tab.about')}</button>
         </div>
         <div class="header-actions">
             {#if !isMobileCtx.isMobile}
@@ -952,7 +952,7 @@
                                 aria-label={t('settings.pair.providerAria', { title })}
                             >
                                 <option value="">{t('settings.selectProvider')}</option>
-                                {#each providers as p}
+                                {#each providers as p (providerRef(p))}
                                     <option value={providerRef(p)}>{getProviderDisplayName(p, providers)}</option>
                                 {/each}
                             </select>
@@ -976,7 +976,7 @@
                                         {#if agentLoading}
                                             <option value="" disabled>{t('settings.loadingModels')}</option>
                                         {:else if agentModels.length > 0}
-                                            {#each agentModels as m}
+                                            {#each agentModels as m (m.name)}
                                                 <option value={m.name} selected={selModel === m.name}>{m.name}</option>
                                             {/each}
                                         {:else}

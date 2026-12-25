@@ -87,7 +87,7 @@
         />
     </div>
     {:else}
-        <div class="explorer-left-column" class:hidden={isMobile && core.activeTab !== 'files'} style="width: {layout.leftWidth}px">
+        <div class={["explorer-left-column", (isMobile && core.activeTab !== 'files') && 'hidden']} style="width: {layout.leftWidth}px">
             {#if core.showFind}
                 <FileSearchPanel
                     projectId={projectId}
@@ -97,7 +97,7 @@
                 />
             {:else}
                 <div class="explorer-split-container">
-                    <div class="explorer-file-browser" class:mobile={isMobile} style:height={isMobile ? undefined : layout.splitRatio * 100 + '%'} bind:this={core.fileBrowserEl}>
+                    <div class={["explorer-file-browser", (isMobile) && 'mobile']} style:height={isMobile ? undefined : layout.splitRatio * 100 + '%'} bind:this={core.fileBrowserEl}>
                         {@render browser()}
                     </div>
 
@@ -111,7 +111,7 @@
                     />
                     {/if}
 
-                    <div class="explorer-git-graph" class:mobile={isMobile} style:height={isMobile ? undefined : (1 - layout.splitRatio) * 100 + '%'}>
+                    <div class={["explorer-git-graph", (isMobile) && 'mobile']} style:height={isMobile ? undefined : (1 - layout.splitRatio) * 100 + '%'}>
                         <BranchGitGraph
                             currentBranch={branch}
                             commits={core.commits}
@@ -136,7 +136,7 @@
         />
         {/if}
 
-        <div class="explorer-center-column" class:hidden={isMobile && core.activeTab !== 'editor'}>
+        <div class={["explorer-center-column", (isMobile && core.activeTab !== 'editor') && 'hidden']}>
             {#if core.diffCommit}
                 {#if commitDiff.component}
                     {@const CommitDiffOverlay = commitDiff.component}
@@ -205,7 +205,7 @@
         />
         {/if}
 
-        <div class="explorer-right-column" class:hidden={(core.symbols.length === 0 && !isMobile) || (isMobile && core.activeTab !== 'symbols') || !!core.diffCommit} style="width: {layout.rightWidth}px">
+        <div class={["explorer-right-column", ((core.symbols.length === 0 && !isMobile) || (isMobile && core.activeTab !== 'symbols') || !!core.diffCommit) && 'hidden']} style="width: {layout.rightWidth}px">
             <BranchSymbols
                 symbols={core.symbols}
                 filePath={core.activeFilePath}

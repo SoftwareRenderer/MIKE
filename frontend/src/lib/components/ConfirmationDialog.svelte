@@ -6,7 +6,7 @@
 
     let title = $state('');
     let message = $state('');
-    let items = $state<string[]>([]);
+    let items = $state.raw<string[]>([]);
     let variant = $state<DialogVariant>('destructive');
     // Only the absence of a caller's label is copy; usePromiseDialog says why the default resolves
     // in a derived rather than into state.

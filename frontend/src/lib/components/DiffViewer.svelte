@@ -477,14 +477,7 @@ import { slide } from 'svelte/transition';
     <!-- The role and the tabindex are conditioned on the same test, which the a11y check cannot
          follow: a non-negative tabindex never appears without role="button" beside it. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div
-        class={['diff-row', variantClass]} class:diff-row-clickable={onLineClick && jumpTo != null}
-        role={onLineClick && jumpTo != null ? 'button' : undefined}
-        tabindex={onLineClick && jumpTo != null ? 0 : undefined}
-        onclick={() => handleRowClick(path, jumpTo)}
-        onkeydown={(e) => { if (onLineClick && jumpTo != null && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); handleRowClick(path, jumpTo); } }}
-        onmouseenter={() => { hoveredRowKey = `${path}:${slot}`; }}
-        onmouseleave={() => { hoveredRowKey = ''; }}
+    <div class={['diff-row', variantClass, (onLineClick && jumpTo != null) && 'diff-row-clickable']} role={onLineClick && jumpTo != null ? 'button' : undefined} tabindex={onLineClick && jumpTo != null ? 0 : undefined} onclick={() => handleRowClick(path, jumpTo)} onkeydown={(e) => { if (onLineClick && jumpTo != null && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); handleRowClick(path, jumpTo); } }} onmouseenter={() => { hoveredRowKey = `${path}:${slot}`; }} onmouseleave={() => { hoveredRowKey = ''; }}
     >
         <span class="diff-line-content">
             {#if row.variant === 'added'}
@@ -496,7 +489,7 @@ import { slide } from 'svelte/transition';
             {/if}
             {#if row.segments}
                 <span class="diff-text">
-                    {#each row.segments as seg}
+                    {#each row.segments as seg (seg.key)}
                         <span class={['diff-segment', `diff-segment-${seg.tone}`]}>{seg.text}</span>
                     {/each}
                 </span>
@@ -538,24 +531,13 @@ import { slide } from 'svelte/transition';
                         <!-- The gutter answers to the pointer too: without it the control below vanishes
                              under the mouse on its way to it, because the row it lines up with is in the
                              other column. It is a layout cell, so it carries no role of its own. -->
-                        <div role="presentation" class={['diff-gutter-row', `diff-row-${item.row.variant}`]} class:diff-gutter-hover={hoveredRowKey === `${path}:${i}`}
-                             onmouseenter={() => { hoveredRowKey = `${path}:${i}`; }}
-                             onmouseleave={() => { hoveredRowKey = ''; }}>
+                        <div role="presentation" class={['diff-gutter-row', `diff-row-${item.row.variant}`, (hoveredRowKey === `${path}:${i}`) && 'diff-gutter-hover']} onmouseenter={() => { hoveredRowKey = `${path}:${i}`; }} onmouseleave={() => { hoveredRowKey = ''; }}>
                             <span class="diff-line-num">
                                 <span class="diff-line-num-text">{item.row.lineNumber || ''}</span>
                             </span>
                             {#if onRevertBlock && revertStaged !== null && item.row.block}
                                 {@const running = revertingBlock === blockKey(path, item.row.block)}
-                                <button
-                                    type="button"
-                                    class="diff-revert-block-btn"
-                                    class:diff-revert-shown={showsRevert(path, items, i)}
-                                    disabled={!!revertingBlock}
-                                    aria-busy={running || undefined}
-                                    aria-describedby={running ? busyId : undefined}
-                                    title={t('git.revertBlock')}
-                                    aria-label={t('git.revertBlock')}
-                                    onclick={(e) => { e.stopPropagation(); onRevertBlock?.(path, item.row.block!, revertStaged); }}
+                                <button type="button" class={["diff-revert-block-btn", (showsRevert(path, items, i)) && 'diff-revert-shown']} disabled={!!revertingBlock} aria-busy={running || undefined} aria-describedby={running ? busyId : undefined} title={t('git.revertBlock')} aria-label={t('git.revertBlock')} onclick={(e) => { e.stopPropagation(); onRevertBlock?.(path, item.row.block!, revertStaged); }}
                                 >
                                     {#if running}
                                         <Spinner size={10} decorative />
@@ -566,10 +548,10 @@ import { slide } from 'svelte/transition';
                             {/if}
                         </div>
                     {:else if item.type === 'collapsed'}
-                        <div class="diff-gutter-row diff-gutter-collapse" class:diff-gutter-hover={hoveredRowKey === `${path}:${i}`}></div>
+                        <div class={["diff-gutter-row diff-gutter-collapse", (hoveredRowKey === `${path}:${i}`) && 'diff-gutter-hover']}></div>
                         {#if expandedBlocks[item.block.id]}
                             {#each item.block.rows as row, ji}
-                                <div class="diff-gutter-row diff-row-context" class:diff-gutter-hover={hoveredRowKey === `${path}:${i + 1 + ji}`}>
+                                <div class={["diff-gutter-row diff-row-context", (hoveredRowKey === `${path}:${i + 1 + ji}`) && 'diff-gutter-hover']}>
                                     <span class="diff-line-num">
                                         <span class="diff-line-num-text">{row.lineNumber || ''}</span>
                                     </span>
@@ -644,13 +626,9 @@ import { slide } from 'svelte/transition';
     <section class="diff-file-section diff-file-enter" {@attach registerFileSection(file.path)}
              {@attach fromAction(revealOnView, () => (visible: boolean) => revealFile(file.path, visible))}>
         <div class="diff-file-header-row">
-            <button
-                type="button"
-                class="diff-file-header" class:diff-file-header-staged={isStaged} class:diff-file-header-unstaged={!isStaged}
-                aria-expanded={isFileExpanded}
-                onclick={() => toggleFile(file.path)}
+            <button type="button" class={["diff-file-header", (isStaged) && 'diff-file-header-staged', (!isStaged) && 'diff-file-header-unstaged']} aria-expanded={isFileExpanded} onclick={() => toggleFile(file.path)}
             >
-                <svg class="diff-chevron" class:expanded={isFileExpanded} width="12" height="12" viewBox="0 0 16 16" fill="none">
+                <svg class={["diff-chevron", (isFileExpanded) && 'expanded']} width="12" height="12" viewBox="0 0 16 16" fill="none">
                     <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
                 <span class="diff-file-path" title={file.path}>
@@ -773,13 +751,9 @@ import { slide } from 'svelte/transition';
     <section class="diff-file-section diff-file-section-untracked diff-file-enter" {@attach registerFileSection(entry.path)}
              {@attach fromAction(revealOnView, () => (visible: boolean) => revealFile(entry.path, visible))}>
         <div class="diff-file-header-row">
-            <button
-                type="button"
-                class="diff-file-header" class:diff-file-header-staged={isStaged} class:diff-file-header-unstaged={!isStaged}
-                aria-expanded={isUntrackedExpanded}
-                onclick={() => toggleFile(entry.path)}
+            <button type="button" class={["diff-file-header", (isStaged) && 'diff-file-header-staged', (!isStaged) && 'diff-file-header-unstaged']} aria-expanded={isUntrackedExpanded} onclick={() => toggleFile(entry.path)}
             >
-                <svg class="diff-chevron" class:expanded={isUntrackedExpanded} width="12" height="12" viewBox="0 0 16 16" fill="none">
+                <svg class={["diff-chevron", (isUntrackedExpanded) && 'expanded']} width="12" height="12" viewBox="0 0 16 16" fill="none">
                     <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
                 <span class="diff-file-path" title={entry.path}>{truncatePath(entry.path)}</span>
@@ -910,7 +884,7 @@ import { slide } from 'svelte/transition';
         {#if stagedCount > 0}
         <div class="diff-section">
             <button class="diff-section-header diff-section-staged" type="button" aria-expanded={!isSectionCollapsed('staged')} onclick={() => toggleSection('staged')} title={isSectionCollapsed('staged') ? t('diff.expandSection', { name: t('diff.staged') }) : t('diff.collapseSection', { name: t('diff.staged') })}>
-                <svg class="diff-section-chevron" class:expanded={!isSectionCollapsed('staged')} width="12" height="12" viewBox="0 0 16 16" fill="none">
+                <svg class={["diff-section-chevron", (!isSectionCollapsed('staged')) && 'expanded']} width="12" height="12" viewBox="0 0 16 16" fill="none">
                     <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
                 <span class="diff-section-title">{t('diff.staged')}</span>
@@ -940,7 +914,7 @@ import { slide } from 'svelte/transition';
         {#if unstagedCount > 0}
         <div class="diff-section">
             <button class="diff-section-header diff-section-unstaged" type="button" aria-expanded={!isSectionCollapsed('unstaged')} onclick={() => toggleSection('unstaged')} title={isSectionCollapsed('unstaged') ? t('diff.expandSection', { name: unstagedTitle }) : t('diff.collapseSection', { name: unstagedTitle })}>
-                <svg class="diff-section-chevron" class:expanded={!isSectionCollapsed('unstaged')} width="12" height="12" viewBox="0 0 16 16" fill="none">
+                <svg class={["diff-section-chevron", (!isSectionCollapsed('unstaged')) && 'expanded']} width="12" height="12" viewBox="0 0 16 16" fill="none">
                     <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
                 <span class="diff-section-title">{unstagedTitle}</span>
@@ -974,7 +948,7 @@ import { slide } from 'svelte/transition';
         {#if sortedCommittedFiles.length > 0}
         <div class="diff-section">
             <button class="diff-section-header diff-section-merged" type="button" aria-expanded={!isSectionCollapsed('committed')} onclick={() => toggleSection('committed')} title={isSectionCollapsed('committed') ? t('diff.expandSection', { name: mergedLabel }) : t('diff.collapseSection', { name: mergedLabel })}>
-                <svg class="diff-section-chevron" class:expanded={!isSectionCollapsed('committed')} width="12" height="12" viewBox="0 0 16 16" fill="none">
+                <svg class={["diff-section-chevron", (!isSectionCollapsed('committed')) && 'expanded']} width="12" height="12" viewBox="0 0 16 16" fill="none">
                     <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
                 <span class="diff-section-title">{mergedLabel}</span>

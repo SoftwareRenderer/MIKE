@@ -87,15 +87,8 @@
         onclick={(e) => e.stopPropagation()}
         onkeydown={(e) => { if (e.key === 'Escape') onClose(); }}
     >
-        {#each results as result, i}
-            <li
-                class="mention-item"
-                class:active={i === activeIndex}
-                role="option"
-                aria-selected={i === activeIndex}
-                tabindex="-1"
-                onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.preventDefault(); }}
-                onclick={() => handleClick(result.path)}
+        {#each results as result, i (result.path)}
+            <li class={["mention-item", (i === activeIndex) && 'active']} role="option" aria-selected={i === activeIndex} tabindex="-1" onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.preventDefault(); }} onclick={() => handleClick(result.path)}
             >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/>

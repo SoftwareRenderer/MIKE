@@ -49,10 +49,10 @@
         onOpenCreatedExtension?: (project: Project, task: Task) => void;
     } = $props();
 
-    let extensions = $state<Extension[]>([]);
-    let registryEntries = $state<RegistryEntry[]>([]);
-    let localExtensions = $state<RegistryEntry[]>([]);
-    let updates = $state<ExtensionUpdate[]>([]);
+    let extensions = $state.raw<Extension[]>([]);
+    let registryEntries = $state.raw<RegistryEntry[]>([]);
+    let localExtensions = $state.raw<RegistryEntry[]>([]);
+    let updates = $state.raw<ExtensionUpdate[]>([]);
     let activeView = $state<'installed' | 'browse'>('installed');
     let loading = $state(false);
     let loadingRegistry = $state(false);
@@ -60,16 +60,16 @@
     let hasCheckedUpdates = $state(false);
     let updatingAll = $state(false);
     /** Names of rows `Update all` left alone because updating them needs a decision. */
-    let updatesAwaitingReview = $state<string[]>([]);
+    let updatesAwaitingReview = $state.raw<string[]>([]);
     let error = $state('');
     let searchQuery = $state('');
     /** Categories (extension types) the lists are narrowed to; an empty set narrows nothing. */
-    let selectedCategories = $state<Set<ExtensionType>>(new Set());
+    let selectedCategories: Set<ExtensionType> = $state.raw(new Set());
 
     // The one owner of "which extension is busy", and of the progress each busy row shows.
-    let installing = $state<Set<string>>(new Set());
-    let updating = $state<Set<string>>(new Set());
-    let buildProgress = $state<Record<string, OperationProgress>>({});
+    let installing: Set<string> = $state.raw(new Set());
+    let updating: Set<string> = $state.raw(new Set());
+    let buildProgress = $state.raw<Record<string, OperationProgress>>({});
 
     let showCapabilitiesModal = $state(false);
     let selectedExtension: Extension | null = $state(null);
@@ -83,7 +83,7 @@
     // Set when the user clicks Install on an extension that has to be reviewed first, because it asks for
     // network access, for permissions that escape the sandbox, or for a host folder. Closing this dialog
     // installs nothing.
-    let pendingInstall = $state<{ entry: RegistryEntry; isLocal: boolean } | null>(null);
+    let pendingInstall = $state.raw<{ entry: RegistryEntry; isLocal: boolean } | null>(null);
 
     /** The dialog only offers the choice when this is not empty. */
     let pendingAgentMounts = $derived(pendingInstall ? agentMountDeclaration(pendingInstall.entry.capabilities) : []);
@@ -524,7 +524,7 @@
                 </EmptyState>
             {:else}
                 <div class="extension-list">
-                    {#each filteredExtensions as ext}
+                    {#each filteredExtensions as ext (ext.id)}
                         <ExtensionCard
                             {ext}
                             progress={buildProgress[ext.name]}
@@ -590,7 +590,7 @@
                 <EmptyState title={t('settings.extensions.registryEmpty')} hint={t('settings.extensions.registryEmptyHelp')} />
             {:else}
                 <div class="extension-list">
-                    {#each browseList as entry}
+                    {#each browseList as entry (identityKey(entry.author, entry.name))}
                         {@const identity = identityKey(entry.author, entry.name)}
                         {@const unpublishedEntry = unpublishedKeys.has(identity)}
                         <ExtensionBrowseCard

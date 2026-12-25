@@ -19,14 +19,14 @@
 </script>
 
 {#if mounts.length > 0}
-    <div class="sandbox-section" class:sandbox-section-bounded={bounded}>
+    <div class={["sandbox-section", (bounded) && 'sandbox-section-bounded']}>
         <span class="sandbox-section-label">{t('sandbox.customMounts')}</span>
         <div class="sandbox-list">
             {#each mounts as mount}
                 <div class="sandbox-item">
                     <span class="sandbox-item-key sandbox-trunc" title={mount.host_path}>{mount.host_path}</span>
                     <span class="sandbox-item-text sandbox-trunc" title={mount.container_path}>{mount.container_path}</span>
-                    <span class="sandbox-mode sandbox-mode-end" class:sandbox-mode-rw={mount.mode === 'rw'} class:sandbox-mode-ro={mount.mode === 'ro'} title={mount.mode === 'rw' ? t('sandbox.readWrite') : t('sandbox.readOnly')}>{mount.mode}</span>
+                    <span class={["sandbox-mode sandbox-mode-end", (mount.mode === 'rw') && 'sandbox-mode-rw', (mount.mode === 'ro') && 'sandbox-mode-ro']} title={mount.mode === 'rw' ? t('sandbox.readWrite') : t('sandbox.readOnly')}>{mount.mode}</span>
                 </div>
             {/each}
         </div>
@@ -34,10 +34,10 @@
 {/if}
 
 {#if envs.length > 0}
-    <div class="sandbox-section" class:sandbox-section-bounded={bounded}>
+    <div class={["sandbox-section", (bounded) && 'sandbox-section-bounded']}>
         <span class="sandbox-section-label">{t('sandbox.environmentVariables')}</span>
         <div class="sandbox-list">
-            {#each envs as env}
+            {#each envs as env (env.key)}
                 <div class="sandbox-item">
                     <span class="sandbox-item-key sandbox-trunc" title={env.key}>{env.key}</span>
                     <span class="sandbox-item-text sandbox-trunc" title={env.value}>{env.value || t('sandbox.empty')}</span>
@@ -48,10 +48,10 @@
 {/if}
 
 {#if capabilities.length > 0}
-    <div class="sandbox-section" class:sandbox-section-bounded={bounded}>
+    <div class={["sandbox-section", (bounded) && 'sandbox-section-bounded']}>
         <span class="sandbox-section-label">{t('sandbox.capabilities')}</span>
         <div class="sandbox-list-wrap">
-            {#each capabilities as cap}
+            {#each capabilities as cap (cap)}
                 <span class="sandbox-cap" title={cap}>{cap}</span>
             {/each}
         </div>

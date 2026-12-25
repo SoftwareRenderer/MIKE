@@ -46,7 +46,7 @@
                 <text x="8" y="12" text-anchor="middle" fill="currentColor" font-size="0.75rem" font-weight="600">?</text>
             </svg>
         </span>
-        <svg class="chevron" class:chevron-open={pricingExpanded} width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <svg class={["chevron", (pricingExpanded) && 'chevron-open']} width="16" height="16" viewBox="0 0 16 16" fill="none">
             <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
     </button>
@@ -95,7 +95,7 @@
                 <text x="8" y="12" text-anchor="middle" fill="currentColor" font-size="0.75rem" font-weight="600">?</text>
             </svg>
         </span>
-        <svg class="chevron" class:chevron-open={powerExpanded} width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <svg class={["chevron", (powerExpanded) && 'chevron-open']} width="16" height="16" viewBox="0 0 16 16" fill="none">
             <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
         </svg>
     </button>

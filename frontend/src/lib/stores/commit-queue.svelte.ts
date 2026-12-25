@@ -9,7 +9,7 @@ import type { CommitQueueEntry, CommitQueueStatus } from '$lib/types';
  * @knipignore The tests build their own instance.
  */
 export class CommitQueueStore {
-    private slots = $state<Record<string, CommitQueueEntry>>({});
+    private slots = $state.raw<Record<string, CommitQueueEntry>>({});
 
     get(projectId: string): CommitQueueEntry | null {
         return this.slots[projectId] ?? null;

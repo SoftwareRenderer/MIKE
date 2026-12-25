@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
+    import { untrack } from 'svelte';
     import { getGitLogFull, getSwitchableBranches, checkoutBranch, getCommitDiffFiles } from '$lib/api';
     import type { HeldBranch } from '$lib/api';
     import { toHomeRelative, sandboxMountFromPath, parentDir } from '$lib/utils/path';
@@ -28,13 +28,13 @@
     let mountPath = $derived(sandboxEnabled ? sandboxMountFromPath(projectPath) : '');
 
     let selectedBranch = $state('');
-    let branches = $state<string[]>([]);
+    let branches = $state.raw<string[]>([]);
     let loadingBranches = $state(true);
     let branchesError = $state(false);
     /** withheld counts the refs the list left out because another worktree holds them. */
     let withheld = $state(0);
     /** heldBranches are the refs a task holds; each one opens that task. */
-    let heldBranches = $state<HeldBranch[]>([]);
+    let heldBranches = $state.raw<HeldBranch[]>([]);
     let checkoutLoading = $state(false);
     let showDropdown = $state(false);
 
@@ -170,16 +170,24 @@
         }
     });
 
-    onMount(() => {
-        void core.loadCommits();
-        void loadBranches();
-        // An already open file needs its tab switched.
-        if (core.openFiles.length > 0) {
-            core.activeTab = 'editor';
-        }
+    // window listeners: keydown and open-file, removed when the explorer unmounts.
+    $effect(() => {
+        untrack(() => {
+            void core.loadCommits();
+            void loadBranches();
+            // An already open file needs its tab switched.
+            if (core.openFiles.length > 0) {
+                core.activeTab = 'editor';
+            }
+            core.mount();
+        });
         window.addEventListener('keydown', core.handleKeydown);
         window.addEventListener('open-file', handleOpenFile);
-        core.mount();
+        return () => {
+            window.removeEventListener('keydown', core.handleKeydown);
+            window.removeEventListener('open-file', handleOpenFile);
+            core.unmount();
+        };
     });
 
     // The open-file event, from go-to-definition or a search result.
@@ -189,14 +197,9 @@
         core.handleFileSelected(path, line);
     }
 
-    onDestroy(() => {
-        window.removeEventListener('keydown', core.handleKeydown);
-        window.removeEventListener('open-file', handleOpenFile);
-        core.unmount();
-    });
 </script>
 
-<div class="explorer-view" class:fullscreen={core.editorFullscreen && core.activeFilePath} role="dialog" aria-label={t('explorer.view.aria')}>
+<div class={["explorer-view", (core.editorFullscreen && core.activeFilePath) && 'fullscreen']} role="dialog" aria-label={t('explorer.view.aria')}>
     <!-- Header bar (replaces top-bar when explorer is open) -->
     <ExplorerHeader
         pathLabel={toHomeRelative(projectPath)}

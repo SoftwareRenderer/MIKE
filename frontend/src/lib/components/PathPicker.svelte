@@ -31,7 +31,7 @@
     const fileMode = $derived(fileFilter !== undefined);
 
     let currentPath = $state('');
-    let entries = $state<Entry[]>([]);
+    let entries = $state.raw<Entry[]>([]);
     /** Directory mode: the loaded directory; file mode: the picked file. */
     let selected = $state<string | null>(null);
     let loading = $state(false);
@@ -148,17 +148,10 @@
             <div class="empty">{emptyLabel}</div>
         {:else}
             <div class="file-list" role="list" aria-label={t('explorer.shared.contentsAria')}>
-                {#each entries as entry}
-                    <button
-                        type="button"
-                        class="file-entry"
-                        class:dir={entry.isDir}
-                        class:selected={selected === entry.path && fileMode}
-                        onclick={() => handleClick(entry)}
-                        aria-label={entry.isDir
+                {#each entries as entry (entry.path)}
+                    <button type="button" class={["file-entry", (entry.isDir) && 'dir', (selected === entry.path && fileMode) && 'selected']} onclick={() => handleClick(entry)} aria-label={entry.isDir
                             ? t('explorer.shared.entryFolder', { name: entry.name })
-                            : t('explorer.shared.entryFile', { name: entry.name })}
-                        title={entry.isDir
+                            : t('explorer.shared.entryFile', { name: entry.name })} title={entry.isDir
                             ? t('explorer.shared.openFolder', { name: entry.name })
                             : t('explorer.pathPicker.selectFile', { name: entry.name })}
                     >

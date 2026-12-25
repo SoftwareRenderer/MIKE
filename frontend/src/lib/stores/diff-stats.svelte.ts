@@ -10,7 +10,7 @@ import type { DiffStatsEntry } from '$lib/types';
  * @knipignore The tests build their own instance.
  */
 export class DiffStatsStore {
-    private entries = $state<Record<string, DiffStatsEntry>>({});
+    private entries = $state.raw<Record<string, DiffStatsEntry>>({});
 
     get(taskId: string): DiffStatsEntry | null {
         return this.entries[taskId] ?? null;

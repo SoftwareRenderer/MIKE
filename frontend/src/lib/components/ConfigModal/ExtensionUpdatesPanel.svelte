@@ -42,9 +42,9 @@
                 <div class="update-new-perms-title">{t('settings.extensions.updateAllSkipped', { names: awaitingReview.join(', ') })}</div>
             </div>
         {/if}
-        {#each updates as update}
+        {#each updates as update (update.name)}
             {@const newPerms = update.new_permissions ?? []}
-            <div class="update-item" class:has-new-perms={newPerms.length > 0 || !!update.domains_added}>
+            <div class={["update-item", (newPerms.length > 0 || !!update.domains_added) && 'has-new-perms']}>
                 <div class="update-info">
                     <span class="update-name" title={update.name}>{update.name}</span>
                     <span class="update-versions">{update.current_version} → {update.available_version}</span>

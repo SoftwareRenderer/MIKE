@@ -124,22 +124,10 @@
                 {#snippet children({ item: d, index: idx })}
                     {@const commit = d.commit}
                     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-                    <div
-                        class="git-commit-row"
-                        class:selectable={!!onCommitSelected}
-                        class:selected={commit.hash === selectedCommitHash}
-                        class:unpushed={d.isUnpushed}
-                        title={d.rowTitle}
-                        role={onCommitSelected ? 'button' : 'listitem'}
-                        tabindex={onCommitSelected ? 0 : undefined}
-                        onclick={() => onCommitSelected?.(commit, idx)}
-                        onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onCommitSelected?.(commit, idx); } }}
+                    <div class={["git-commit-row", (!!onCommitSelected) && 'selectable', (commit.hash === selectedCommitHash) && 'selected', (d.isUnpushed) && 'unpushed']} title={d.rowTitle} role={onCommitSelected ? 'button' : 'listitem'} tabindex={onCommitSelected ? 0 : undefined} onclick={() => onCommitSelected?.(commit, idx)} onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onCommitSelected?.(commit, idx); } }}
                     >
                         <div class="git-timeline">
-                            <div
-                                class="git-dot"
-                                class:unpushed={d.isUnpushed}
-                                title={d.rowTitle ? undefined : commit.short}
+                            <div class={["git-dot", (d.isUnpushed) && 'unpushed']} title={d.rowTitle ? undefined : commit.short}
                             ></div>
                         </div>
 
@@ -161,7 +149,7 @@
                                 {/if}
 
                                 {#if d.primaryBranch}
-                                    <span class="git-badge branch-badge" class:current={d.isCurrentBranch} title={d.rowTitle ? undefined : t('task.graph.branchTitle')}>
+                                    <span class={["git-badge branch-badge", (d.isCurrentBranch) && 'current']} title={d.rowTitle ? undefined : t('task.graph.branchTitle')}>
                                         <svg width="8" height="8" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                                             <circle cx="6" cy="6" r="2"/>
                                             <circle cx="10" cy="10" r="2"/>

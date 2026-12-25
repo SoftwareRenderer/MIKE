@@ -112,7 +112,7 @@
     }
 </script>
 
-<div class="column" class:is-over={isOver} class:is-drop-rejected={isDropRejected} class:is-empty={taskCount === 0} ondragover={handleDragOver} ondragleave={handleDragLeave} ondrop={handleDrop} role="list" aria-label={t('board.columnAria', { name: label })} data-column-id={columnId}>
+<div class={["column", (isOver) && 'is-over', (isDropRejected) && 'is-drop-rejected', (taskCount === 0) && 'is-empty']} ondragover={handleDragOver} ondragleave={handleDragLeave} ondrop={handleDrop} role="list" aria-label={t('board.columnAria', { name: label })} data-column-id={columnId}>
     <div class="column-header" style="--col-color: {color}">
         <h3>
             {#if columnId === 'backlog'}
@@ -128,18 +128,7 @@
         </h3>
         <div class="header-right">
             {#if storageTip}
-                <button
-                    type="button"
-                    class="count storage-count"
-                    class:is-low={storageLow}
-                    class:is-open={storageOpen}
-                    aria-label={storageLow ? t('board.column.storageLowAria') : t('board.column.storageAria')}
-                    aria-expanded={storageOpen}
-                    aria-describedby={storageOpen ? storageTipId : undefined}
-                    onpointerenter={(e) => hoverStorage(e, true)}
-                    onpointerleave={(e) => hoverStorage(e, false)}
-                    onclick={() => { storagePinned = !storagePinned; }}
-                    onkeydown={(e) => { if (e.key === 'Escape') dismissStorage(); }}
+                <button type="button" class={["count storage-count", (storageLow) && 'is-low', (storageOpen) && 'is-open']} aria-label={storageLow ? t('board.column.storageLowAria') : t('board.column.storageAria')} aria-expanded={storageOpen} aria-describedby={storageOpen ? storageTipId : undefined} onpointerenter={(e) => hoverStorage(e, true)} onpointerleave={(e) => hoverStorage(e, false)} onclick={() => { storagePinned = !storagePinned; }} onkeydown={(e) => { if (e.key === 'Escape') dismissStorage(); }}
                 >
                     {#if storageLow}
                         <svg class="storage-warn" width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true">

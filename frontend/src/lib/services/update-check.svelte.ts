@@ -20,15 +20,15 @@ export type UpdateDot = 'none' | 'question' | 'update' | 'ready';
 
 class UpdateCheckStore {
     /** The last status this browser read. Null until the first one lands, which is not "up to date". */
-    status = $state<UpdateStatus | null>(null);
+    status = $state.raw<UpdateStatus | null>(null);
     /** What the buttons are doing, so a second click cannot start the same thing twice. */
     phase = $state<'idle' | 'checking' | 'preparing' | 'applying' | 'restarting'>('idle');
     /** The last action's refusal or failure, in the server's own words when it had any. */
     fault = $state('');
     /** The release the last prepare downloaded, so the row can name it before the status catches up. */
-    lastPrepared = $state<UpdatePreparedResult | null>(null);
-    lastApplied = $state<UpdateApplyResult | null>(null);
-    lastRestart = $state<UpdateRestartResult | null>(null);
+    lastPrepared = $state.raw<UpdatePreparedResult | null>(null);
+    lastApplied = $state.raw<UpdateApplyResult | null>(null);
+    lastRestart = $state.raw<UpdateRestartResult | null>(null);
 
     /** One pass per boot: the status read, the gated check and the opt-in question behind them. */
     private started = false;

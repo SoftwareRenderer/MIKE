@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
+    import { untrack } from 'svelte';
     import type { DiffBlock, DiffFile, DiffImageSource } from '$lib/types/diff';
     import { gitStatusLabel, gitStatusAbsentFromHead, gitStatusColor } from '$lib/utils/git-status';
     import { discardReport } from '$lib/utils/git-discard';
@@ -52,12 +52,12 @@
         file: DiffFile;
     }
 
-    let stagedEntries = $state<StatusEntry[]>([]);
-    let unstagedEntries = $state<StatusEntry[]>([]);
+    let stagedEntries = $state.raw<StatusEntry[]>([]);
+    let unstagedEntries = $state.raw<StatusEntry[]>([]);
 
-    let stagedDiffFiles = $state<DiffFile[]>([]);
-    let unstagedDiffFiles = $state<DiffFile[]>([]);
-    let unstagedUntracked = $state<UntrackedEntry[]>([]);
+    let stagedDiffFiles = $state.raw<DiffFile[]>([]);
+    let unstagedDiffFiles = $state.raw<DiffFile[]>([]);
+    let unstagedUntracked = $state.raw<UntrackedEntry[]>([]);
 
     let loading = $state(true);
     let selectedPath = $state('');
@@ -69,10 +69,10 @@
     const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf899d69f826635b6';
     // "Current" (the working tree) in the From dropdown.
     const CURRENT_TREE = '__current__';
-    let commits = $state<GitCommit[]>([]);
+    let commits = $state.raw<GitCommit[]>([]);
     let fromCommit = $state('');
     let toCommit = $state('');
-    let compareDiff = $state<DiffFile[]>([]);
+    let compareDiff = $state.raw<DiffFile[]>([]);
     // Each of the panel's two comparisons names the refs the viewer reads its sides from; a side with no ref
     // is the file on disk, which is what `new: ''` means to GET /api/fs/read.
     let workingImageSource = $derived<DiffImageSource>({ project: projectId, working: { old: 'HEAD' } });
@@ -973,16 +973,16 @@
         onClose();
     }
 
-    onMount(() => {
-        loadData().then(async (hasChanges) => {
-            await updateCompareMode(hasChanges);
-            await refreshRemoteCount();
+    // window listener: keydown for the panel, removed when the panel unmounts.
+    $effect(() => {
+        untrack(() => {
+            loadData().then(async (hasChanges) => {
+                await updateCompareMode(hasChanges);
+                await refreshRemoteCount();
+            });
         });
         window.addEventListener('keydown', handleKeydown);
-    });
-
-    onDestroy(() => {
-        window.removeEventListener('keydown', handleKeydown);
+        return () => window.removeEventListener('keydown', handleKeydown);
     });
 </script>
 
@@ -994,16 +994,8 @@
         <span class="panel-title">{t('git.changes')}</span>
         <div class="commit-selectors" role="group" aria-label={t('git.compareAria')}>
             {#snippet commitList(commits: GitCommit[], selected: string, idBase: string, query: string, onPick: (commit: GitCommit) => void, onKeydown: (e: KeyboardEvent) => void, onFocusItem: (index: number) => void)}
-                {#each commits as commit, i}
-                    <button
-                        id={`${idBase}-item-${i}`}
-                        class="commit-dropdown-item"
-                        class:active={commit.hash === selected}
-                        onclick={() => onPick(commit)}
-                        onkeydown={onKeydown}
-                        onfocus={() => onFocusItem(i)}
-                        role="option"
-                        aria-selected={commit.hash === selected}
+                {#each commits as commit, i (commit.hash)}
+                    <button id={`${idBase}-item-${i}`} class={["commit-dropdown-item", (commit.hash === selected) && 'active']} onclick={() => onPick(commit)} onkeydown={onKeydown} onfocus={() => onFocusItem(i)} role="option" aria-selected={commit.hash === selected}
                     >
                         {#if commit.hash === selected}
                             <svg width="8" height="8" viewBox="0 0 8 8" fill="none" aria-hidden="true">
@@ -1020,7 +1012,7 @@
                     <div class="commit-dropdown-empty">{t('git.noMatchingCommits')}</div>
                 {/if}
             {/snippet}
-            <div class="commit-selector" class:open={showFromDropdown} bind:this={fromDropdownEl}>
+            <div class={["commit-selector", (showFromDropdown) && 'open']} bind:this={fromDropdownEl}>
                 <div class="commit-combobox">
                     <svg class="commit-combobox-icon" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                         <circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.5"/>
@@ -1057,15 +1049,7 @@
                 </div>
                 {#if showFromDropdown}
                     <div id="compare-from-listbox" class="commit-dropdown-list" role="listbox" aria-labelledby="compare-from-input">
-                        <button
-                            id="compare-from-item-current"
-                            class="commit-dropdown-item"
-                            class:active={fromCommit === CURRENT_TREE}
-                            onclick={() => { fromCommit = CURRENT_TREE; fromInputValue = t('git.current'); showFromDropdown = false; fromInputEl?.blur(); }}
-                            onkeydown={handleFromKeydown}
-                            onfocus={() => handleListItemFocus(-1, 'from')}
-                            role="option"
-                            aria-selected={fromCommit === CURRENT_TREE}
+                        <button id="compare-from-item-current" class={["commit-dropdown-item", (fromCommit === CURRENT_TREE) && 'active']} onclick={() => { fromCommit = CURRENT_TREE; fromInputValue = t('git.current'); showFromDropdown = false; fromInputEl?.blur(); }} onkeydown={handleFromKeydown} onfocus={() => handleListItemFocus(-1, 'from')} role="option" aria-selected={fromCommit === CURRENT_TREE}
                         >
                             {#if fromCommit === CURRENT_TREE}
                                 <svg width="8" height="8" viewBox="0 0 8 8" fill="none" aria-hidden="true">
@@ -1088,7 +1072,7 @@
                 <path d="M4 8h8M10 5l3 3-3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
 
-            <div class="commit-selector" class:open={showToDropdown} bind:this={toDropdownEl}>
+            <div class={["commit-selector", (showToDropdown) && 'open']} bind:this={toDropdownEl}>
                 <div class="commit-combobox">
                     <svg class="commit-combobox-icon" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                         <circle cx="8" cy="8" r="5" stroke="currentColor" stroke-width="1.5"/>
@@ -1189,7 +1173,7 @@
         <EmptyState class="pane-fill" title={t('diff.noChanges')} icon={fileTextIcon} />
     {:else}
         <div class="panel-body">
-            <div class="changes-sidebar" class:hidden={isMobile} style="width: {sidebarWidth}px">
+            <div class={["changes-sidebar", (isMobile) && 'hidden']} style="width: {sidebarWidth}px">
                 <!-- Names the wait; each disabled control points here. -->
                 {#if writeBusy}
                     <span id={writeBusyId} class="sr-only">{writeBusyLabel}</span>
@@ -1202,11 +1186,11 @@
                     oncontextmenu={handleListContextmenu}
                     onkeydown={handleListKeydown}
                 >
-                    {#each groups as group}
+                    {#each groups as group (group.id)}
                         {#if group.rows.length > 0}
                         <div class="changes-section">
                             <button class="changes-section-header" type="button" onclick={() => toggleSection(group.id)} aria-expanded={!collapsedSections.has(group.id)}>
-                                <svg class="changes-chevron" class:expanded={!collapsedSections.has(group.id)} width="10" height="10" viewBox="0 0 16 16" fill="none">
+                                <svg class={["changes-chevron", (!collapsedSections.has(group.id)) && 'expanded']} width="10" height="10" viewBox="0 0 16 16" fill="none">
                                     <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                                 </svg>
                                 <span>{group.label}</span>
@@ -1221,23 +1205,11 @@
                             </button>
                             {#if !collapsedSections.has(group.id)}
                             <div class="changes-section-body" role="group" aria-label={group.label}>
-                                {#each group.rows as row}
+                                {#each group.rows as row (row.path)}
                                     {@const { folder, name } = splitPath(row.path)}
                                     {@const indexed = row.group === 'staged'}
                                     <div class="changes-file-row">
-                                        <button
-                                            class="changes-file-item"
-                                            class:selected={selectedPath === row.path || selection.isSelected(row.path)}
-                                            role="treeitem"
-                                            aria-selected={selection.isSelected(row.path)}
-                                            data-index={row.index}
-                                            onclick={(e) => handleRowClick(e, row)}
-                                            oncontextmenu={(e) => openMenuAt(e, e.clientX, e.clientY, row)}
-                                            onpointerdown={(e) => selection.handlePointerDown(e, row.index)}
-                                            onpointermove={selection.handlePointerMove}
-                                            onpointerup={selection.cancelLongPress}
-                                            onpointercancel={selection.cancelLongPress}
-                                            title={row.path}
+                                        <button class={["changes-file-item", (selectedPath === row.path || selection.isSelected(row.path)) && 'selected']} role="treeitem" aria-selected={selection.isSelected(row.path)} data-index={row.index} onclick={(e) => handleRowClick(e, row)} oncontextmenu={(e) => openMenuAt(e, e.clientX, e.clientY, row)} onpointerdown={(e) => selection.handlePointerDown(e, row.index)} onpointermove={selection.handlePointerMove} onpointerup={selection.cancelLongPress} onpointercancel={selection.cancelLongPress} title={row.path}
                                         >
                                             <span class="changes-file-basename">{name}</span>
                                             {#if folder}<span class="changes-file-folder">{folder}</span>{/if}

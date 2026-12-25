@@ -24,7 +24,7 @@
     useClickOutside(() => ref, () => { open = false; }, { event: 'click' });
 </script>
 
-<div class="diff-select-wrapper" bind:this={ref} class:open>
+<div class={["diff-select-wrapper", (open) && 'open']} bind:this={ref}>
     <button class="diff-select-btn" type="button" onclick={toggle} aria-expanded={open} aria-label={ariaLabel}>
         <span class="sel-label" title={selected?.label || ''}>{selected?.label || ''}</span>
         {#if selected?.meta}
@@ -37,12 +37,7 @@
     {#if open}
         <div class="sel-dropdown" role="listbox">
             {#each options as opt (opt.value)}
-                <button
-                    class="sel-option"
-                    class:selected={opt.value === value}
-                    role="option"
-                    aria-selected={opt.value === value}
-                    onclick={() => select(opt)}
+                <button class={["sel-option", (opt.value === value) && 'selected']} role="option" aria-selected={opt.value === value} onclick={() => select(opt)}
                 >
                     <span class="opt-label" title={opt.label}>{opt.label}</span>
                     {#if opt.meta}

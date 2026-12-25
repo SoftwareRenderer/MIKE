@@ -80,7 +80,7 @@
     let isSubmitting = $state(false);
     let mobileEditDialog: HTMLDialogElement | null = $state(null);
     let copied = $state(false);
-    let expandedArgs = $state<Set<string>>(new Set());
+    let expandedArgs: Set<string> = $state.raw(new Set());
 
     const isMobileCtx = useIsMobile();
 
@@ -153,12 +153,7 @@
 
 </script>
 
-<div
-    class="chat-message"
-    class:user={role === 'user'}
-    class:assistant={role === 'assistant'}
-    class:system={role === 'system'}
-    data-message-id={messageId}
+<div class={["chat-message", (role === 'user') && 'user', (role === 'assistant') && 'assistant', (role === 'system') && 'system']} data-message-id={messageId}
 >
     {@render getMessageContent()}
 </div>
@@ -292,7 +287,7 @@
 
 {#snippet assistantBubble(text: string)}
     <div class="message-bubble assistant-bubble">
-        <div class="message-text" class:streaming={isStreaming}>
+        <div class={["message-text", (isStreaming) && 'streaming']}>
             <MarkdownBody content={text} />
             {#if isStreaming}
                 <span class="cursor-blink"></span>
@@ -379,7 +374,7 @@
 
 {#snippet systemMessage()}
     <div class="message-wrapper system-wrapper">
-        <div class="system-card" class:system-info={severity === 'info'} class:system-warning={severity === 'warning'}>
+        <div class={["system-card", (severity === 'info') && 'system-info', (severity === 'warning') && 'system-warning']}>
             <div class="system-header">
                 {#if severity === 'info'}
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

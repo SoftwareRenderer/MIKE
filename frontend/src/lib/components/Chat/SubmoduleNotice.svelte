@@ -24,12 +24,12 @@
 
     let { projectId, taskId, message, onDismiss }: Props = $props();
 
-    let rows = $state<SubmoduleState[]>([]);
+    let rows = $state.raw<SubmoduleState[]>([]);
     let loading = $state(true);
     let failed = $state('');
     let initializing = $state(false);
     /** What git said about the last click, one line per outcome. */
-    let reported = $state<string[]>([]);
+    let reported = $state.raw<string[]>([]);
     let initialized = $state(false);
 
     const missing = $derived(rows.filter(r => !r.populated));
@@ -108,7 +108,7 @@
 
     {#if reported.length > 0}
         <ul class="reported-list">
-            {#each reported as line, i (i)}
+            {#each reported as line}
                 <li class="notice-line">{line}</li>
             {/each}
         </ul>

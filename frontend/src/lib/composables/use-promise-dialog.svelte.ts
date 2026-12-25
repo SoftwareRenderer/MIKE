@@ -17,8 +17,6 @@
  *   arming: resolving it at render is what lets an already-open dialog follow a locale switch.
  */
 
-import { onDestroy } from 'svelte';
-
 /** The part of a pending request this composable owns. */
 export interface PromiseDialogRequest {
     _resolve?: (value: boolean) => void;
@@ -90,8 +88,8 @@ export function usePromiseDialog<V extends PromiseDialogRequest>(
         return () => window.removeEventListener('keydown', onKeydown);
     });
 
-    onDestroy(() => {
-        // A promise left pending when the dialog unmounts has no caller left to answer it.
+    // Component teardown: a promise left pending when the dialog unmounts has no caller left to answer it.
+    $effect(() => () => {
         if (resolveFn) {
             resolveFn(false);
             resolveFn = null;

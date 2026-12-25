@@ -42,7 +42,7 @@
     let glyph = $derived(compact ? 16 : 24);
 </script>
 
-<div class="empty-state {className ?? ''}" class:compact>
+<div class={["empty-state ", className ?? '', (compact) && 'compact']}>
     {#if icon}
         <Icon src={icon} width={glyph} height={glyph} />
     {/if}

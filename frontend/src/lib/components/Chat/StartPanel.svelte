@@ -32,7 +32,7 @@
         selectedReasoningEffort: string;
         operatingMode: string;
         isStarting: boolean;
-        isAgentSelected: () => boolean;
+        isAgentSelected: boolean;
         onModelSelect: (providerName: string, modelName: string, providerUrl: string, reasoningEffort?: string) => void;
         onOperatingModeToggle: () => void;
         onStartTask: () => void;
@@ -50,7 +50,7 @@
                 onSelect={onModelSelect}
             />
         {/if}
-        {#if !isAgentSelected()}
+        {#if !isAgentSelected}
         <ModeToggle variant="panel" mode={operatingMode} onToggle={onOperatingModeToggle} />
         {/if}
     </div>

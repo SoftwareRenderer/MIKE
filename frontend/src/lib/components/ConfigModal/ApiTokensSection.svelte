@@ -13,7 +13,7 @@
     import { formatAgeAndTooltip } from '$lib/utils/format-time';
     import { t } from '$lib/i18n';
 
-    let tokens = $state<APITokenInfo[]>([]);
+    let tokens = $state.raw<APITokenInfo[]>([]);
     // Starts true so the first paint is the loading state, not a flash of the empty state.
     let loading = $state(true);
     let error = $state('');
@@ -22,7 +22,7 @@
     /** id of the token whose Revoke button is in flight (disables the row). */
     let revokingId = $state('');
     /** The secret this screen issued, and the confirmation that it was copied. */
-    let issued = $state<{ id: string; token: string } | null>(null);
+    let issued = $state.raw<{ id: string; token: string } | null>(null);
     let copied = $state(false);
 
     const rows = $derived(

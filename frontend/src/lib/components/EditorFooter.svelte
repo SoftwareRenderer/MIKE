@@ -26,7 +26,7 @@
     } = $props();
 
     let lspTooltipVisible = $state(false);
-    let lspSandboxStats = $state<LSPSandboxMemory | null>(null);
+    let lspSandboxStats = $state.raw<LSPSandboxMemory | null>(null);
     let lspMemoryLoading = $state(false);
     // Monotonic fetch sequence: closing the tooltip (or reopening it) invalidates
     // any in-flight fetch so a stale result never lands in a (re)opened tooltip.
@@ -82,13 +82,7 @@
 <div class="editor-footer">
     <div class="footer-left">
         {#if lspReady !== undefined}
-            <button
-                type="button"
-                class="footer-btn footer-toggle"
-                class:active={lspTooltipVisible}
-                class:lsp-error={lspFault}
-                onclick={toggleLspTooltip}
-                aria-label={t('lsp.statusAria')}
+            <button type="button" class={["footer-btn footer-toggle", (lspTooltipVisible) && 'active', (lspFault) && 'lsp-error']} onclick={toggleLspTooltip} aria-label={t('lsp.statusAria')}
             >
                 {#if lspConnecting}
                     <Spinner size={12} decorative />
@@ -105,14 +99,14 @@
                     </div>
                     <div class="lsp-tooltip-row">
                         <span class="lsp-tooltip-label">{t('lsp.status')}</span>
-                        <span class="lsp-tooltip-value" class:lsp-ready={lspReady} class:lsp-error={lspFault}>
+                        <span class={["lsp-tooltip-value", (lspReady) && 'lsp-ready', (lspFault) && 'lsp-error']}>
                             {#if lspOOMSentence}{lspOOMSentence}{:else if lspError}{lspError}{:else if lspReady}{t('lsp.connected')}{:else}{t('lsp.connecting')}{/if}
                         </span>
                     </div>
                     {#if lspMemoryRowVisible}
                         <div class="lsp-tooltip-row">
                             <span class="lsp-tooltip-label">{t('lsp.sandboxMemory')}</span>
-                            <span class="lsp-tooltip-value" class:lsp-error={isSandboxMemoryWarning(lspSandboxStats) || lspSandboxOOM}>
+                            <span class={["lsp-tooltip-value", (isSandboxMemoryWarning(lspSandboxStats) || lspSandboxOOM) && 'lsp-error']}>
                                 {lspMemoryLoading ? '…' : lspSandboxOOM ? t('lsp.sandboxMemoryLimitWas', { limit: lspSandboxStats?.memory_limit_mb ?? 0 }) : formatSandboxMemory(lspSandboxStats)}
                             </span>
                         </div>
@@ -133,7 +127,7 @@
                 {t('editor.cursorPosition', { line: cursorLine, col: cursorCol })}
             {/if}
         </button>
-        <button type="button" class="footer-btn footer-toggle" class:active={wordWrap} title={t('editor.wrapTitle')} onclick={toggleWordWrap}>
+        <button type="button" class={["footer-btn footer-toggle", (wordWrap) && 'active']} title={t('editor.wrapTitle')} onclick={toggleWordWrap}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 7h18"/>
                 <path d="M3 17h12"/>

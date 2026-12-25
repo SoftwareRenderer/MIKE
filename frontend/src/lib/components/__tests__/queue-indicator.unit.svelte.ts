@@ -26,7 +26,7 @@ const base = {
     promptProgress: 0,
     retryCount: 0,
     retryError: '',
-    isAgentSelected: () => false,
+    isAgentSelected: false,
     onBusyReveal: vi.fn(),
 };
 

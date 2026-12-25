@@ -11,7 +11,7 @@
     let { text }: Props = $props();
 
     /** `null` while the renderer works, which for the first diagram includes fetching the renderer. */
-    let answer = $state<DiagramAnswer | null>(null);
+    let answer = $state.raw<DiagramAnswer | null>(null);
     let showCode = $state(false);
 
     // Component-scoped — the draw is a request, and the flag only refuses to land its answer.
@@ -39,10 +39,8 @@
 <div class="diagram-fence">
     {#if diagram}
         <div class="fence-tabs" role="group">
-            <button type="button" class="tab" class:active={!showCode} aria-pressed={!showCode}
-                onclick={() => { showCode = false; }}>{t('chat.diagram.viewDiagram')}</button>
-            <button type="button" class="tab" class:active={showCode} aria-pressed={showCode}
-                onclick={() => { showCode = true; }}>{t('chat.diagram.viewSource')}</button>
+            <button type="button" class={["tab", (!showCode) && 'active']} aria-pressed={!showCode} onclick={() => { showCode = false; }}>{t('chat.diagram.viewDiagram')}</button>
+            <button type="button" class={["tab", (showCode) && 'active']} aria-pressed={showCode} onclick={() => { showCode = true; }}>{t('chat.diagram.viewSource')}</button>
             <span class="spacer"></span>
             <FenceCopyButton value={copyValue}
                 label={showingDiagram ? t('chat.diagram.copySvg') : t('chat.code.copy')} />

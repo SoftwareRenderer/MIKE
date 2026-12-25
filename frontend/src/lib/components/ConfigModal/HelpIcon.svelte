@@ -113,7 +113,7 @@
             <text x="8" y="12" text-anchor="middle" fill="currentColor" font-size="0.75rem" font-weight="600">?</text>
         </svg>
     </button>
-    <div class="help-tooltip" class:visible={open} role="tooltip" bind:this={bubbleEl} style:top="{pos.top}px" style:left="{pos.left}px">{text}</div>
+    <div class={["help-tooltip", (open) && 'visible']} role="tooltip" bind:this={bubbleEl} style:top="{pos.top}px" style:left="{pos.left}px">{text}</div>
 {:else}
     <span class="help-icon" title={text}>
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

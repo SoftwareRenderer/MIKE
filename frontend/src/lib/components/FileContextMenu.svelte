@@ -13,7 +13,7 @@
 <script lang="ts">
     // The caller decides what the menu offers; this component only places and dismisses the box.
     // The box is fixed to the viewport and clamped after measuring, so it stays on screen.
-    import { onMount } from 'svelte';
+    import { untrack } from 'svelte';
     import { useClickOutside } from '$lib/composables/use-click-outside.svelte';
     import { onEventOn } from '$lib/composables/attachments';
     import StageSign from './StageSign.svelte';
@@ -53,9 +53,11 @@
         };
     });
 
-    onMount(() => {
-        trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        queueMicrotask(() => focusItem(0));
+    $effect(() => {
+        untrack(() => {
+            trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            queueMicrotask(() => focusItem(0));
+        });
     });
 
     // Capture phase: a press on another control must close the menu before that control reacts.
@@ -106,28 +108,10 @@
     }
 </script>
 
-<div
-    class="file-context-menu"
-    role="menu"
-    tabindex="-1"
-    aria-label={ariaLabel}
-    bind:this={menuEl}
-    {@attach onEventOn(window, 'keydown', dismissOnKey, { capture: true })}
-    {@attach onEventOn(window, 'scroll', dismissOnViewportMove, { capture: true })}
-    {@attach onEventOn(window, 'resize', dismissOnViewportMove)}
-    class:measuring={!pos.ready}
-    style="left: {pos.left}px; top: {pos.top}px"
-    onkeydown={handleKeydown}
-    oncontextmenu={(e) => e.preventDefault()}
+<div class={["file-context-menu", (!pos.ready) && 'measuring']} role="menu" tabindex="-1" aria-label={ariaLabel} bind:this={menuEl} {@attach onEventOn(window, 'keydown', dismissOnKey, { capture: true })} {@attach onEventOn(window, 'scroll', dismissOnViewportMove, { capture: true })} {@attach onEventOn(window, 'resize', dismissOnViewportMove)} style="left: {pos.left}px; top: {pos.top}px" onkeydown={handleKeydown} oncontextmenu={(e) => e.preventDefault()}
 >
     {#each items as item}
-        <button
-            type="button"
-            role="menuitem"
-            class="menu-item"
-            class:destructive={item.destructive}
-            disabled={item.disabled}
-            onclick={() => runItem(item)}
+        <button type="button" role="menuitem" class={["menu-item", (item.destructive) && 'destructive']} disabled={item.disabled} onclick={() => runItem(item)}
         >
             <span class="menu-icon" aria-hidden="true">
                 {#if item.icon === 'cut'}

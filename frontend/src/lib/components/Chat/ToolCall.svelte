@@ -175,7 +175,7 @@
     let prevResultLen = $state(0);
 
     // A bash call streamed in this session is never truncated.
-    let streamedBashToolIds = $state<string[]>([]);
+    let streamedBashToolIds = $state.raw<string[]>([]);
     let prevIsPending = $state<boolean | undefined>();
 
     $effect(() => {
@@ -378,8 +378,8 @@
     let editDiffExpanded = $derived(
         tc.toolId in editDiffOverrides ? editDiffOverrides[tc.toolId]! : isEditDiffTrivial
     );
-    let editLinesAdded = $derived(() => _editChanges.added);
-    let editLinesRemoved = $derived(() => _editChanges.removed);
+    let editLinesAdded = $derived.by(() => _editChanges.added);
+    let editLinesRemoved = $derived.by(() => _editChanges.removed);
     let hasEditDiff = $derived(tc.toolName === 'edit_file' && editEntries.length > 0);
 
     // The markdown of a request_review summary, sanitized for the sink that draws it.
@@ -475,8 +475,8 @@
         {/if}
         {#if hasEditDiff}
             <button class="edit-diff-toggle" onclick={() => onToggleEditDiff(tc.toolId, editDiffExpanded)} aria-expanded={editDiffExpanded}>
-                <span class="lines-added">+{editLinesAdded()}</span>
-                <span class="lines-removed">/-{editLinesRemoved()}</span>
+                <span class="lines-added">+{editLinesAdded}</span>
+                <span class="lines-removed">/-{editLinesRemoved}</span>
                 <span class="edit-diff-arrow">{editDiffExpanded ? '▴' : '▾'}</span>
             </button>
             {#if editDiffExpanded}
@@ -487,7 +487,7 @@
                                 <span class="edit-diff-sign">{line.type === 'removed' ? '-' : line.type === 'added' ? '+' : ' '}</span>
                                 {#if line.segments}
                                     <span class="edit-diff-text">
-                                        {#each line.segments as seg}
+                                        {#each line.segments as seg (seg.key)}
                                             <span class="edit-segment edit-segment-{seg.tone}">{seg.text}</span>
                                         {/each}
                                     </span>
@@ -530,7 +530,7 @@
                     </button>
                 </div>
             {:else}
-                <pre class="tool-result" class:tool-result-error={resultIsError}>{tc.result}</pre>
+                <pre class={["tool-result", (resultIsError) && 'tool-result-error']}>{tc.result}</pre>
             {/if}
         {:else if tc.toolName === 'edit_task' && tc.result}
             {#if editResult && editResult.task_id && editResult.title}
@@ -539,13 +539,13 @@
                     <span class="edit-task-title">{editResult.title as string}</span>
                 </div>
             {:else}
-                <pre class="tool-result" class:tool-result-error={resultIsError}>{tc.result}</pre>
+                <pre class={["tool-result", (resultIsError) && 'tool-result-error']}>{tc.result}</pre>
             {/if}
         {:else if tc.toolName === 'view_tasks' && tc.result}
             {#if viewTasksResult !== null}
                 <div class="tool-result tool-view-tasks">
                     <div class="view-tasks-header">{t('chat.tool.backlogTasks', { count: viewTasksResult.length })}</div>
-                    {#each viewTasksResult as task}
+                    {#each viewTasksResult as task (task.id)}
                         <div class="view-task-item">
                             <span class="view-task-id">{task.id}</span>
                             <span class="view-task-title">{task.title}</span>
@@ -556,7 +556,7 @@
                     {/each}
                 </div>
             {:else}
-                <pre class="tool-result" class:tool-result-error={resultIsError}>{tc.result}</pre>
+                <pre class={["tool-result", (resultIsError) && 'tool-result-error']}>{tc.result}</pre>
             {/if}
         {:else if tc.toolName === 'ask_question' && tc.args && tc.args.question}
             <div class="tool-result tool-result-question">{@html renderedQuestionHtml}</div>
@@ -571,13 +571,13 @@
         {:else if tc.result && tc.result.trim()}
             {#if resultNeedsTruncation}
                 <div class="tool-result-wrapper">
-                    <pre class="tool-result" class:tool-result-error={!tc.isPending && resultIsError} class:tool-result-expanded={resultExpanded} bind:this={scrollEl} onscroll={handleResultScroll}>{#if resultLoading}{t('chat.common.loading')}{:else}{resultExpanded ? effectiveResult : getTruncatedResult(effectiveResult)}{/if}</pre>
+                    <pre class={["tool-result", (!tc.isPending && resultIsError) && 'tool-result-error', (resultExpanded) && 'tool-result-expanded']} bind:this={scrollEl} onscroll={handleResultScroll}>{#if resultLoading}{t('chat.common.loading')}{:else}{resultExpanded ? effectiveResult : getTruncatedResult(effectiveResult)}{/if}</pre>
                     <button class="tool-result-expand" onclick={() => handleResultToggle()} aria-expanded={resultExpanded} disabled={resultLoading}>
                         {resultLoading ? t('chat.common.loading') : (resultExpanded ? t('chat.tool.collapse') : t('chat.tool.showAll', { lines: bashResultStats.lineCount, size: formatBytes(bashResultStats.fullLength) }))}
                     </button>
                 </div>
             {:else}
-                <pre class="tool-result" class:tool-result-error={!tc.isPending && resultIsError} bind:this={scrollEl} onscroll={handleResultScroll}>{effectiveResult}</pre>
+                <pre class={["tool-result", (!tc.isPending && resultIsError) && 'tool-result-error']} bind:this={scrollEl} onscroll={handleResultScroll}>{effectiveResult}</pre>
             {/if}
         {/if}
         {#if tc.duration !== undefined && tc.toolName !== 'request_review' && tc.toolName !== 'ask_question' && tc.toolName !== 'edit_file'}

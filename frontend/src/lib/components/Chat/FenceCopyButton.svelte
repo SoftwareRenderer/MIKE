@@ -26,13 +26,7 @@
     }
 </script>
 
-<button
-    type="button"
-    class="copy-btn"
-    class:copied
-    onclick={handleCopy}
-    aria-label={copied ? t('chat.code.copied') : label}
-    title={copied ? t('chat.code.copied') : label}
+<button type="button" class={["copy-btn", (copied) && 'copied']} onclick={handleCopy} aria-label={copied ? t('chat.code.copied') : label} title={copied ? t('chat.code.copied') : label}
 >
     <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>

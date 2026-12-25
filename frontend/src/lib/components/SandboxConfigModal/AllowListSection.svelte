@@ -37,7 +37,7 @@
     {#if draft.networkAllowlist.length > 0}
         <div class="port-list">
             {#each draft.networkAllowlist as rule, i}
-                <div class="port-item" class:editing={draft.editingRuleIndex === i} onclick={() => rowForm.start(i)} role="button" tabindex="0" onkeydown={onActivate(() => rowForm.start(i))}>
+                <div class={["port-item", (draft.editingRuleIndex === i) && 'editing']} onclick={() => rowForm.start(i)} role="button" tabindex="0" onkeydown={onActivate(() => rowForm.start(i))}>
                     <span class="port-mapping net-rule-text">{rule}</span>
                     <button type="button" class="btn-remove-port" onclick={(e) => { e.stopPropagation(); draft.removeNetworkRule(i); }} disabled={locked} title={t('app.remove')}>
                         <Icon src={closeIcon} width={12} height={12} />
@@ -55,7 +55,7 @@
             {#if draft.editingRuleIndex !== null}
                 <CancelEditButton onclick={() => draft.cancelRuleEdit()} />
             {/if}
-            <button type="button" class="btn-add-port" class:pending={draft.hasPendingRule} onclick={() => draft.addNetworkRule()} disabled={locked} title={draft.editingRuleIndex !== null ? t('sandbox.saveRule') : t('sandbox.addRule')}>
+            <button type="button" class={["btn-add-port", (draft.hasPendingRule) && 'pending']} onclick={() => draft.addNetworkRule()} disabled={locked} title={draft.editingRuleIndex !== null ? t('sandbox.saveRule') : t('sandbox.addRule')}>
                 <AddRowIcon editing={draft.editingRuleIndex !== null} />
             </button>
         </div>

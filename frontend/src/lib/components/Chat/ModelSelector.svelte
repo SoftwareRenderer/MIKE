@@ -86,7 +86,7 @@
         selectedProviderUrl.startsWith(AGENT_URL_PREFIX)
     );
 
-    let agentModels = $state<Array<{ name: string; context_window?: number }>>([]);
+    let agentModels = $state.raw<Array<{ name: string; context_window?: number }>>([]);
     let agentModelsLoading = $state(false);
     let lastFetchedAgentUrl = $state('');
 
@@ -318,17 +318,7 @@
 
 <div class="model-selector">
     {#if selectableCount > 1}
-        <button
-            type="button"
-            class="selector-trigger provider-trigger"
-            class:open={providerDropdownOpen}
-            bind:this={providerTriggerEl}
-            onclick={toggleProviderDropdown}
-            onkeydown={handleProviderKeydown}
-            aria-label={t('chat.model.selectProvider')}
-            aria-haspopup="listbox"
-            aria-expanded={providerDropdownOpen}
-            title={t('chat.model.selectProvider')}
+        <button type="button" class={["selector-trigger provider-trigger", (providerDropdownOpen) && 'open']} bind:this={providerTriggerEl} onclick={toggleProviderDropdown} onkeydown={handleProviderKeydown} aria-label={t('chat.model.selectProvider')} aria-haspopup="listbox" aria-expanded={providerDropdownOpen} title={t('chat.model.selectProvider')}
         >
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <rect x="2" y="2" width="12" height="12" rx="2" stroke="currentColor" stroke-width="1.5"/>
@@ -344,17 +334,7 @@
     {/if}
 
     {#if !isAgentSelected || agentModelsLoading || agentModels.length > 0}
-        <button
-            type="button"
-            class="selector-trigger model-trigger"
-            class:open={modelDropdownOpen}
-            bind:this={modelTriggerEl}
-            onclick={toggleModelDropdown}
-            onkeydown={handleModelKeydown}
-            aria-label={t('chat.model.selectModel')}
-            aria-haspopup="listbox"
-            aria-expanded={modelDropdownOpen}
-            title={t('chat.model.selectModel')}
+        <button type="button" class={["selector-trigger model-trigger", (modelDropdownOpen) && 'open']} bind:this={modelTriggerEl} onclick={toggleModelDropdown} onkeydown={handleModelKeydown} aria-label={t('chat.model.selectModel')} aria-haspopup="listbox" aria-expanded={modelDropdownOpen} title={t('chat.model.selectModel')}
         >
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M2 5l6-3 6 3v6l-6 3-6-3V5z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
@@ -362,7 +342,7 @@
                 <line x1="2" y1="5" x2="8" y2="8" stroke="currentColor" stroke-width="1.5"/>
                 <line x1="14" y1="5" x2="8" y2="8" stroke="currentColor" stroke-width="1.5"/>
             </svg>
-            <span class="selector-label model-name" class:current={!!currentModel}>
+            <span class={["selector-label model-name", (!!currentModel) && 'current']}>
                 {isAgentSelected && agentModelsLoading ? t('chat.common.loading') : (currentModel ? displayModelName(currentModel) : t('chat.model.selectModel'))}
             </span>
             <svg class="chevron" width="10" height="10" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -382,7 +362,7 @@
 {#if providerDropdownOpen && providerRect}
     <svelte:element this={"div"} {@attach placeProviderDropdown} class="portal-provider-dropdown" role="listbox" aria-label={t('chat.model.selectProvider')} style="position:fixed;top:{providerRect.top}px;left:{providerRect.left}px;z-index:{Z.overlay};min-width:180px;max-height:320px;overflow-y:auto;background:var(--color-surface-1);border:1px solid var(--color-border);border-radius:var(--radius-md);box-shadow:var(--shadow-popover);padding:4px;">
         {#if hasAgentProvider}
-            <button type="button" class="provider-option provider-option-agent" class:active={isAgentSelected} onclick={selectAgent} role="option" aria-selected={isAgentSelected}>
+            <button type="button" class={["provider-option provider-option-agent", (isAgentSelected) && 'active']} onclick={selectAgent} role="option" aria-selected={isAgentSelected}>
                 <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                     <rect x="3" y="5" width="10" height="8" rx="1.5" stroke="currentColor" stroke-width="1.5"/>
                     <circle cx="6" cy="9" r="1" fill="currentColor"/>
@@ -394,8 +374,8 @@
                 {/if}
             </button>
         {/if}
-        {#each activeProviders as provider}
-            <button type="button" class="provider-option" class:active={provider.url === selectedProviderUrl} onclick={() => selectProvider(provider)} role="option" aria-selected={provider.url === selectedProviderUrl}>
+        {#each activeProviders as provider (provider.url)}
+            <button type="button" class={["provider-option", (provider.url === selectedProviderUrl) && 'active']} onclick={() => selectProvider(provider)} role="option" aria-selected={provider.url === selectedProviderUrl}>
                 <span class="provider-name">{getProviderDisplayName(provider, providers)}</span>
                 <span class="model-count">{t('chat.model.count', { count: provider.models.length })}</span>
                 {#if provider.url === selectedProviderUrl}
@@ -414,9 +394,9 @@
             {:else if agentModels.length === 0}
                 <div class="empty">{t('chat.model.none')}</div>
             {:else}
-                {#each agentModels as m}
+                {#each agentModels as m (m.name)}
                     {@const isActive = m.name === currentModel}
-                    <button type="button" class="model-option" class:active={isActive} onclick={() => selectModel(m.name)} role="option" aria-selected={isActive}>
+                    <button type="button" class={["model-option", (isActive) && 'active']} onclick={() => selectModel(m.name)} role="option" aria-selected={isActive}>
                         <span class="option-name">{m.name}</span>
                         {#if isActive}
                             {@render selectedTick()}
@@ -427,9 +407,9 @@
         {:else if availableModels.length === 0}
             <div class="empty">{t('chat.model.none')}</div>
         {:else}
-            {#each availableModels as m}
+            {#each availableModels as m (m.name + '|' + m.effort)}
                 {@const isActive = m.name === currentModel && m.effort === (currentReasoningEffort || 'default')}
-                <button type="button" class="model-option" class:active={isActive} onclick={() => selectModel(m.name, m.effort)} role="option" aria-selected={isActive}>
+                <button type="button" class={["model-option", (isActive) && 'active']} onclick={() => selectModel(m.name, m.effort)} role="option" aria-selected={isActive}>
                     <span class="option-name">{m.name}</span>
                     {#if m.effort && m.effort !== 'default'}
                         <span class="effort-badge">{m.effort}</span>

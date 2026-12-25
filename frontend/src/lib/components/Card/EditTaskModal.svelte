@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { untrack } from 'svelte';
     import type { EditTaskData } from '$lib/stores/app.svelte';
     import { AGENT_URL_PREFIX, isAgentProvider } from '$lib/types';
     import { appStore } from '$lib/stores';
@@ -49,7 +49,7 @@
     let subtasksAutoMergeDraft = $state(true);
     let branchDraft = $state('');
 
-    let branches = $state<string[]>([]);
+    let branches = $state.raw<string[]>([]);
 
     // Look up the live task from the board so auto-merge values stay in sync
     // when the server updates them (e.g., parent subtasks_auto_merge propagation).
@@ -62,16 +62,22 @@
     let userTouchedAutoMerge = $state(false);
     let userTouchedSubtasksAutoMerge = $state(false);
 
-    // Seed-on-change: each draft below starts as the prop and is typed into afterwards, so it is a state
-    // that is re-seeded, not a value to derive.
-    $effect(() => { titleDraft = taskTitle; });
-    $effect(() => { modelDraft = editModel; });
-    $effect(() => { urlDraft = editUrl; });
-    $effect(() => { effortDraft = editReasoningEffort; });
-    $effect(() => { operatingModeDraft = editOperatingMode; });
-    $effect(() => { autoMergeDraft = editAutoMerge; });
-    $effect(() => { subtasksAutoMergeDraft = editSubtasksAutoMerge; });
-    $effect(() => { branchDraft = baseRef || targetBranch; });
+    // Seed-on-task: each draft starts as the prop and is typed into afterwards, so the drafts are state
+    // re-seeded when a different task opens, not values to derive. Only taskId is tracked, so a prop
+    // change for the task already open cannot clobber an edit in progress.
+    $effect(() => {
+        const _id = taskId;
+        untrack(() => {
+            titleDraft = taskTitle;
+            modelDraft = editModel;
+            urlDraft = editUrl;
+            effortDraft = editReasoningEffort;
+            operatingModeDraft = editOperatingMode;
+            autoMergeDraft = editAutoMerge;
+            subtasksAutoMergeDraft = editSubtasksAutoMerge;
+            branchDraft = baseRef || targetBranch;
+        });
+    });
 
     // Live-sync auto-merge values from the board (e.g., after parent propagation).
     // Skips fields the user has already toggled so local edits are preserved.
@@ -99,14 +105,16 @@
         }, 50);
     });
 
-    onMount(async () => {
-        initialOperatingMode = editOperatingMode;
-        if (taskHasParent || !projectId) return;
-        try {
-            branches = await getLocalBranches(projectId);
-        } catch {
-            // Ignore errors
-        }
+    $effect(() => {
+        untrack(async () => {
+            initialOperatingMode = editOperatingMode;
+            if (taskHasParent || !projectId) return;
+            try {
+                branches = await getLocalBranches(projectId);
+            } catch {
+                // Ignore errors
+            }
+        });
     });
 
     function handleModelSelect(_providerName: string, modelName: string, providerUrl: string, reasoningEffort?: string) {

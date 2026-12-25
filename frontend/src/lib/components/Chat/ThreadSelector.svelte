@@ -48,12 +48,7 @@
     {#if showMenu}
         <div class="thread-menu" role="menu">
             {#each threads as thread (thread.id)}
-                <button
-                    class="thread-menu-item"
-                    class:active={thread.is_active}
-                    disabled={isSwitching}
-                    onclick={() => handleSwitch(thread.id)}
-                    role="menuitem"
+                <button class={["thread-menu-item", (thread.is_active) && 'active']} disabled={isSwitching} onclick={() => handleSwitch(thread.id)} role="menuitem"
                 >
                     <span class="thread-name">{thread.name}</span>
                     {#if isSwitching}

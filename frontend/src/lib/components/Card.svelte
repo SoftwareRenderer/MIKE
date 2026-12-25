@@ -23,7 +23,7 @@
     import Icon from './Icon.svelte';
     import Spinner from './Spinner.svelte';
     import { fade, slide } from 'svelte/transition';
-    import { onMount, onDestroy } from 'svelte';
+    import { untrack } from 'svelte';
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
     import { t, type MessageKey } from '$lib/i18n';
     import discardIcon from '$lib/assets/icons/discard.svg?raw';
@@ -72,13 +72,14 @@
         taskIsQueuedDelete = getQueuedDeleteTaskIds().has(task.id);
     }
     let unsubscribeQueue: (() => void) | null = null;
-    onMount(() => {
-        // Deferred so the IndexedDB queue is loaded before the check.
-        queueMicrotask(checkQueuedActions);
-        unsubscribeQueue = onQueueChanged(checkQueuedActions);
-    });
-    onDestroy(() => {
-        unsubscribeQueue?.();
+    // Queue subscription: runs once at mount, and its cleanup unsubscribes.
+    $effect(() => {
+        untrack(() => {
+            // Deferred so the IndexedDB queue is loaded before the check.
+            queueMicrotask(checkQueuedActions);
+            unsubscribeQueue = onQueueChanged(checkQueuedActions);
+        });
+        return () => unsubscribeQueue?.();
     });
 
     let children = $derived(childrenMap?.get(task.id) ?? []);
@@ -794,33 +795,7 @@
     }
 </script>
 
-<div
-    class="card"
-    class:selected={showSelected}
-    class:multi-selected={multiSelect?.isSelected(task.id) ?? false}
-    class:has-children={hasChildren}
-    class:is-subtask={inline && !!task.parent_task_id && !isOutlineRow}
-    class:is-sidebar-subtask={showSubtaskBorder && !!task.parent_task_id && !isOutlineRow}
-    class:is-outline-row={isOutlineRow}
-    class:is-done-row={isOutlineRow && task.status === 'done'}
-    class:queued={taskHasQueuedActions}
-    class:queued-delete={taskIsQueuedDelete}
-    data-task-id={task.id}
-    draggable={!isMobileCtx.isMobile}
-    onmousedown={handleMouseDown}
-    ondragstart={handleDragStart}
-    onclick={handleCardClick}
-    onkeydown={handleCardKeydown}
-    ontouchstart={handleTouchStart}
-    ontouchend={handleTouchEnd}
-    ontouchmove={handleTouchMove}
-    ontouchcancel={handleTouchCancel}
-    role="button"
-    tabindex="0"
-    aria-label={t('board.card.openTaskAria', { title: task.title || t('board.untitled'), status: statusWord(task.status) })}
-    aria-keyshortcuts="Alt+ArrowLeft, Alt+ArrowRight"
-    aria-current={isSelected ? 'page' : undefined}
-    style={`--actions: ${actionCount}; --idle: ${showsIdle ? 1 : 0}; --column-color: ${columnColor || ""}; --status-color: ${statusColor}${parentSelected && inline && task.parent_task_id && !isOutlineRow ? `; border-left: 3px solid ${statusColor}` : ""}`}
+<div class={["card", (showSelected) && 'selected', (multiSelect?.isSelected(task.id) ?? false) && 'multi-selected', (hasChildren) && 'has-children', (inline && !!task.parent_task_id && !isOutlineRow) && 'is-subtask', (showSubtaskBorder && !!task.parent_task_id && !isOutlineRow) && 'is-sidebar-subtask', (isOutlineRow) && 'is-outline-row', (isOutlineRow && task.status === 'done') && 'is-done-row', (taskHasQueuedActions) && 'queued', (taskIsQueuedDelete) && 'queued-delete']} data-task-id={task.id} draggable={!isMobileCtx.isMobile} onmousedown={handleMouseDown} ondragstart={handleDragStart} onclick={handleCardClick} onkeydown={handleCardKeydown} ontouchstart={handleTouchStart} ontouchend={handleTouchEnd} ontouchmove={handleTouchMove} ontouchcancel={handleTouchCancel} role="button" tabindex="0" aria-label={t('board.card.openTaskAria', { title: task.title || t('board.untitled'), status: statusWord(task.status) })} aria-keyshortcuts="Alt+ArrowLeft, Alt+ArrowRight" aria-current={isSelected ? 'page' : undefined} style={`--actions: ${actionCount}; --idle: ${showsIdle ? 1 : 0}; --column-color: ${columnColor || ""}; --status-color: ${statusColor}${parentSelected && inline && task.parent_task_id && !isOutlineRow ? `; border-left: 3px solid ${statusColor}` : ""}`}
 >
     {#snippet statusBadges()}
         {#if statusBadge}
@@ -878,14 +853,7 @@
             <div class="card-actions">
                 {#if isMobileSubtask}
                     <!-- The overflow menu of a mobile subtask -->
-                    <button
-                        type="button"
-                        class="action-icon action-overflow"
-                        class:is-open={overflowOpen}
-                        onclick={toggleOverflow}
-                        bind:this={overflowRef}
-                        aria-label={t('board.card.actionsAria')}
-                        aria-expanded={overflowOpen}
+                    <button type="button" class={["action-icon action-overflow", (overflowOpen) && 'is-open']} onclick={toggleOverflow} bind:this={overflowRef} aria-label={t('board.card.actionsAria')} aria-expanded={overflowOpen}
                     >
                         <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor"><circle cx="4" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="12" cy="8" r="1.5"/></svg>
                     </button>
@@ -1002,13 +970,7 @@
         </div>
     {/if}
     {#if subtaskProgress && !isOutlineRow}
-        <button
-            type="button"
-            class="subtask-progress-bar"
-            class:is-expanded={expanded}
-            style="--pct: {subtaskProgress.pct * 100}"
-            onclick={toggleExpanded}
-            aria-expanded={expanded}
+        <button type="button" class={["subtask-progress-bar", (expanded) && 'is-expanded']} style="--pct: {subtaskProgress.pct * 100}" onclick={toggleExpanded} aria-expanded={expanded}
         >
             <span class="subtask-progress-fill" style="width: {subtaskProgress.pct * 100}%"></span>
             <span class="subtask-progress-count">{t('board.card.subtaskCount', { count: subtaskProgress.total })}</span>

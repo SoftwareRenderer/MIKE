@@ -22,7 +22,7 @@
     const frozen = $derived(frozenAttrs(locked, lockedNoticeId));
 
     // Expanded rows (by model index).
-    let expandedRows = $state<Set<number>>(new Set());
+    let expandedRows: Set<number> = $state.raw(new Set());
 
     function toggleExpand(modelIdx: number) {
         const next = new Set(expandedRows);
@@ -137,7 +137,7 @@
         {/if}
         {#each models as model, mi}
             <div class="model-entry">
-                <div class="model-row" class:readonly={model.readonly}>
+                <div class={["model-row", (model.readonly) && 'readonly']}>
                     <div class="model-name-cell">
                         {#if model.readonly}
                             <span class="model-name-label" title={model.name}>{model.name}</span>
@@ -180,14 +180,7 @@
                         {#if effortOpen === mi && visibleEffortOptions().length > 0}
                             <div class="reasoning-effort-list" role="listbox" id={`reasoning-effort-list-${index}-${mi}`}>
                                 {#each visibleEffortOptions() as opt, oi}
-                                    <div
-                                        id={`reasoning-effort-opt-${index}-${mi}-${oi}`}
-                                        class="reasoning-effort-option"
-                                        class:active={oi === effortActive}
-                                        role="option"
-                                        tabindex="-1"
-                                        aria-selected={oi === effortActive}
-                                        onmousedown={(e) => { e.preventDefault(); selectEffort(mi, opt.value); }}
+                                    <div id={`reasoning-effort-opt-${index}-${mi}-${oi}`} class={["reasoning-effort-option", (oi === effortActive) && 'active']} role="option" tabindex="-1" aria-selected={oi === effortActive} onmousedown={(e) => { e.preventDefault(); selectEffort(mi, opt.value); }}
                                     >{opt.label}</div>
                                 {/each}
                             </div>
@@ -201,7 +194,7 @@
                         aria-label={expandedRows.has(mi) ? t('settings.models.collapsePricingAria', { model: model.name || t('settings.models.thisModel') }) : t('settings.models.expandPricingAria', { model: model.name || t('settings.models.thisModel') })}
                         title={expandedRows.has(mi) ? t('settings.models.collapsePricingTitle') : t('settings.models.expandPricingTitle')}
                     >
-                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" class:expanded={expandedRows.has(mi)}>
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" class={[(expandedRows.has(mi)) && 'expanded']}>
                             <path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                         </svg>
                     </button>

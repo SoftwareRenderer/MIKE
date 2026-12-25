@@ -41,7 +41,7 @@
     {#if draft.forwardPorts.length > 0}
         <div class="port-list">
             {#each draft.forwardPorts as port, i}
-                <div class="port-item" class:editing={draft.editingPortIndex === i} onclick={() => rowForm.start(i)} role="button" tabindex="0" onkeydown={onActivate(() => rowForm.start(i))}>
+                <div class={["port-item", (draft.editingPortIndex === i) && 'editing']} onclick={() => rowForm.start(i)} role="button" tabindex="0" onkeydown={onActivate(() => rowForm.start(i))}>
                     <span class="port-mapping">
                         {#if hostHalf(port)}
                             <span class="port-host" title={t('sandbox.hostPort')}>{hostHalf(port)}</span>
@@ -72,7 +72,7 @@
             {#if draft.editingPortIndex !== null}
                 <CancelEditButton onclick={() => draft.cancelPortEdit()} />
             {/if}
-            <button type="button" class="btn-add-port" class:pending={draft.hasPendingPort} onclick={() => draft.addPortForward()} disabled={locked} title={draft.editingPortIndex !== null ? t('sandbox.savePort') : t('sandbox.addPort')}>
+            <button type="button" class={["btn-add-port", (draft.hasPendingPort) && 'pending']} onclick={() => draft.addPortForward()} disabled={locked} title={draft.editingPortIndex !== null ? t('sandbox.savePort') : t('sandbox.addPort')}>
                 <AddRowIcon editing={draft.editingPortIndex !== null} />
             </button>
         </div>

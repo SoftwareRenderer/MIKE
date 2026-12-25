@@ -37,7 +37,7 @@ interface SlotRequest<Answer> {
  */
 export class PromiseSlot<Request, Answer> {
     /** pending is the request awaiting an answer, or null. Only open() and clear() write it. */
-    public pending = $state<(Request & SlotRequest<Answer>) | null>(null);
+    public pending = $state.raw<(Request & SlotRequest<Answer>) | null>(null);
 
     /** This dialog's own no — what a caller gets when its request never reached a button. */
     private readonly declined: Answer;
@@ -127,7 +127,7 @@ interface CompressContextRequest {
 }
 
 export class DialogStore {
-    public toast = $state<{ message: string; type: 'error' | 'success'; action?: ToastAction } | null>(null);
+    public toast = $state.raw<{ message: string; type: 'error' | 'success'; action?: ToastAction } | null>(null);
 
     public readonly confirmationSlot = new PromiseSlot<PendingConfirmation, boolean>(false);
     public readonly deleteProjectSlot = new PromiseSlot<DeleteProjectRequest, ProjectDeletionChoice | null>(null);

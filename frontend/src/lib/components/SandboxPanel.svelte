@@ -33,7 +33,7 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         return Math.min(100, Math.round((s.memory_peak_mb / s.memory_limit_mb) * 100));
     }
 
-    let project = $state<Project | null>(null);
+    let project = $state.raw<Project | null>(null);
     const serverToolNotice = $derived(
         serverToolExtensions(appStore.config, project?.sandbox_enabled ?? false, project?.sandbox_network_isolation ?? false)
     );
@@ -83,7 +83,7 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
 {/snippet}
 
 {#snippet flowTable(groups: FlowPeerGroup[], tone: 'live' | 'closed')}
-    <table class="net-flows" class:net-live-flows={tone === 'live'} class:net-closed-flows={tone === 'closed'}>
+    <table class={["net-flows", (tone === 'live') && 'net-live-flows', (tone === 'closed') && 'net-closed-flows']}>
         <thead>{@render netHead()}</thead>
         <tbody>
             {#each groups as group (`${group.state}:${group.remote}`)}
@@ -138,14 +138,14 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                     {#if shownStats.memory_limit_mb > 0}
                         <!-- Stays visible when not running: empty track + peak tick -->
                         <div class="memory-bar">
-                            <div class="memory-bar-fill" class:warn={isNearMemoryLimit(shownStats)} style="width: {memoryPct(shownStats)}%"></div>
+                            <div class={["memory-bar-fill", (isNearMemoryLimit(shownStats)) && 'warn']} style="width: {memoryPct(shownStats)}%"></div>
                             {#if shownStats.memory_peak_mb > 0}
                                 <div class="memory-bar-peak" style="left: {peakPct(shownStats)}%" title={t('sandbox.peakMemory', { mb: shownStats.memory_peak_mb })}></div>
                             {/if}
                         </div>
                     {/if}
                     {#if shownStats.memory_peak_mb > 0}
-                        <div class="memory-peak" class:reached={isMemoryLimitReached(shownStats)}>{t('sandbox.peakMemory', { mb: shownStats.memory_peak_mb })}</div>
+                        <div class={["memory-peak", (isMemoryLimitReached(shownStats)) && 'reached']}>{t('sandbox.peakMemory', { mb: shownStats.memory_peak_mb })}</div>
                     {/if}
                     {#if alert}
                         <div class="memory-alert" role="alert">
@@ -229,7 +229,7 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                         <span class="sandbox-section-label">{t('sandbox.activePortMappings')}</span>
                         {#if task.assigned_ports && task.assigned_ports.length > 0}
                         <div class="sandbox-list">
-                            {#each task.assigned_ports as port}
+                            {#each task.assigned_ports as port (port.container_port)}
                             <div class="sandbox-item sandbox-item-pair">
                                 <span class="sandbox-item-key" title={t('sandbox.hostAddress')}>{formatAssignedHost(port.host_port, port.host_ip)}</span>
                                 <span>:</span>

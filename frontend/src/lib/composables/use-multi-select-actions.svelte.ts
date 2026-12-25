@@ -1,7 +1,7 @@
 /**
  * useMultiSelectActions listens for the events MultiSelectBar dispatches on the window and delegates
  * them to view-specific callbacks. setup() registers the listeners and returns the teardown; call the
- * first from onMount and the second from its cleanup.
+ * first from an `$effect` and the second from its cleanup.
  */
 import { MultiSelect } from './use-multi-select.svelte';
 

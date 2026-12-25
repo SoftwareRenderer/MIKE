@@ -4,7 +4,7 @@
      * The answer is a decision about a folder rather than a yes, so this dialog settles its slot itself the
      * way `Chat/CommitDialog.svelte` does.
      */
-    import { onDestroy, tick } from 'svelte';
+    import { tick } from 'svelte';
     import { dialogStore, type ProjectDeletionChoice } from '$lib/stores';
     import { t } from '$lib/i18n';
     import PromiseDialogShell from './PromiseDialogShell.svelte';
@@ -56,7 +56,7 @@
         }
     }
 
-    onDestroy(() => {
+    $effect(() => () => {
         // A caller still awaiting an answer when this unmounts has no dialog left to answer it.
         if (slot.pending) answer(null);
     });

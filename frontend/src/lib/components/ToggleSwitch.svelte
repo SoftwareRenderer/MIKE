@@ -9,16 +9,7 @@
     } = $props();
 </script>
 
-<button
-    type="button"
-    class="toggle-switch {className}"
-    class:active={checked}
-    onclick={(e) => { e.stopPropagation(); if (!disabled) { checked = !checked; onChange(); } }}
-    role="switch"
-    aria-checked={checked}
-    aria-label={ariaLabel}
-    aria-describedby={ariaDescribedby}
-    disabled={disabled}
+<button type="button" class={["toggle-switch ", className, (checked) && 'active']} onclick={(e) => { e.stopPropagation(); if (!disabled) { checked = !checked; onChange(); } }} role="switch" aria-checked={checked} aria-label={ariaLabel} aria-describedby={ariaDescribedby} disabled={disabled}
 >
     <span class="toggle-knob"></span>
 </button>

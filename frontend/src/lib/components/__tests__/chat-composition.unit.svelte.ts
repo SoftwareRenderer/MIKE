@@ -84,7 +84,7 @@ describe('MessageActions — the actions each row offers', () => {
 });
 
 describe('QueueIndicator — the awaiting line', () => {
-    const props = { showWait: true, promptProgress: 0, retryCount: 0, retryError: '', queueEstimatedWait: 0, isAgentSelected: () => false, onBusyReveal: vi.fn() };
+    const props = { showWait: true, promptProgress: 0, retryCount: 0, retryError: '', queueEstimatedWait: 0, isAgentSelected: false, onBusyReveal: vi.fn() };
     // The line lives in its own span next to the spinner; reading it beats trimming markup
     // whitespace out of the whole container.
     const line = (container: HTMLElement) =>
@@ -106,7 +106,7 @@ describe('QueueIndicator — the awaiting line', () => {
     });
 
     it('names the agent as the target in the bare awaiting form', () => {
-        const { container } = render(QueueIndicator, { props: { ...props, queuePosition: 0, isAgentSelected: () => true } });
+        const { container } = render(QueueIndicator, { props: { ...props, queuePosition: 0, isAgentSelected: true } });
         expect(line(container)).toBe(t('chat.queue.awaiting', { target: t('chat.queue.targetAgent') }));
         // A bare wait says nothing about position or wait when it has neither.
         expect(line(container)).not.toContain('3');
@@ -153,7 +153,7 @@ describe('ChatEntries — list chrome', () => {
     const baseProps = {
         entries: [] as never[], entryMetas: [], lastEntryIdx: -1, threads: [],
         stream: transcriptStream(),
-        isAgentSelected: () => false, taskStatus: 'backlog', taskExecutionState: '',
+        isAgentSelected: false, taskStatus: 'backlog', taskExecutionState: '',
         projectId: 'p', taskId: 't', onDismissError: vi.fn(), onThreadSwitch: vi.fn(),
         onMsgDelete: vi.fn(), onMsgFork: vi.fn(), onMsgSend: vi.fn(), onRegenerate: vi.fn(), onNavigateTask: vi.fn(),
     };

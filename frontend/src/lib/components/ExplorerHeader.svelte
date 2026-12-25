@@ -135,10 +135,10 @@
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="explorer-view-icon">
         <path d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"/>
     </svg>
-    <span class="project-path" class:is-clamped={pathClamped} class:is-ellipsis={!pathClamped} title={pathLabel}>{pathLabel}</span>
+    <span class={["project-path", (pathClamped) && 'is-clamped', (!pathClamped) && 'is-ellipsis']} title={pathLabel}>{pathLabel}</span>
 
     {#if changesOpen || !branches}
-        <span class="explorer-branch-badge" class:is-status={!!statusColor} style={statusColor ? `background: ${statusColor}22; color: ${statusColor}; border-color: ${statusColor}44` : undefined} title={branch}>
+        <span class={["explorer-branch-badge", (!!statusColor) && 'is-status']} style={statusColor ? `background: ${statusColor}22; color: ${statusColor}; border-color: ${statusColor}44` : undefined} title={branch}>
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="6" cy="6" r="2.5"/>
                 <circle cx="10" cy="10" r="2.5"/>
@@ -149,7 +149,7 @@
             <span class="branch-badge-label">{branch}</span>
         </span>
     {:else}
-        <div class="explorer-selector" class:open={dropdownOpen}>
+        <div class={["explorer-selector", (dropdownOpen) && 'open']}>
             <button
                 class="explorer-dropdown-btn"
                 bind:this={triggerEl}
@@ -199,13 +199,7 @@
                         <div class="explorer-dropdown-rows" role="listbox"
                             aria-label={t('explorer.view.switchBranch')}>
                             {#each visibleBranches as branchOption (branchOption)}
-                                <button
-                                    class="explorer-dropdown-item"
-                                    class:active={branchOption === branch}
-                                    tabindex="-1"
-                                    onclick={() => { dropdownOpen = false; onSelectBranch?.(branchOption); }}
-                                    role="option"
-                                    aria-selected={branchOption === branch}
+                                <button class={["explorer-dropdown-item", (branchOption === branch) && 'active']} tabindex="-1" onclick={() => { dropdownOpen = false; onSelectBranch?.(branchOption); }} role="option" aria-selected={branchOption === branch}
                                 >
                                     {#if branchOption === branch}
                                         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -256,7 +250,7 @@
     {/if}
     <div class="explorer-header-spacer"></div>
     {#if showReview}
-        <button class="icon-btn git-status-btn" class:active={changesOpen} onclick={() => onChangesOpen(!changesOpen)} aria-label={t('explorer.shared.reviewChanges')} title={t('explorer.shared.reviewChanges')}>
+        <button class={["icon-btn git-status-btn", (changesOpen) && 'active']} onclick={() => onChangesOpen(!changesOpen)} aria-label={t('explorer.shared.reviewChanges')} title={t('explorer.shared.reviewChanges')}>
             <Icon src={commitPushIcon} color="currentColor" width={14} height={14} />
         </button>
     {/if}

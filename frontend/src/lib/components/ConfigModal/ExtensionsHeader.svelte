@@ -46,17 +46,11 @@
 <div class="sticky-header">
     <div class="view-tabs">
         <div class="view-tabs-left">
-            <button
-                class="view-tab"
-                class:active={activeView === 'installed'}
-                onclick={() => onview('installed')}
+            <button class={["view-tab", (activeView === 'installed') && 'active']} onclick={() => onview('installed')}
             >
                 {t('settings.extensions.installedCount', { count: installedCount })}
             </button>
-            <button
-                class="view-tab"
-                class:active={activeView === 'browse'}
-                onclick={() => onview('browse')}
+            <button class={["view-tab", (activeView === 'browse') && 'active']} onclick={() => onview('browse')}
             >
                 {t('settings.extensions.browse')}
             </button>
@@ -84,15 +78,10 @@
     <!-- Category quick-search: one badge per category the query left in the current view -->
     {#if categories.length > 0 || selectedCategories.size > 0}
         <div class="category-row" role="group" aria-label={t('settings.extensions.categoryGroup')}>
-            {#each categories as category}
+            {#each categories as category (category)}
                 {@const count = categoryCounts.get(category) ?? 0}
                 {@const label = typeBadge(category)}
-                <button
-                    class="category-badge"
-                    class:active={selectedCategories.has(category)}
-                    aria-pressed={selectedCategories.has(category)}
-                    aria-label={t('settings.extensions.categoryAria', { label, count })}
-                    onclick={() => ontogglecategory(category)}
+                <button class={["category-badge", (selectedCategories.has(category)) && 'active']} aria-pressed={selectedCategories.has(category)} aria-label={t('settings.extensions.categoryAria', { label, count })} onclick={() => ontogglecategory(category)}
                 >{label}</button>
             {/each}
             {#if selectedCategories.size > 0}

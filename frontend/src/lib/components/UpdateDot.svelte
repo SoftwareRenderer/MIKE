@@ -18,15 +18,7 @@
 </script>
 
 {#if kind !== 'none'}
-    <span
-        class="update-dot"
-        class:update={kind === 'update'}
-        class:ready={kind === 'ready'}
-        class:question={kind === 'question'}
-        data-update-dot={kind}
-        role="img"
-        aria-label={label}
-        title={label}
+    <span class={["update-dot", (kind === 'update') && 'update', (kind === 'ready') && 'ready', (kind === 'question') && 'question']} data-update-dot={kind} role="img" aria-label={label} title={label}
     ></span>
 {/if}
 

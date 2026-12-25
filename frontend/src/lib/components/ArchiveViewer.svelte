@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { onDestroy } from 'svelte';
     import { t } from '$lib/i18n';
     import { readFsArchive, readFsArchiveEntry } from '$lib/api';
     import type { FsArchiveEntry, FsArchiveListing } from '$lib/api';
@@ -25,7 +24,7 @@
         ref?: string;
     } = $props();
 
-    let listing = $state<FsArchiveListing | null>(null);
+    let listing = $state.raw<FsArchiveListing | null>(null);
     let loading = $state(true);
     let error = $state('');
     /** The member being read; empty while the listing itself is on screen. */
@@ -65,7 +64,7 @@
         })();
     });
 
-    onDestroy(() => destroyEntry());
+    $effect(() => () => destroyEntry());
 
     function destroyEntry() {
         entryView?.destroy();
@@ -178,8 +177,8 @@
                 <tbody>
                     <!-- An archive may name two members the same thing, so a name is not an identity here;
                          the listing is fetched whole and never reordered. -->
-                    {#each files as entry, i (i)}
-                        <tr class:archive-row-dir={entry.isDir}>
+                    {#each files as entry}
+                        <tr class={[(entry.isDir) && 'archive-row-dir']}>
                             <td class="archive-cell-name">
                                 {#if entry.isDir}
                                     <span class="archive-name">{entry.name}/</span>

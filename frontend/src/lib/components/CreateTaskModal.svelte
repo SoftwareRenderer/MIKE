@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount } from 'svelte';
+    import { untrack } from 'svelte';
     import type { Provider, Task } from '$lib/types';
     import { AGENT_URL_PREFIX, isAgentProvider } from '$lib/types';
     import { createTask, getTask, enqueueAction, getOfflineStatus, generateId, startTask, isTransientError, getLocalBranches, flushQueueNow, getDroppedActions } from '$lib/api';
@@ -81,12 +81,12 @@
     // Fetched with the parent's title; it decides the column of a new subtask until the server's answer
     // replaces it (see utils/subtask-status).
     let parentStatus = $state<string | undefined>(undefined);
-    let attachments = $state<Array<{ mimeType: string; data: string }>>([]);
+    let attachments = $state.raw<Array<{ mimeType: string; data: string }>>([]);
     let pendingFiles = $state.raw<PendingCreateFile[]>([]);
     let fileInput: HTMLInputElement | null = $state(null);
 
     let branchDraft = $state('');
-    let branches = $state<string[]>([]);
+    let branches = $state.raw<string[]>([]);
 
     let promptTextarea: HTMLTextAreaElement | null = $state(null);
 
@@ -130,7 +130,7 @@
         pendingFiles = pendingFiles.filter(file => file.id !== id);
     }
 
-    let providers: Provider[] = $state([]);
+    let providers: Provider[] = $state.raw([]);
     let selectedModel = $state('');
     let selectedUrl = $state('');
     let selectedReasoningEffort = $state('');
@@ -193,13 +193,14 @@
         }
     });
 
-    onMount(async () => {
-        // Queued after BaseModal's focus-trap microtask (queued from its onMount, which runs before this
-        // one), so the textarea wins initial focus over the close button.
-        queueMicrotask(() => {
+    $effect(() => {
+        untrack(async () => {
+        // A macrotask, so the textarea wins initial focus over BaseModal's focus-trap microtask
+        // whatever order the two mount effects run in.
+        setTimeout(() => {
             promptTextarea?.focus();
             if (prompt) promptTextarea?.setSelectionRange(0, 0);
-        });
+        }, 0);
         // A subtask's parent title and defaults are fetched here.
         if (parentId && projectId) {
             try {
@@ -222,6 +223,7 @@
                 // A branch list that did not answer leaves the choice to the person.
             }
         }
+        });
     });
 
     function handleModelSelect(_providerName: string, modelName: string, providerUrl: string, reasoningEffort?: string) {
@@ -484,7 +486,7 @@
                 {/each}
             </div>
         {/if}
-        <textarea bind:this={promptTextarea} id="task-description" class="image-drop-target" class:is-drop-target={intake.isOver} bind:value={prompt} placeholder={t('app.task.descriptionPlaceholder')} rows="5" required oninput={() => { handlePromptInput(); mention.handleInput(); }} onkeydown={handlePromptKeydown} onpaste={intake.handlePaste} ondragenter={intake.handleDragEnter} ondragover={intake.handleDragOver} ondragleave={intake.handleDragLeave} ondrop={intake.handleDrop}></textarea>
+        <textarea bind:this={promptTextarea} id="task-description" class={["image-drop-target", (intake.isOver) && 'is-drop-target']} bind:value={prompt} placeholder={t('app.task.descriptionPlaceholder')} rows="5" required oninput={() => { handlePromptInput(); mention.handleInput(); }} onkeydown={handlePromptKeydown} onpaste={intake.handlePaste} ondragenter={intake.handleDragEnter} ondragover={intake.handleDragOver} ondragleave={intake.handleDragLeave} ondrop={intake.handleDrop}></textarea>
         <!-- Anchor for sandboxed UI extensions (e.g. GitHub issue importer) -->
         <div class="ext-anchor" {@attach mountCreateTaskFrame()}></div>
     </label>

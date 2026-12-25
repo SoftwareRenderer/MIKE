@@ -1,6 +1,6 @@
 
 <script lang="ts">
-    import { onMount, onDestroy, tick, untrack } from 'svelte';
+    import { tick, untrack } from 'svelte';
     import { appStore, uiStore, dialogStore, updateTaskInBoard, removeTaskFromBoard, applyResolvedTasksToBoard } from '$lib/stores';
     import { errorText } from '$lib/utils/error-text';
     import { addInProgress } from '$lib/utils/board-pending';
@@ -647,7 +647,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         void updateCheck.start();
     }
 
-    /** What the boot may ask of this page. It runs before `onMount` opens any stream, so the first
+    /** What the boot may ask of this page. It runs before the mount effect opens any stream, so the first
      *  session check already finds its hooks in place. */
     sessionBoot.configure({
         closeStream: closeAppStream,
@@ -655,8 +655,8 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         loadAppData,
     });
 
-    onMount(() => {
-        void sessionBoot.boot();
+    $effect(() => {
+        untrack(() => { void sessionBoot.boot(); });
     });
 
     // What this window missed comes back over HTTP: the per-connection event buffer is gone once the
@@ -707,7 +707,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     window.addEventListener('dragover', rejectStrayFileDrop);
     window.addEventListener('drop', rejectStrayFileDrop);
 
-    onDestroy(() => {
+    $effect(() => () => {
         reconnectBanner.destroy();
         if (visibilityRetryTimer) {
             clearTimeout(visibilityRetryTimer);
@@ -910,7 +910,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
     }
 
     /** What the banner may ask of this page: the stream it reconnects, and the re-read a reconnect owes.
-     *  It runs before any stream exists — `onMount` opens the first one — and it names this instance's
+     *  It runs before any stream exists — the mount effect opens the first one — and it names this instance's
      *  `appStream` rather than the module ref, which outlives a `closeAppStream()`. */
     reconnectBanner.configure({
         stream: () => appStream,
@@ -1347,7 +1347,7 @@ let scrollToColumn = $state<string | null>(null); // column to scroll to on mobi
         {/if}
     </div>
 {/if}
-<div class="app" class:collapsed class:task-detail={uiStore.showCardDetail && !!appStore.selectedTask} class:ws-disconnected={reconnectBanner.visible} class:cache-visible={sessionBoot.servingFromCache}>
+<div class={["app", (collapsed) && 'collapsed', (uiStore.showCardDetail && !!appStore.selectedTask) && 'task-detail', (reconnectBanner.visible) && 'ws-disconnected', (sessionBoot.servingFromCache) && 'cache-visible']}>
     <a href="#main-content" class="skip-link">{t('app.skipToMain')}</a>
 
     {#if isMobileCtx.isMobile && mobileMenuOpen}

@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy, untrack, tick } from 'svelte';
+    import { untrack, tick } from 'svelte';
     import type { StreamEvent, StreamEventType, Provider, Thread, ChatEntry, TaskMessage, Task, ChatTurn } from '$lib/types';
     import type { DiffManifest } from '$lib/types/diff';
     import { AGENT_URL_PREFIX, isAgentProvider } from '$lib/types';
@@ -12,11 +12,6 @@
     import { StreamState } from '$lib/services/stream-state.svelte';
     import { createStreamHandler } from '$lib/services/stream-handler';
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
-    // The version read is the dependency: deleting it stops the slot re-rendering when extensions change.
-    $effect(() => {
-        const _v = uiInjector.getPointVersion(INJECTION_POINTS.TASK_CHAT);
-        uiInjector.refreshSlot(INJECTION_POINTS.TASK_CHAT, { component: 'TaskChat', taskId, projectId });
-    });
     import { mergeQueuedUpdate, taskIsInFlight } from '$lib/utils/task-utils';
     import { applyOptimisticLifecycle } from '$lib/services/pause-resume.svelte';
     import type { LifecycleMode } from '$lib/utils/pause-resume';
@@ -52,6 +47,11 @@
 
     let { projectId, taskId, taskPrompt = '', taskStatus = 'backlog', taskExecutionState = '', taskSummarizing = false, hasStagedChanges: hasStagedChangesProp, onRefreshDiff, onMoveTask, onViewChanges, onReloadDiff, openCheckpointHash = '', onToggleFullscreen, isChatFullscreen, onChatInputFocus, onChatInputBlur, onMessageSent, onTaskDone }: { projectId: string; taskId: string; taskPrompt?: string; taskStatus?: string; taskExecutionState?: string; taskSummarizing?: boolean; hasStagedChanges?: boolean; onRefreshDiff?: (data: DiffManifest) => void; onMoveTask?: (status: string) => void; /** The chat moved the files under the Changes panel — a thread switch, a rewind that followed a deletion, a fork an edit retired — so reload it, never just clear it. */ onReloadDiff?: () => void; onViewChanges?: (commitHash: string, commitLabel?: string) => void; /** Which checkpoint the Changes panel is showing, so its band reads as the open one. */ openCheckpointHash?: string; onToggleFullscreen?: () => void; isChatFullscreen?: boolean; /** Focus entered / left the chat input — the owner of the maximize decides what that means. */ onChatInputFocus?: () => void; onChatInputBlur?: () => void; /** A message was sent — the auto maximize ends with the send, whatever the request did next. */ onMessageSent?: () => void; /** A Done click in the review bar succeeded — the view that owns navigation decides what happens next. Fires on a commit deferred to a conflict-resolution turn too, where the task stays in progress: the click still meant "I'm finished with it". */ onTaskDone?: () => void } = $props();
 
+    // The version read is the dependency: deleting it stops the slot re-rendering when extensions change.
+    $effect(() => {
+        const _v = uiInjector.getPointVersion(INJECTION_POINTS.TASK_CHAT);
+        uiInjector.refreshSlot(INJECTION_POINTS.TASK_CHAT, { component: 'TaskChat', taskId, projectId });
+    });
     // The composable owns the scroll container, atBottom and pinning. ChatEntries shares it, because it
     // renders both.
     const follow = createChatFollow();
@@ -85,7 +85,7 @@
     let earlierInFlight: Promise<boolean> | null = null;
     /** The prompts the header can name, oldest first, and where the next-older page of them starts. A
      * window counted in answers does not hold the prompt that opened a long turn; this read does. */
-    let chatTurns = $state<ChatTurn[]>([]);
+    let chatTurns = $state.raw<ChatTurn[]>([]);
     let turnsCursor = '';
     let turnsHasMore = $state(false);
     // The composer's draft. useChatDrafts holds what this tab believes the store holds, and owns every write
@@ -94,7 +94,7 @@
     // The unload listener needs one reference to add and remove.
     const flushDraft = () => drafts.flush();
 
-    let providers: Provider[] = $state([]);
+    let providers: Provider[] = $state.raw([]);
     let selectedModel = $state('');
     let selectedUrl = $state('');
     let selectedReasoningEffort = $state('');
@@ -102,7 +102,7 @@
     // True while a local update of the task config is in flight, so the board store's $effect cannot
     // overwrite the selection with a stale value from the server.
     let isUpdatingTask = $state(false);
-    let isAgentSelected = $derived(() => {
+    let isAgentSelected = $derived.by(() => {
         if (!selectedUrl) return false;
         if (selectedUrl.startsWith(AGENT_URL_PREFIX)) return true;
         const p = providers.find(p => p.url === selectedUrl);
@@ -149,7 +149,7 @@
         model: () => selectedModel,
         providerUrl: () => selectedUrl,
         providerName: () => selectedProviderName,
-        isAgent: () => isAgentSelected(),
+        isAgent: () => isAgentSelected,
         isSummarizing: () => isSummarizing,
         markNotStreaming,
         lastAnswer: () => lastNonErrorEntry,
@@ -169,13 +169,6 @@
     /** True from a "New Thread" click until its fork lands and its send goes out: the transcript holds a
      * question that is on its way to being answered. */
     let startingTurn = $state(false);
-    // suppressEvents replays the buffer only while the task is in flight, so a stale buffer cannot draw
-    // entries that will not arrive. isLoading counts because the board's status lags the turn that frame
-    // announces.
-    let suppressEvents = $state(true);
-    // Seed-on-change: reconciliation opens the gate by hand, so this is a state re-seeded by the two
-    // conditions below, not a derived.
-    $effect(() => { suppressEvents = taskStatus !== 'in_progress' && !isLoading; });
 
     // rowExecutionState holds the execution_state of the task row as last read; rowStateBoardCopy is the
     // board's copy at that moment.
@@ -223,7 +216,7 @@
         await tryExtension.press();
     }
 
-    let threads: Thread[] = $state([]);
+    let threads: Thread[] = $state.raw([]);
     let activeThreadId = $state('');
 
     let isSummarizing = $derived(taskSummarizing);
@@ -232,6 +225,13 @@
     // the same answer, so the composable is told it rather than re-deriving it.
     let taskIsStreaming = $derived(streamingTaskStore.has(taskId) || knownExecutionState === 'running');
     let isLoading = $derived(!runActions.stopping && taskIsStreaming);
+
+    // Seeded once from the conditions at mount: suppressEvents replays the buffer only while the task is
+    // in flight, so a stale buffer cannot draw entries that will not arrive. isLoading counts because
+    // the board's status lags the turn that frame announces. Reconciliation opens the gate by hand
+    // afterwards, so this is state, not a derived — a derived would close the gate again.
+    // svelte-ignore state_referenced_locally — seed once from the mount conditions, per the comment above.
+    let suppressEvents = $state(taskStatus !== 'in_progress' && !isLoading);
 
     /** Text from this turn is still arriving on this screen. `isLoading` cannot answer that: a Stop clears it
      * so the input comes back, while the cancelled call is still sending what it had buffered. */
@@ -1058,7 +1058,7 @@
             stream.state.contextState = { ...stream.state.contextState, used: stream.state.lastPromptTokens };
         }
         // An agent provider always uses explore mode, and a switch away resets it to act.
-        const isAgent = isAgentSelected();
+        const isAgent = isAgentSelected;
         const updates: Record<string, string | undefined> = {
             model_name: modelName,
             llama_server_url: providerUrl,
@@ -1374,7 +1374,12 @@
         handleEvent({ type: event.type as StreamEventType, data: event.data });
     });
 
-    onMount(() => {
+    // Mount once: the guard stops the effect re-running when values the opening read touches change;
+    // the body is plain setup, not a derivation.
+    let chatMounted = false;
+    $effect(() => {
+        if (chatMounted) return;
+        chatMounted = true;
         // The cleanup is returned synchronously; the initialization runs in a promise.
         let unsubViewport: (() => void) | null | undefined = null;
         let unmounted = false;
@@ -1499,6 +1504,13 @@
         });
 
         return () => {
+            destroyed = true;
+            follow.destroy();
+            // The global streaming flag clears so the "Running" badge on the card does not stay after the detail
+            // closes while the task streams. The card falls back to execution_state === 'running' for the
+            // authoritative state.
+            markNotStreaming();
+            flushDraft();
             window.removeEventListener('urlchanged', handleUrlChange);
             window.removeEventListener('beforeunload', flushDraft);
             unsubViewport?.();
@@ -1510,21 +1522,12 @@
         };
     });
 
-    onDestroy(() => {
-        destroyed = true;
-        follow.destroy();
-        // The global streaming flag clears so the "Running" badge on the card does not stay after the detail
-        // closes while the task streams. The card falls back to execution_state === 'running' for the
-        // authoritative state.
-        markNotStreaming();
-        unsubQueue?.();
-        unsubFlushed?.();
-        flushDraft();
-    });
-
     let unsubQueue: (() => void) | null = null;
     let unsubFlushed: (() => void) | null = null;
-    onMount(() => {
+    let queueSubscribed = false;
+    $effect(() => {
+        if (queueSubscribed) return;
+        queueSubscribed = true;
         unsubQueue = onQueueChanged(() => {
             // Two different reasons for an empty queue: an applied action, or one the server
             // refused. Only the first means the notice can go away.
@@ -1546,6 +1549,10 @@
         unsubFlushed = onQueueFlushed(() => {
             void loadHistory(false, knownExecutionState);
         });
+        return () => {
+            unsubQueue?.();
+            unsubFlushed?.();
+        };
     });
 
     // Turns completed while offline are not replayed, so the transcript comes back from the database when the

@@ -15,7 +15,7 @@ interface FileClipboardEntry {
 }
 
 class FileClipboard {
-    private entry = $state<FileClipboardEntry | null>(null);
+    private entry = $state.raw<FileClipboardEntry | null>(null);
 
     get empty(): boolean {
         return this.entry === null;

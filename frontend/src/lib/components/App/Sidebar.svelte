@@ -126,11 +126,11 @@
     }
 </script>
 
-<aside id="sidebar" class="sidebar" class:collapsed={collapsed && !isMobile} class:mobile-open={isMobile && mobileMenuOpen} aria-label={t('app.sidebar.navAria')}>
+<aside id="sidebar" class={["sidebar", (collapsed && !isMobile) && 'collapsed', (isMobile && mobileMenuOpen) && 'mobile-open']} aria-label={t('app.sidebar.navAria')}>
     <div class="sidebar-header">
-        <h2 class:collapsed={!isMobile && collapsed}>{t('app.sidebar.projects')}</h2>
+        <h2 class={[(!isMobile && collapsed) && 'collapsed']}>{t('app.sidebar.projects')}</h2>
         <button class="toggle-btn mobile-close-btn" onclick={() => mobileMenuOpen = false} aria-label={t('app.sidebar.closeMenuAria')} title={t('app.sidebar.closeMenuAria')}><Icon src={closeIcon} width={14} height={14} /></button>
-        <button class="toggle-btn desktop-collapse-btn" class:collapsed={collapsed} onclick={onToggleSidebar} aria-expanded={collapsed ? 'false' : 'true'} aria-controls="sidebar" aria-label={collapsed ? t('app.sidebar.expandAria') : t('app.sidebar.collapseAria')} title={collapsed ? t('app.sidebar.expandAria') : t('app.sidebar.collapseAria')}>
+        <button class={["toggle-btn desktop-collapse-btn", (collapsed) && 'collapsed']} onclick={onToggleSidebar} aria-expanded={collapsed ? 'false' : 'true'} aria-controls="sidebar" aria-label={collapsed ? t('app.sidebar.expandAria') : t('app.sidebar.collapseAria')} title={collapsed ? t('app.sidebar.expandAria') : t('app.sidebar.collapseAria')}>
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
             </svg>
@@ -138,18 +138,9 @@
     </div>
     <nav class="project-list" aria-label={t('app.sidebar.projects')}>
         {#each sortedProjects as p, i (p.id)}
-            <div class="project-item-wrapper" class:active={currentProject?.id === p.id} class:has-review={projectCounts[p.id]?.review > 0}>
+            <div class={["project-item-wrapper", (currentProject?.id === p.id) && 'active', (projectCounts[p.id]?.review > 0) && 'has-review']}>
                 <div class="project-item-content">
-                    <a
-                        class="project-item"
-                        class:cloning={cloneInFlight(p)}
-                        href={p.cloning ? undefined : projectHref(p)}
-                        role="button"
-                        tabindex="0"
-                        onkeydown={(e) => handleProjectItemKeydown(e, i, p)}
-                        onclick={(e) => handleProjectClick(e, p)}
-                        aria-busy={cloneInFlight(p) ? 'true' : undefined}
-                        title={projectTitle(p)}
+                    <a class={["project-item", (cloneInFlight(p)) && 'cloning']} href={p.cloning ? undefined : projectHref(p)} role="button" tabindex="0" onkeydown={(e) => handleProjectItemKeydown(e, i, p)} onclick={(e) => handleProjectClick(e, p)} aria-busy={cloneInFlight(p) ? 'true' : undefined} title={projectTitle(p)}
                     >
                         {#if isMobile || !collapsed}
                             {#if p.sandbox_enabled}
@@ -163,13 +154,12 @@
                             {/if}
                         {/if}
                         <span class="project-name">{p.name}</span>
-                        <span class="project-abbr" class:project-abbr-no-sandbox={!p.sandbox_enabled} class:cloning={cloneInFlight(p)}>
+                        <span class={["project-abbr", (!p.sandbox_enabled) && 'project-abbr-no-sandbox', (cloneInFlight(p)) && 'cloning']}>
                             {getProjectAbbr(p.name)}
                         </span>
                         {#if p.cloning && (isMobile || !collapsed)}
                             {@const shown = cloneBarPercent(p)}
-                            <span class="clone-progress" class:failed={!!p.cloneFailure} class:indeterminate={shown === null} role="progressbar" aria-label={t('app.sidebar.cloneProgressAria')}
-                                  aria-valuemin={shown !== null ? 0 : undefined} aria-valuemax={shown !== null ? 100 : undefined} aria-valuenow={shown ?? undefined}>
+                            <span class={["clone-progress", (!!p.cloneFailure) && 'failed', (shown === null) && 'indeterminate']} role="progressbar" aria-label={t('app.sidebar.cloneProgressAria')} aria-valuemin={shown !== null ? 0 : undefined} aria-valuemax={shown !== null ? 100 : undefined} aria-valuenow={shown ?? undefined}>
                                 <span class="clone-progress-bar" style={shown !== null ? `width: ${shown}%` : undefined}></span>
                             </span>
                         {:else if (isMobile || !collapsed) && hasActiveStats(p.id)}

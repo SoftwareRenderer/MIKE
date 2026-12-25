@@ -28,7 +28,7 @@
         promptProgress: number;
         retryCount: number;
         retryError: string;
-        isAgentSelected: () => boolean;
+        isAgentSelected: boolean;
         /** Absent means no wait is known. */
         lockWait?: LockWait | null;
         /** True while the wait is for a provider running-task slot — the one queue a click reorders. */
@@ -64,7 +64,7 @@
         'model:mid_response': 'chat.queue.modelQuiet',
     };
 
-    let label = $derived(() => {
+    let label = $derived.by(() => {
         if (lockWait) {
             const key = LOCK_KEYS[`${lockWait.domain}:${lockWait.phase}`] ?? LOCK_KEYS[lockWait.domain] ?? 'chat.queue.lockOther';
             return t(key, { seconds: lockWait.seconds });
@@ -72,7 +72,7 @@
         // This sentence outranks the three below: the summary call reports no queue position, no retry and
         // no prompt progress.
         if (summarizing) return t('chat.queue.compressing');
-        const target = isAgentSelected() ? t('chat.queue.targetAgent') : t('chat.queue.targetLlm');
+        const target = isAgentSelected ? t('chat.queue.targetAgent') : t('chat.queue.targetLlm');
         if (queuePosition > 0) {
             return t('chat.queue.position', { target, position: queuePosition, wait: formatQueueWait(queueEstimatedWait) });
         }
@@ -86,7 +86,7 @@
         return t('chat.queue.awaiting', { target });
     });
 
-    let variant = $derived(() => {
+    let variant = $derived.by(() => {
         if (retryCount > 0) return 'retry';
         return 'default';
     });
@@ -121,10 +121,10 @@
      the caller's floats do. The row keeps one height while the band is mounted, per `--chat-status-row-h`, so
      no state of the turn resizes the transcript. -->
 <div class="status-band">
-    <div class="awaiting-llm" class:retry={variant() === 'retry'}>
+    <div class={["awaiting-llm", (variant === 'retry') && 'retry']}>
         {#if showWait}
             <Spinner size={12} decorative />
-            <span class="wait-label" title={label()}>{label()}</span>
+            <span class="wait-label" title={label}>{label}</span>
             {#if canPrioritize && projectId && taskId}
                 {#if asked}
                     <span class="prioritized" role="status">{t('chat.queue.prioritized')}</span>

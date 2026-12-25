@@ -15,14 +15,7 @@
     } = $props();
 </script>
 
-<button
-    type="button"
-    class="btn-plan-toggle {variant}"
-    class:active={mode === 'plan'}
-    class:explore={mode === 'explore'}
-    onclick={onToggle}
-    title={modeTip(mode)}
-    aria-label={t('chat.mode.toggleAria')}
+<button type="button" class={["btn-plan-toggle ", variant, (mode === 'plan') && 'active', (mode === 'explore') && 'explore']} onclick={onToggle} title={modeTip(mode)} aria-label={t('chat.mode.toggleAria')}
 >
     <ModeIcon {mode} />
     <span>{mode === 'plan' ? t('chat.mode.plan') : mode === 'explore' ? t('chat.mode.explore') : t('chat.mode.act')}</span>

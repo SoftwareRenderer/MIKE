@@ -35,7 +35,7 @@
                 </div>
                 <p class="field-desc">{t('settings.extensions.connectivityDesc')}</p>
                 {#if answers[field.key]}
-                    <p class="probe-answer" class:probe-ok={answers[field.key].success} class:probe-fail={!answers[field.key].success} role="status">
+                    <p class={["probe-answer", (answers[field.key].success) && 'probe-ok', (!answers[field.key].success) && 'probe-fail']} role="status">
                         {answers[field.key].message}
                     </p>
                 {/if}

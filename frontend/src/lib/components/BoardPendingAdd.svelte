@@ -8,10 +8,9 @@
     const measuring = $derived(pending.percent !== null);
 </script>
 
-<div class="pending-add" class:failed={pending.failed}>
+<div class={["pending-add", (pending.failed) && 'failed']}>
     <div class="pending-bar-row">
-        <span class="pending-bar" class:indeterminate={!measuring} role="progressbar" aria-label={t('board.pending.progressAria')}
-              aria-valuemin={measuring ? 0 : undefined} aria-valuemax={measuring ? 100 : undefined} aria-valuenow={pending.percent ?? undefined}>
+        <span class={["pending-bar", (!measuring) && 'indeterminate']} role="progressbar" aria-label={t('board.pending.progressAria')} aria-valuemin={measuring ? 0 : undefined} aria-valuemax={measuring ? 100 : undefined} aria-valuenow={pending.percent ?? undefined}>
             <span class="pending-bar-fill" style={measuring ? `width: ${pending.percent}%` : undefined}></span>
         </span>
         {#if measuring}

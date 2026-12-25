@@ -1,5 +1,4 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
     import { t } from '$lib/i18n';
     import { baseName, sandboxMountFromPath, taskWorktreeRoot } from '$lib/utils/path';
     import { readFsFile, writeFsFile, imageFileURL, FsReadRefused, isTransientError, statFsPaths } from '$lib/api';
@@ -203,7 +202,7 @@
     }
 
     let baselineContent = $state('');       // disk content at load time (for gutter delta tracking)
-    let gutterMarkers = $state<Map<number, string[]> | null>(null); // pre-computed markers from server
+    let gutterMarkers = $state.raw<Map<number, string[]> | null>(null); // pre-computed markers from server
     let savedContent = $state('');          // disk content for unsaved-changes tracking
 
     // hasChanges is tracked incrementally: comparing the whole document on every edit costs O(n).
@@ -219,7 +218,7 @@
     // The undo stack saveEditorHistory persists: historyBase is the first snapshot, historyDeltas the
     // ordered (from, to, insert) edits applied over it.
     let historyBase = $state('');
-    let historyDeltas = $state<{ from: number; to: number; insert: string }[]>([]);
+    let historyDeltas = $state.raw<{ from: number; to: number; insert: string }[]>([]);
     let canUndo = $state(false);
     let canRedo = $state(false);
 
@@ -240,11 +239,11 @@
     let lspLanguage = $state(''); // language name for display (e.g., "Go", "TypeScript")
     let lspServerName = $state(''); // server name from LSP (e.g., "gopls")
     let lspServerVersion = $state(''); // server version from LSP (e.g., "v0.15.0")
-    let lspMessages = $state<string[]>([]); // LSP server messages for tooltip
+    let lspMessages = $state.raw<string[]>([]); // LSP server messages for tooltip
     const lspMessageLog = $derived(lspMessages.join('\n'));
     let fileUri = $state('');
-    let lspCompartment = $state(new Compartment());
-    let wrapCompartment = $state(new Compartment());
+    let lspCompartment = new Compartment();
+    let wrapCompartment = new Compartment();
     let lspAvailable = $state(false);
     let wordWrap = $state(false);
 
@@ -1782,11 +1781,17 @@
         reconnectLSP();
     });
 
-    onMount(() => {
+    // window listeners: jump-to-line, editor-save-request and the unload flush, removed on unmount.
+    $effect(() => {
         window.addEventListener('jump-to-line', handleJumpToLine);
         window.addEventListener('editor-save-request', handleSaveRequest);
         // A reload never destroys this component, so only the unload path can hand the buffer to storage.
         window.addEventListener('beforeunload', flushArmedWrites);
+        return () => {
+            window.removeEventListener('jump-to-line', handleJumpToLine);
+            window.removeEventListener('editor-save-request', handleSaveRequest);
+            window.removeEventListener('beforeunload', flushArmedWrites);
+        };
     });
 
     function flushArmedWrites() {
@@ -1794,7 +1799,7 @@
         deliverWrite(armedHistory);
     }
 
-    onDestroy(() => {
+    $effect(() => () => {
         clearUnrelatedEventTimer();
         cancelSaveRetry();
         clearSymbolRetry();
@@ -1808,18 +1813,15 @@
         lspTransport = null;
         lspClient = null;
         destroyView();
-        window.removeEventListener('jump-to-line', handleJumpToLine);
-        window.removeEventListener('editor-save-request', handleSaveRequest);
-        window.removeEventListener('beforeunload', flushArmedWrites);
     });
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions — role="application" makes this an interactive landmark for the diff-mode keyboard handler -->
-<div class="file-editor" bind:this={rootEl} role="application" tabindex="-1" class:has-file={!!filePath} class:active={mode === 'diff' ? true : active} class:diff={mode === 'diff'} class:line-sel={mode === 'explorer' && !!onLinesSelected} onkeydown={mode === 'diff' ? handleKeyDown : undefined}>
+<div class={["file-editor", (!!filePath) && 'has-file', (mode === 'diff' ? true : active) && 'active', (mode === 'diff') && 'diff', (mode === 'explorer' && !!onLinesSelected) && 'line-sel']} bind:this={rootEl} role="application" tabindex="-1" onkeydown={mode === 'diff' ? handleKeyDown : undefined}>
     {#if mode === 'diff'}
         <div class="editor-header">
             <div class="header-left">
-                <button class="btn-back" class:unsaved={hasChanges} onclick={requestClose} aria-label={t('editor.closeEditorAria')} title={t('editor.closeEditorAria')}>
+                <button class={["btn-back", (hasChanges) && 'unsaved']} onclick={requestClose} aria-label={t('editor.closeEditorAria')} title={t('editor.closeEditorAria')}>
                     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                         <circle class="unsaved-circle" cx="8" cy="8" r="6" fill="currentColor"/>
                         <path class="close-x" d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>

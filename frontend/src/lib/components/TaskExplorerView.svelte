@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
+    import { untrack } from 'svelte';
     import { getTaskGitLog, getTaskCommitDiffFiles, initTask } from '$lib/api';
     import { toHomeRelative, toExplorerPath, sandboxMountPath, parentDir } from '$lib/utils/path';
     import { taskTerminalHref, parseExplorerFile } from '$lib/utils/app-link';
@@ -111,17 +111,25 @@
         }
     });
 
-    onMount(() => {
+    // window listeners: keydown and open-file, removed when the explorer unmounts.
+    $effect(() => {
+        untrack(() => {
+            core.mount();
+            void (async () => {
+                await ensureWorktree();
+                await core.loadCommits();
+                if (core.openFiles.length > 0) {
+                    core.activeTab = 'editor';
+                }
+            })();
+        });
         window.addEventListener('keydown', core.handleKeydown);
         window.addEventListener('open-file', handleOpenFile);
-        core.mount();
-        void (async () => {
-            await ensureWorktree();
-            await core.loadCommits();
-            if (core.openFiles.length > 0) {
-                core.activeTab = 'editor';
-            }
-        })();
+        return () => {
+            window.removeEventListener('keydown', core.handleKeydown);
+            window.removeEventListener('open-file', handleOpenFile);
+            core.unmount();
+        };
     });
 
     // open-file dispatch (go-to-definition / search results, and a tool call's file)
@@ -131,14 +139,9 @@
         core.handleFileSelected(toExplorerPath(detail.path, sandboxEnabled ? mountPath : taskPath), detail.line);
     }
 
-    onDestroy(() => {
-        window.removeEventListener('keydown', core.handleKeydown);
-        window.removeEventListener('open-file', handleOpenFile);
-        core.unmount();
-    });
 </script>
 
-<div class="explorer-view" class:fullscreen={core.editorFullscreen && core.activeFilePath} role="dialog" aria-label={t('explorer.taskView.aria')}>
+<div class={["explorer-view", (core.editorFullscreen && core.activeFilePath) && 'fullscreen']} role="dialog" aria-label={t('explorer.taskView.aria')}>
     <ExplorerHeader
         pathLabel={toHomeRelative(taskPath)}
         pathClamped

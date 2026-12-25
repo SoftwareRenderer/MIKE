@@ -67,7 +67,7 @@
                 <span class="cap-permission-desc">{descriptions.network.description}</span>
                 {#if network.allowed_domains?.length}
                     <div class="cap-detail-tags">
-                        {#each network.allowed_domains as domain}
+                        {#each network.allowed_domains as domain (domain)}
                             <span class="cap-detail-tag">{domain}</span>
                         {/each}
                     </div>
@@ -91,7 +91,7 @@
                     {t('settings.extensions.agentMountPermissionDesc.before')} <code>{agentMounts[0].container_path}</code> {t('settings.extensions.agentMountPermissionDesc.after')}
                 </span>
                 <p class="field-desc">{t('settings.extensions.agentMountAsk')}</p>
-                {#each agentMounts as proposal}
+                {#each agentMounts as proposal (proposal.container_path)}
                     <div class="cap-detail-tags">
                         <span class="cap-detail-tag">
                             {t('settings.extensions.agentMountProposal', { host: proposal.host_path, container: proposal.container_path, mode: proposal.mode || 'rw' })}
@@ -100,7 +100,7 @@
                 {/each}
             </div>
         {/if}
-        {#each permissions as perm}
+        {#each permissions as perm (perm)}
             <ExtensionPermissionRow {perm} />
         {/each}
     </div>

@@ -29,7 +29,7 @@
         unknown: 'explorer.fileInfo.kindUnknown',
     } as const satisfies Record<FsStatRow['kind'], MessageKey>;
 
-    let rows = $state<FsStatRow[]>([]);
+    let rows = $state.raw<FsStatRow[]>([]);
     let loading = $state(true);
     let error = $state('');
 
@@ -106,10 +106,10 @@
                 <tbody>
                     <!-- The asked paths may repeat and a name is not an identity across two folders, so
                          the row is keyed by position — as the archive listing's are. -->
-                    {#each rows as row, i (i)}
+                    {#each rows as row}
                         {@const moment = row.modified ? formatDateTime(row.modified) : ''}
                         {@const day = row.modified ? formatDate(row.modified) : ''}
-                        <tr class:fi-row-gone={row.kind === 'missing'}>
+                        <tr class={[(row.kind === 'missing') && 'fi-row-gone']}>
                             <td class="fi-cell-name">
                                 <span class="fi-name" title={row.name}>{row.name}</span>
                                 <span class="fi-path" title={row.path}>{row.path}</span>

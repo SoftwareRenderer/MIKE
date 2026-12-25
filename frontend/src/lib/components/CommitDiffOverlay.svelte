@@ -75,7 +75,7 @@
 
     /** The syntax highlight cache: path -> Map<lineText, highlightedHtml>. An $effect fills it, and the
      * language packages are loaded lazily. */
-    let highlightMap = $state<Record<string, Map<string, string>>>({});
+    let highlightMap = $state.raw<Record<string, Map<string, string>>>({});
 
     // Only open files are highlighted: a collapsed section shows no line, so a commit that starts
     // collapsed pays for no parse. A path is highlighted once per commit, so reopening it is a lookup.
@@ -140,7 +140,7 @@
     });
 
     // Which truncated files are fully expanded.
-    let expandedFiles = $state<Set<string>>(new Set());
+    let expandedFiles: Set<string> = $state.raw(new Set());
 
     function toggleExpand(path: string) {
         const next = new Set(expandedFiles);
@@ -294,13 +294,7 @@
             </button>
             <div class="diff-commit-info">
                 {#if hasBody}
-                    <button
-                        type="button"
-                        class="diff-commit-subject-btn"
-                        class:expanded={showFullMessage}
-                        bind:this={subjectBtnEl}
-                        onclick={() => { showFullMessage = !showFullMessage; }}
-                        title={t('diff.fullMessageTitle')}
+                    <button type="button" class={["diff-commit-subject-btn", (showFullMessage) && 'expanded']} bind:this={subjectBtnEl} onclick={() => { showFullMessage = !showFullMessage; }} title={t('diff.fullMessageTitle')}
                     >
                         <span class="diff-commit-subject" title={commit.subject}>{commit.subject}</span>
                         <svg class="diff-subject-caret" width="12" height="12" viewBox="0 0 16 16" fill="none">
@@ -317,7 +311,7 @@
                 {/if}
                 <span class="diff-commit-hash-wrapper">
                     <span class="diff-commit-hash" title={commit.hash}>{commit.short}</span>
-                    <button class="diff-hash-copy-btn" class:copied={copiedHash} onclick={handleCopyHash} aria-label={t('diff.copyHashAria')} title={t('diff.copyHashTitle')}>
+                    <button class={["diff-hash-copy-btn", (copiedHash) && 'copied']} onclick={handleCopyHash} aria-label={t('diff.copyHashAria')} title={t('diff.copyHashTitle')}>
                         <svg class="icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -337,7 +331,7 @@
                     title={allCollapsed ? t('diff.expandAllFiles') : t('diff.collapseAllFiles')}
                     onclick={() => setAllCollapsed(!allCollapsed)}
                 >
-                    <svg class="diff-section-chevron" class:expanded={!allCollapsed} width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <svg class={["diff-section-chevron", (!allCollapsed) && 'expanded']} width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                         <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg>
                     {#if totalAdded > 0}
@@ -375,7 +369,7 @@
             <div class="diff-empty-center">{t('diff.noChangesInCommit')}</div>
         {:else}
             <div class="diff-files-scroll" bind:this={filesScroll}>
-                {#each diffFiles as file}
+                {#each diffFiles as file (file.path)}
                     {@const collapsed = isFileCollapsed(file.path)}
                     {@const cleanPath = formatPath(file.path)}
                     {@const image = imageRequest(file, cleanPath)}
@@ -389,7 +383,7 @@
                             aria-expanded={!collapsed}
                             onclick={() => toggleFile(file.path)}
                         >
-                            <svg class="diff-chevron" class:expanded={!collapsed} width="12" height="12" viewBox="0 0 16 16" fill="none">
+                            <svg class={["diff-chevron", (!collapsed) && 'expanded']} width="12" height="12" viewBox="0 0 16 16" fill="none">
                                 <path d="M6 4l4 4-4 4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                             </svg>
                             <span class="diff-file-path" title={cleanPath}>{truncatePath(cleanPath)}</span>
@@ -446,7 +440,7 @@
                                                     {#if row.variant === 'context'}<span class="diff-prefix"> </span>{/if}
                                                     {#if row.segments}
                                                         <span class="diff-text">
-                                                            {#each row.segments as seg}
+                                                            {#each row.segments as seg (seg.key)}
                                                                 <span class={['diff-segment', `diff-segment-${seg.tone}`]}>{seg.text}</span>
                                                             {/each}
                                                         </span>
@@ -479,7 +473,7 @@
                                     <div class="diff-sbs-column diff-sbs-left">
                                         <div class="diff-sbs-scroll" {@attach syncScrollWith(scrollRights[file.path])}>
                                             {#each rows as row}
-                                                <div class="diff-sbs-line" class:removed={row.leftVariant === 'removed'}>
+                                                <div class={["diff-sbs-line", (row.leftVariant === 'removed') && 'removed']}>
                                                     <span class="diff-line-num">{row.leftLineNum ?? ''}</span>
                                                     <span class="diff-line-content">
                                                         {@html getHighlighted(file.path, row.leftText ?? '') || escapeHtml(row.leftText ?? '')}
@@ -492,7 +486,7 @@
                                     <div class="diff-sbs-column diff-sbs-right">
                                         <div class="diff-sbs-scroll" bind:this={scrollRights[file.path]}>
                                             {#each rows as row}
-                                                <div class="diff-sbs-line" class:added={row.rightVariant === 'added'}>
+                                                <div class={["diff-sbs-line", (row.rightVariant === 'added') && 'added']}>
                                                     <span class="diff-line-num">{row.rightLineNum ?? ''}</span>
                                                     <span class="diff-line-content">
                                                         {@html getHighlighted(file.path, row.rightText ?? '') || escapeHtml(row.rightText ?? '')}

@@ -31,7 +31,7 @@
 <BaseModal title={t('settings.extensions.capsTitle')} width="520px" footer={capsFooter} onClose={onclose}>
     <div class="caps-modal-body">
         <div class="caps-ext-header">
-            <div class="caps-ext-icon" class:ext-lsp={extension.type === 'lsp'} class:ext-ui={extension.type === 'ui'} class:ext-css={extension.type === 'css'} class:ext-agent={extension.type === 'agent'} class:ext-llm={extension.type === 'llm'} class:ext-i18n={extension.type === 'i18n'} aria-hidden="true">
+            <div class={["caps-ext-icon", (extension.type === 'lsp') && 'ext-lsp', (extension.type === 'ui') && 'ext-ui', (extension.type === 'css') && 'ext-css', (extension.type === 'agent') && 'ext-agent', (extension.type === 'llm') && 'ext-llm', (extension.type === 'i18n') && 'ext-i18n']} aria-hidden="true">
                 {typeBadge(extension.type)}
             </div>
             <div class="caps-ext-info">
@@ -43,12 +43,12 @@
         </div>
 
         <div class="caps-list" role="list" aria-label={t('settings.extensions.capsDetailsAria')}>
-            {#each capKeys as capKey}
+            {#each capKeys as capKey (capKey)}
                 {@const info = descriptions[capKey]}
                 {#if info}
                     <div class="cap-detail" role="listitem">
                         <div class="cap-detail-header">
-                            <span class="cap-detail-badge" class:cap-lsp={capKey === 'lsp'} class:cap-ui={capKey === 'ui'} class:cap-css={capKey === 'css'} class:cap-agent={capKey === 'agent'} class:cap-network={capKey === 'network'} class:cap-llm={capKey === 'llm'} class:cap-i18n={capKey === 'i18n'}>
+                            <span class={["cap-detail-badge", (capKey === 'lsp') && 'cap-lsp', (capKey === 'ui') && 'cap-ui', (capKey === 'css') && 'cap-css', (capKey === 'agent') && 'cap-agent', (capKey === 'network') && 'cap-network', (capKey === 'llm') && 'cap-llm', (capKey === 'i18n') && 'cap-i18n']}>
                                 {info.label}
                             </span>
                         </div>
@@ -57,7 +57,7 @@
                             <div class="cap-detail-extra">
                                 <span class="cap-detail-label">{t('settings.extensions.allowedDomains')}</span>
                                 <div class="cap-detail-tags">
-                                    {#each caps.network.allowed_domains as domain}
+                                    {#each caps.network.allowed_domains as domain (domain)}
                                         <span class="cap-detail-tag">{domain}</span>
                                     {/each}
                                 </div>
@@ -67,7 +67,7 @@
                             <div class="cap-detail-extra">
                                 <span class="cap-detail-label">{t('settings.extensions.modifies')}</span>
                                 <div class="cap-detail-tags">
-                                    {#each caps.ui.injection_points as point}
+                                    {#each caps.ui.injection_points as point (point)}
                                         <span class="cap-detail-tag">{injectionPoints[point] || point}</span>
                                     {/each}
                                 </div>

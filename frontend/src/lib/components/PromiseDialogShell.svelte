@@ -54,14 +54,7 @@
         {#if !dismissOnly}
             <button type="button" class="btn btn-cancel" onclick={onCancel}>{cancelLabel}</button>
         {/if}
-        <button
-            type="button"
-            class="btn btn-confirm"
-            class:btn-primary={variant !== 'destructive'}
-            class:btn-danger={variant === 'destructive'}
-            class:destructive={variant === 'destructive'}
-            disabled={confirmDisabled}
-            onclick={onConfirm}
+        <button type="button" class={["btn btn-confirm", (variant !== 'destructive') && 'btn-primary', (variant === 'destructive') && 'btn-danger', (variant === 'destructive') && 'destructive']} disabled={confirmDisabled} onclick={onConfirm}
         >
             {confirmLabel}
         </button>

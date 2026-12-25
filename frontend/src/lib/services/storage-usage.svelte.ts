@@ -11,7 +11,7 @@ import type { StorageUsage, TaskSpaceFigure } from '$lib/types';
  * docs/api-contract.md → The filesystem reading is pushed
  */
 class StorageStatusStore {
-    usage = $state<StorageUsage | null>(null);
+    usage = $state.raw<StorageUsage | null>(null);
     taskFigures = $state<Record<string, TaskSpaceFigure>>({});
 
     update(usage: StorageUsage): void {

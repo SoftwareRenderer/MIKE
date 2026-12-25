@@ -31,7 +31,7 @@
 {#if fields.length > 0}
     <div class="config-fields">
         <h4>{t('settings.extensions.configuration')}</h4>
-        {#each fields as field}
+        {#each fields as field (field.key)}
             <div class="config-field">
                 <label class="field-label" for="edit-config-{field.key}">{field.title}</label>
                 {#if field.description}
@@ -83,7 +83,7 @@
                         value={configChoiceValue(config, field)}
                         onchange={(e) => config[field.key] = (e.target as HTMLSelectElement).value}
                     >
-                        {#each field.enum ?? [] as choice}
+                        {#each field.enum ?? [] as choice (choice)}
                             <option value={choice}>{choice}</option>
                         {/each}
                     </select>

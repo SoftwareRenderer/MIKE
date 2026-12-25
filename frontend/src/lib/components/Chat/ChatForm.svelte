@@ -211,14 +211,7 @@
             {/each}
         </div>
     {/if}
-    <div
-        class="chat-form-inner image-drop-target"
-        class:is-drop-target={intake.isOver}
-        role="presentation"
-        ondragenter={intake.handleDragEnter}
-        ondragover={intake.handleDragOver}
-        ondragleave={intake.handleDragLeave}
-        ondrop={intake.handleDrop}
+    <div class={["chat-form-inner image-drop-target", (intake.isOver) && 'is-drop-target']} role="presentation" ondragenter={intake.handleDragEnter} ondragover={intake.handleDragOver} ondragleave={intake.handleDragLeave} ondrop={intake.handleDrop}
     >
         <label for="chat-message-input" class="sr-only">{t('chat.form.input')}</label>
         <textarea

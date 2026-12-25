@@ -23,13 +23,13 @@
     let { variant = 'assistant', timestampTooltip, timestampDisplay, hasContent = true, isStreaming = false, isOptimistic = false, onCopy, onDelete, onRegenerate, onFork, onEdit, copied = false }: Props = $props();
 </script>
 
-<div class="message-actions" class:user-actions={variant === 'user'} class:assistant-actions={variant === 'assistant'}>
+<div class={["message-actions", (variant === 'user') && 'user-actions', (variant === 'assistant') && 'assistant-actions']}>
     {#if timestampDisplay}
         <span class="message-timestamp" title={timestampTooltip || undefined}>{timestampDisplay}</span>
     {/if}
 
     {#if variant === 'user'}
-        <button class="action-btn" class:copied={copied} onclick={onCopy} aria-label={t('chat.actions.copy')} title={t('chat.actions.copy')}>
+        <button class={["action-btn", (copied) && 'copied']} onclick={onCopy} aria-label={t('chat.actions.copy')} title={t('chat.actions.copy')}>
             <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -51,7 +51,7 @@
         {/if}
     {:else}
         {#if hasContent}
-            <button class="action-btn" class:copied={copied} onclick={onCopy} aria-label={t('chat.actions.copy')} title={t('chat.actions.copy')}>
+            <button class={["action-btn", (copied) && 'copied']} onclick={onCopy} aria-label={t('chat.actions.copy')} title={t('chat.actions.copy')}>
                 <svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>

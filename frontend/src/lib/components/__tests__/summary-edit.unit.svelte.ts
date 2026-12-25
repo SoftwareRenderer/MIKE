@@ -45,7 +45,7 @@ const entriesBaseProps = {
     lastEntryIdx: 0,
     threads: [],
     stream: transcriptStream(),
-    isAgentSelected: () => false,
+    isAgentSelected: false,
     taskStatus: 'in_progress',
     taskExecutionState: '',
     projectId: 'p1',

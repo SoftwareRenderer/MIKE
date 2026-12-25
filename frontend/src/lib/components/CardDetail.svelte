@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, onDestroy, untrack } from 'svelte';
+    import { untrack } from 'svelte';
     import type { Task, TaskCommit } from '$lib/types';
     import type { DiffFile, DiffImageSource } from '$lib/types/diff';
     import { appStore, uiStore, dialogStore, updateTaskInBoard, updateTaskAndSelection, removeTaskFromBoard } from '$lib/stores';
@@ -141,14 +141,14 @@
     // Opening the terminal, by button or shortcut, initializes the task worktree first; that logic lives
     // in App.svelte's openTerminal().
 
-    let commits: TaskCommit[] = $state([]);
+    let commits: TaskCommit[] = $state.raw([]);
     let baseCommit: TaskCommit | null = $state(null);
 
     let checkpointDiffOpen = $state(false);
     let checkpointDiffHash = $state(''); // which checkpoint hash is currently shown
     let checkpointDiffBaseRef = $state(''); // what that checkpoint was compared against
     let checkpointDiffLabel = $state(''); // the checkpoint's own words, from the chat band that opened it
-    let checkpointDiffFiles: DiffFile[] = $state([]);
+    let checkpointDiffFiles: DiffFile[] = $state.raw([]);
     let checkpointDiffLoading = $state(false);
     let checkpointDiffError = $state('');
     /** The overlay's header names both sides, so the panel never shows a comparison it cannot identify. */
@@ -384,7 +384,7 @@
         const key = `${task.id}|${task.status}|${task.branch}|${worktreeExists}`;
         const was = lastDiffReadKey;
         lastDiffReadKey = key;
-        // The first read is onMount's; a comparison that has not moved needs no second one.
+        // The first read is the mount effect's; a comparison that has not moved needs no second one.
         if (!was || was === key) return;
         // A different task is a different comparison: the panel starts over rather than carrying another
         // task's rows, commits and chosen base into it.
@@ -553,19 +553,23 @@
 
     let detailEl: HTMLDivElement | null = null;
     let previousFocus: HTMLElement | null = null;
+    let unsubsMultiSelect: (() => void) | null = null;
+    let detachKeys: (() => void) | null = null;
+    let returnWatcher: { destroy: () => void } | null = null;
 
-    onMount(() => {
+    $effect(() => {
+        untrack(() => {
         // The element focused before CardDetail opened is remembered, so the close can hand focus back.
         previousFocus = document.activeElement as HTMLElement;
         // The detail panel takes focus, for a keyboard or screen-reader user.
         queueMicrotask(() => detailEl?.focus());
-        const unsubsMultiSelect = multiSelectActions.setup();
+        unsubsMultiSelect = multiSelectActions.setup();
 
         loadDiff();
 
         // Escape's ladder, the maximize shortcut and the column navigation live with the DOM they walk;
         // the decisions themselves are the pure resolvers they call.
-        const detachKeys = attachTaskDetailKeys({
+        detachKeys = attachTaskDetailKeys({
             root: () => detailEl,
             isFloating: () => floating,
             backgroundTaskOpen: () => !!uiStore.floatingTask,
@@ -590,21 +594,19 @@
 
         // `task_diff_stats` mirrors the diff only while this window keeps running and reading, so a return
         // asks the server what moved.
-        const returnWatcher = createTabReturn({
+        returnWatcher = createTabReturn({
             revalidateOnReturn: true,
             onReturn: () => { void reconcileDiff(); },
         });
 
+        });
         return () => {
-            unsubsMultiSelect();
-            returnWatcher.destroy();
-            detachKeys();
+            unsubsMultiSelect?.();
+            returnWatcher?.destroy();
+            detachKeys?.();
+            // Restore focus to the element that was focused before CardDetail opened
+            queueMicrotask(() => previousFocus?.focus());
         };
-    });
-
-    onDestroy(() => {
-        // Restore focus to the element that was focused before CardDetail opened
-        queueMicrotask(() => previousFocus?.focus());
     });
 
     $effect(() => {
@@ -809,7 +811,7 @@
     }
 </script>
 
-    <div class="task-detail-page" class:floating={floating} class:fullscreen={editorFullscreen || diffFullscreen} class:chat-fullscreen={chatMaximize.fullscreen} bind:this={detailEl} tabindex="-1" aria-label={t('task.detailAria')}>
+    <div class={["task-detail-page", (floating) && 'floating', (editorFullscreen || diffFullscreen) && 'fullscreen', (chatMaximize.fullscreen) && 'chat-fullscreen']} bind:this={detailEl} tabindex="-1" aria-label={t('task.detailAria')}>
         <TaskHeader
             {workspaceDir}
             taskId={task.id}
@@ -845,7 +847,7 @@
         {/if}
 
         <div bind:this={columnsRef} class="columns"  role="region" aria-label={t('task.detailPanelsAria')}>
-            <div class="column column-context" tabindex="-1" class:hidden={floating || (mobile && activeTab !== 'context')} style:width={boardWidth}>
+            <div class={["column column-context", (floating || (mobile && activeTab !== 'context')) && 'hidden']} tabindex="-1" style:width={boardWidth}>
                 {#if contextShown}
                 <BoardOverview
                     sections={sectionLabels}
@@ -881,7 +883,7 @@
                 />
             {/if}
 
-            <div class="column column-chat" class:hidden={mobile && activeTab !== 'chat'} style:width={chatWidth}>
+            <div class={["column column-chat", (mobile && activeTab !== 'chat') && 'hidden']} style:width={chatWidth}>
                 <div style="flex:1;min-height:0">
                     {#key task.id}
                         <TaskChat
@@ -929,7 +931,7 @@
                 />
             {/if}
 
-            <div class="column column-diff" tabindex="-1" class:hidden={floating || (mobile && (activeTab !== 'diff' && activeTab !== 'checkpoint'))} style:width={diffWidth} bind:this={diffColEl}>
+            <div class={["column column-diff", (floating || (mobile && (activeTab !== 'diff' && activeTab !== 'checkpoint'))) && 'hidden']} tabindex="-1" style:width={diffWidth} bind:this={diffColEl}>
                 {#if diffShown}
                 <div class="diff-content">
                     {#if editingFile}

@@ -1,7 +1,6 @@
 <script lang="ts">
     import { Z } from '$lib/constants/z-layers';
     import { terminalTheme } from '$lib/constants/terminal-theme';
-    import { onMount } from 'svelte';
     import { Terminal } from '@xterm/xterm';
     import { FitAddon } from '@xterm/addon-fit';
     import { WebglAddon } from '@xterm/addon-webgl';
@@ -48,7 +47,7 @@
         fullscreen = !fullscreen;
     }
     let modAlt = $state(false);
-    let activePorts = $state<import('$lib/types').AssignedPort[]>([]);
+    let activePorts = $state.raw<import('$lib/types').AssignedPort[]>([]);
 
     // The chip names the folders the container may write, which is a decision the project row holds —
     // read off the store, so a mount edited in Sandbox Configuration reaches an open terminal with it.
@@ -294,32 +293,29 @@
         saveHeight(panelHeight).catch(() => {});
     }
 
-    onMount(() => {
+    // A task terminal's ports come from the task row's assigned_ports.
+    $effect(() => {
+        const task = appStore.selectedTask;
+        if (task && task.assigned_ports && task.assigned_ports.length > 0) {
+            activePorts = task.assigned_ports;
+        } else if (!task) {
+            activePorts = appStore.projectTerminalPorts;
+        } else {
+            activePorts = [];
+        }
+    });
+
+    // Mount once: the guard stops the effect re-running when the store values the body reads change;
+    // the body itself is plain setup, not a derivation.
+    let terminalMounted = false;
+    $effect(() => {
+        if (terminalMounted) return;
+        terminalMounted = true;
         if (!container) return;
         triggerEl = document.activeElement as HTMLElement;
         if (panelEl && !standalone) {
             trap = createFocusTrap(panelEl, close);
         }
-
-        // A task terminal's ports come from the task row's assigned_ports.
-        $effect(() => {
-            const task = appStore.selectedTask;
-            if (task && task.assigned_ports && task.assigned_ports.length > 0) {
-                activePorts = task.assigned_ports;
-            } else if (!task) {
-                // Switched to project-level terminal
-                activePorts = appStore.projectTerminalPorts;
-            } else {
-                activePorts = [];
-            }
-        });
-
-        $effect(() => {
-            const ports = appStore.projectTerminalPorts;
-            if (!appStore.selectedTask) {
-                activePorts = ports;
-            }
-        });
 
         // Fresh data is read from the API because a store can be empty or stale when the terminal opens —
         // the container already exists, so no broadcast was sent.
@@ -891,7 +887,7 @@
 {#if !standalone}
 <button type="button" class="terminal-overlay" onclick={close} aria-label={t('terminal.close')} title={t('terminal.close')}></button>
 {/if}
-<div class="terminal-panel" class:fullscreen={fullscreen || standalone} bind:this={panelEl} role={standalone ? undefined : 'dialog'} aria-modal={standalone ? undefined : 'true'} aria-label={t('terminal.title')} style:height={fullscreen || standalone ? undefined : panelHeight + 'px'}>
+<div class={["terminal-panel", (fullscreen || standalone) && 'fullscreen']} bind:this={panelEl} role={standalone ? undefined : 'dialog'} aria-modal={standalone ? undefined : 'true'} aria-label={t('terminal.title')} style:height={fullscreen || standalone ? undefined : panelHeight + 'px'}>
     <div class="terminal-header">
         {#if !standalone}
         <ResizeHandle
@@ -911,7 +907,7 @@
                     <path d="M12 4.5L16 7L12 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                     <path d="M8 10.5L4 13L8 15.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
                 </svg>
-                {#each activePorts as port}
+                {#each activePorts as port (port.container_port)}
                     <span class="port-text">{port.host_port}<span class="port-container">:{port.container_port}</span></span>
                 {/each}
             </span>
@@ -975,8 +971,8 @@
         </div>
         <div class="kb-row">
             <button type="button" class="kb-btn" onclick={() => handleKey('Tab')}>tab</button>
-            <button type="button" class="kb-btn kb-mod" class:kb-mod-active={!!modCtrl} onclick={() => toggleModifier('ctrl')}>ctrl</button>
-            <button type="button" class="kb-btn kb-mod" class:kb-mod-active={!!modAlt} onclick={() => toggleModifier('alt')}>alt</button>
+            <button type="button" class={["kb-btn kb-mod", (!!modCtrl) && 'kb-mod-active']} onclick={() => toggleModifier('ctrl')}>ctrl</button>
+            <button type="button" class={["kb-btn kb-mod", (!!modAlt) && 'kb-mod-active']} onclick={() => toggleModifier('alt')}>alt</button>
             <button type="button" class="kb-btn" onclick={() => handleKey('ArrowLeft')} aria-label={t('terminal.arrowLeftAria')}>
                 <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M4 8l5-4v8l-5-4z" fill="currentColor"/></svg>
             </button>

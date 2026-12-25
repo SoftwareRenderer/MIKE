@@ -1,6 +1,6 @@
 <script lang="ts">
     import type { Snippet } from 'svelte';
-    import { onMount, onDestroy } from 'svelte';
+    import { untrack } from 'svelte';
     import { createFocusTrap } from '$lib/a11y';
     import { Z } from '$lib/constants/z-layers';
     import { t } from '$lib/i18n';
@@ -54,24 +54,26 @@
     let triggerEl: HTMLElement | null = null;
     let closed = $state(false);
 
-    onMount(() => {
-        triggerEl = document.activeElement as HTMLElement;
-        if (modalEl && !floating) {
-            focusTrap = createFocusTrap(modalEl, dismissible ? handleClose : undefined);
-            queueMicrotask(() => focusTrap?.focusFirst());
-        } else if (modalEl && floating) {
-            // Focus the first focusable unless the content already took focus
-            // (e.g. CreateTaskModal focuses its textarea in a microtask).
-            queueMicrotask(() => {
-                if (modalEl && !modalEl.contains(document.activeElement)) focusFirstIn(modalEl);
-            });
-            window.addEventListener('keydown', handleFloatingKeydown);
-        }
-    });
-
-    onDestroy(() => {
-        focusTrap?.destroy();
-        if (floating) window.removeEventListener('keydown', handleFloatingKeydown);
+    // Focus trap: set up once at mount, torn down by the effect's cleanup.
+    $effect(() => {
+        untrack(() => {
+            triggerEl = document.activeElement as HTMLElement;
+            if (modalEl && !floating) {
+                focusTrap = createFocusTrap(modalEl, dismissible ? handleClose : undefined);
+                queueMicrotask(() => focusTrap?.focusFirst());
+            } else if (modalEl && floating) {
+                // Focus the first focusable unless the content already took focus
+                // (e.g. CreateTaskModal focuses its textarea in a microtask).
+                queueMicrotask(() => {
+                    if (modalEl && !modalEl.contains(document.activeElement)) focusFirstIn(modalEl);
+                });
+                window.addEventListener('keydown', handleFloatingKeydown);
+            }
+        });
+        return () => {
+            focusTrap?.destroy();
+            if (floating) window.removeEventListener('keydown', handleFloatingKeydown);
+        };
     });
 
     function focusFirstIn(el: HTMLElement) {

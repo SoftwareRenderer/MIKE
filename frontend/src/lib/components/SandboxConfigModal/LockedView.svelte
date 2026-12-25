@@ -62,7 +62,7 @@
                     <div class="sandbox-section sandbox-section-bounded">
                         <span class="sandbox-section-label">{t('sandbox.activePortMappings')}</span>
                         <div class="sandbox-list">
-                            {#each draft.forwardPorts as port}
+                            {#each draft.forwardPorts as port (port.container_port)}
                                 {#if draft.activeHostPorts.has(port.container_port)}
                                     <div class="sandbox-item sandbox-item-pair">
                                         <span class="sandbox-item-key" title={t('sandbox.hostPort')}>{formatAssignedHost(draft.activeHostPorts.get(port.container_port) ?? 0, port.host_ip)}</span>

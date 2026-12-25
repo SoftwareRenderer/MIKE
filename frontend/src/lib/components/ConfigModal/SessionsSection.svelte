@@ -15,7 +15,7 @@
     /** Sign-out path owned by the modal (App's logout handler). */
     let { onSignOut }: { onSignOut?: () => void | Promise<void> } = $props();
 
-    let sessions = $state<SessionInfo[]>([]);
+    let sessions = $state.raw<SessionInfo[]>([]);
     // Starts true so the first paint is the loading state, not a flash of the
     // empty state (the mount effect fetches immediately).
     let loading = $state(true);
@@ -150,7 +150,7 @@
         {#each rows as session (session.id)}
             {@const created = formatAgeAndTooltip(session.created_at, '\u2014', t('settings.sessions.unknownTime'))}
             {@const seen = formatAgeAndTooltip(session.last_seen, '\u2014', t('settings.sessions.unknownTime'))}
-            <div class="settings-row" class:session-current={session.current} data-session-id={session.id}>
+            <div class={["settings-row", (session.current) && 'session-current']} data-session-id={session.id}>
                 <div class="settings-row-info">
                     <div class="session-headline">
                         <span class="settings-row-label" title={session.user_agent || t('settings.sessions.unknownDevice')}>

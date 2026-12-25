@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { onMount, tick } from 'svelte';
+    import { tick, untrack } from 'svelte';
     import BaseModal from './BaseModal.svelte';
     import { listFsDirectory, createFsDirectory, initGitRepository, resolveHomeDirectory, type FsEntry } from '$lib/api';
     import { errorText } from '$lib/utils/error-text';
@@ -32,7 +32,7 @@
     let showHidden = $state(false);
 
     let currentPath = $state('');
-    let entries = $state<FsEntry[]>([]);
+    let entries = $state.raw<FsEntry[]>([]);
     let isGitRepo = $state(false);
     let listingIsEmpty = $state(false);
     let loading = $state(false);
@@ -204,7 +204,9 @@
         }
     }
 
-    onMount(() => { goHome(); });
+    $effect(() => {
+        untrack(goHome);
+    });
 
     /** The home button and the mount share this, so both land on the same directory. */
     async function goHome() {
@@ -229,19 +231,11 @@
 <BaseModal title={t('explorer.fileBrowser.title')} width="560px" modalClass="path-browser" onClose={handleClose}>
         {#snippet toolbar()}
             <div class="tabs">
-                <button
-                    type="button"
-                    class="tab" class:active={activeTab === 'browse'}
-                    onclick={() => switchTab('browse')}
-                    title={t('explorer.fileBrowser.browseTitle')}
+                <button type="button" class={["tab", (activeTab === 'browse') && 'active']} onclick={() => switchTab('browse')} title={t('explorer.fileBrowser.browseTitle')}
                 >
                     {t('explorer.fileBrowser.browse')}
                 </button>
-                <button
-                    type="button"
-                    class="tab" class:active={activeTab === 'clone'}
-                    onclick={() => switchTab('clone')}
-                    title={t('explorer.fileBrowser.cloneTitle')}
+                <button type="button" class={["tab", (activeTab === 'clone') && 'active']} onclick={() => switchTab('clone')} title={t('explorer.fileBrowser.cloneTitle')}
                 >
                     {t('explorer.fileBrowser.cloneTab')}
                 </button>
@@ -302,19 +296,14 @@
                     {/if}
 
                     <div class="file-list" role="list" aria-label={t('explorer.shared.contentsAria')}>
-                        {#each visibleEntries as entry}
-                            <button
-                                type="button"
-                                class="file-entry" class:dir={entry.isDir} class:git-repo={entry.isGitRepo}
-                                onclick={() => handleClick(entry)}
-                                aria-label={entry.isDir
+                        {#each visibleEntries as entry (entry.path)}
+                            <button type="button" class={["file-entry", (entry.isDir) && 'dir', (entry.isGitRepo) && 'git-repo']} onclick={() => handleClick(entry)} aria-label={entry.isDir
                                     ? (entry.isGitRepo
                                         ? t('explorer.fileBrowser.entryFolderGit', { name: entry.name })
                                         : t('explorer.shared.entryFolder', { name: entry.name }))
                                     : (entry.isGitRepo
                                         ? t('explorer.fileBrowser.entryFileGit', { name: entry.name })
-                                        : t('explorer.shared.entryFile', { name: entry.name }))}
-                                title={entry.isDir
+                                        : t('explorer.shared.entryFile', { name: entry.name }))} title={entry.isDir
                                     ? (entry.isGitRepo
                                         ? t('explorer.fileBrowser.openFolderGit', { name: entry.name })
                                         : t('explorer.shared.openFolder', { name: entry.name }))
