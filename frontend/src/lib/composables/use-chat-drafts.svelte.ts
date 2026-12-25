@@ -23,7 +23,7 @@ export interface ChatDrafts {
     /** clear empties the text and the tray and deletes both drafts. The send calls it, and so does a
      * conversation that no longer exists: its draft goes with it. */
     clear(): void;
-    /** flush writes what this tab still holds before it goes away. */
+    /** flush writes an unsaved draft before it goes away, unless a clear has superseded it. */
     flush(): void;
 }
 
@@ -38,6 +38,8 @@ export function useChatDrafts(taskId: () => string, alive: () => boolean = () =>
     let text = $state('');
     let attachments = $state<DraftAttachment[]>([]);
     let saveTimer: ReturnType<typeof setTimeout> | null = null;
+    // A clear must survive teardown; the next real input or restoration opts back in.
+    let flushSuppressed = false;
 
     const textDraft: DraftBelief<StoredDraft> = { task: null, stored: null, writes: 0 };
     const trayDraft: DraftBelief<StoredDraftAttachments> = { task: null, stored: null, writes: 0 };
@@ -125,18 +127,20 @@ export function useChatDrafts(taskId: () => string, alive: () => boolean = () =>
         get tray() { return tray; },
         saveOnPause(val: string) {
             cancelSaveTimer();
+            flushSuppressed = false;
             if (!draftNeedsSave(textDraft.stored, val)) return;
             saveTimer = setTimeout(() => {
                 saveTimer = null;
-                writeText(val);
+                if (!flushSuppressed) writeText(val);
             }, DRAFT_SAVE_DEBOUNCE_MS);
         },
         clear() {
+            flushSuppressed = true;
             writeText('');
             dropAttachments();
         },
         flush() {
-            if (draftNeedsSave(textDraft.stored, text)) writeText(text);
+            if (!flushSuppressed && draftNeedsSave(textDraft.stored, text)) writeText(text);
         },
     };
 }

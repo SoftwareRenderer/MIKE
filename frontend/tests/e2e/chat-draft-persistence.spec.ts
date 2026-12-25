@@ -133,6 +133,37 @@ async function sendBoardFrame(page: Page, projectId: string, taskId: string): Pr
   });
 }
 
+/** createIdleTask makes a task with no opening turn, so the send under test is the only turn. */
+async function createIdleTask(page: Page, projectId: string, label: string): Promise<string> {
+  const created = await csrfFetch(page, `/api/projects/${projectId}/tasks`, {
+    method: 'POST',
+    body: { title: `${label}-${Date.now()}`, prompt: '', status: 'in_progress' },
+  });
+  if (!created.ok) throw new Error(`could not create idle task: ${JSON.stringify(created)}`);
+  return created.data.id as string;
+}
+
+async function openIdleTask(page: Page, projectId: string, label: string): Promise<string> {
+  const taskId = await createIdleTask(page, projectId, label);
+  await navigateToTask(page, taskId, projectId);
+  await waitForSendButton(page);
+  return taskId;
+}
+
+/** sendSuccessfully sends through the real endpoint and lets the composer's draft debounce run. */
+async function sendSuccessfully(page: Page, projectId: string, taskId: string, message: string): Promise<void> {
+  const textarea = page.locator('.chat-form textarea');
+  const responsePromise = page.waitForResponse(response =>
+    response.url().includes(`/api/projects/${projectId}/tasks/${taskId}/send`) && response.request().method() === 'POST');
+  await textarea.pressSequentially(message);
+  await textarea.press('Enter');
+  const response = await responsePromise;
+  expect(response.ok()).toBe(true);
+  await page.waitForTimeout(150);
+  // Let any debounced write settle before the revisit; the assertions below check both surfaces.
+  await storedDraft(page, taskId);
+}
+
 /** boxMeasure answers the box's own height and the height of the text inside it, as Chromium lays them out. */
 function boxMeasure(page: Page): Promise<{ box: number; content: number }> {
   return page.evaluate(() => {
@@ -303,4 +334,36 @@ test.describe('Chat draft text and the drafts store', () => {
     await expect.poll(() => storedDraft(page, taskId),
         { message: 'the deletion reaches the drafts store', timeout: 15000 }).toBeNull();
   });
+
+  test('a successful send stays cleared when the task is switched away and back', async ({ page }) => {
+    const projectId = await getProjectId(page);
+    const taskId = await openIdleTask(page, projectId, 'draft-sent-switch');
+    const message = `sent before switch ${Date.now()} llm-fixture:text`;
+    await sendSuccessfully(page, projectId, taskId, message);
+    const awayId = await createIdleTask(page, projectId, 'draft-sent-away');
+
+    await clickCard(page, awayId);
+    await expect(page.locator('.chat-form')).toBeVisible();
+    await clickCard(page, taskId);
+    await expect(page.locator('.chat-form')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(page.locator('.chat-form textarea'), 'the sent text must not return with the task')
+      .toHaveValue('', { timeout: 2000 });
+    await expect.poll(() => storedDraft(page, taskId), { timeout: 2000 }).toBeNull();
+  });
+
+  test('a successful send stays cleared after a reload', async ({ page }) => {
+    const projectId = await getProjectId(page);
+    const taskId = await openIdleTask(page, projectId, 'draft-sent-reload');
+    const textarea = page.locator('.chat-form textarea');
+    const message = `sent before reload ${Date.now()} llm-fixture:text`;
+    await sendSuccessfully(page, projectId, taskId, message);
+    await page.reload();
+    await expect(page.locator('.task-detail-page')).toBeVisible();
+    await expect(page.locator('.chat-form')).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(textarea, 'the sent text must not return after reload').toHaveValue('', { timeout: 2000 });
+    await expect.poll(() => storedDraft(page, taskId), { timeout: 2000 }).toBeNull();
+  });
+
 });

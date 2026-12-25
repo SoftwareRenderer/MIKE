@@ -90,7 +90,7 @@
         getProjectId: () => projectId,
         getTaskId: () => taskId,
         getValue: () => value,
-        setValue: (v) => { value = v; },
+        setValue: (v) => { value = v; onInput?.(v); },
         getTextarea: () => textareaEl,
         // The dropdown sits over the input area, so its source is the parent of the textarea.
         getPositionSource: () => textareaEl?.parentElement,
@@ -103,6 +103,7 @@
     /** restoreDraft fills the box after a send failed for good. The submit emptied it. */
     export function restoreDraft(text: string, images: Array<{ mimeType: string; data: string }> = []) {
         value = text;
+        onInput?.(text);
         if (images.length) attachments = images as DraftAttachment[];
     }
 
@@ -120,6 +121,12 @@
         if (next && formEl?.contains(next)) return;
         if (mention.isOpen) return;
         onInputBlur?.();
+    }
+
+    function handleInput(e: Event) {
+        const next = (e.currentTarget as HTMLTextAreaElement).value;
+        mention.handleInput();
+        onInput?.(next);
     }
 
     /**
@@ -147,7 +154,7 @@
     const intake = useImageAttachments({
         getTextarea: () => textareaEl,
         getValue: () => value,
-        setValue: (v) => { value = v; },
+        setValue: (v) => { value = v; onInput?.(v); },
         held: () => attachments.length,
         addImages: (accepted) => { attachments = [...attachments, ...accepted]; },
         uploadFile: (file) => uploadTaskFile(projectId, taskId, file),
@@ -175,11 +182,6 @@
         onStop?.();
         setTimeout(() => focus(), 10);
     }
-
-    $effect(() => {
-        const _val = value;
-        onInput?.(_val);
-    });
 
     </script>
 
@@ -223,7 +225,7 @@
             rows="1"
             onkeydown={handleKeydown}
             onpaste={intake.handlePaste}
-            oninput={() => mention.handleInput()}
+            oninput={handleInput}
             onfocus={handleInputFocus}
             onblur={handleInputBlur}
         ></textarea>
