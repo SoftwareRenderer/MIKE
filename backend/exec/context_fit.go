@@ -73,14 +73,27 @@ func toolBatchTokens(messages []types.ChatMessage) int {
 	return 0
 }
 
-// requestSplit returns what a request costs, and what the same request costs without its newest run of tool
-// results. Both come from one pass, because a long conversation is measured on every LLM call.
-func requestSplit(messages []types.ChatMessage) (int, int) {
-	total := estimatePromptTokens(messages)
-	return total, total - toolBatchTokens(messages)
+// lastAssistantIndex is the boundary shared by reportedConversation and requestSplit.
+func lastAssistantIndex(messages []types.ChatMessage) int {
+	for i, message := range slices.Backward(messages) {
+		if message.Role == "assistant" {
+			return i
+		}
+	}
+	return -1
 }
 
-// conversationTokens is what a request would cost without its newest tool batch, which is also what the
+// requestSplit returns what a request costs, and what the same request costs without the tool batch appended
+// after its latest assistant row. A later text answer makes an older batch part of the conversation.
+func requestSplit(messages []types.ChatMessage) (int, int) {
+	total := estimatePromptTokens(messages)
+	if last := lastAssistantIndex(messages); last >= 0 {
+		return total, total - toolBatchTokens(messages[last:])
+	}
+	return total, total
+}
+
+// conversationTokens is what a request would cost without its unanswered tool batch, which is also what the
 // usage trigger measures.
 func conversationTokens(messages []types.ChatMessage) int {
 	_, history := requestSplit(messages)
@@ -104,13 +117,7 @@ func reportedConversation(lc *loopContext) int {
 	if counted <= 0 {
 		return 0
 	}
-	last := -1
-	for i, v := range slices.Backward(lc.messages) {
-		if v.Role == "assistant" {
-			last = i
-			break
-		}
-	}
+	last := lastAssistantIndex(lc.messages)
 	if last < 0 {
 		return 0
 	}
@@ -121,14 +128,21 @@ func reportedConversation(lc *loopContext) int {
 		}
 	}
 	appended := estimatePromptTokens(lc.messages[last:])
-	return counted + appended - toolBatchTokens(lc.messages)
+	return counted + appended - toolBatchTokens(lc.messages[last:])
 }
 
-// fitRequestToWindow returns the messages one LLM call is sent, made to fit the model's window: a
-// conversation already past the budget is summarized, otherwise the tool results that do not fit are trimmed.
-// An active hint may use the full reported window. Trimming affects only this copy, so each send starts
-// from the full conversation.
+// fitRequestToWindow returns the bounded copy, or nil when no copy can fit. The exec loop uses the
+// checked form so an unfitted request is never dialled.
 func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext, activeModel string) []types.ChatMessage {
+	messages, err := te.fitRequestToWindowChecked(setup, lc, activeModel)
+	if err != nil {
+		return nil
+	}
+	return messages
+}
+
+// fitRequestToWindowChecked reports errRequestDoesNotFit when the pinned rows cannot be bounded.
+func (te *TaskExecutor) fitRequestToWindowChecked(setup *taskExecSetup, lc *loopContext, activeModel string) ([]types.ChatMessage, error) {
 	if lc.manualCompaction != nil && lc.manualCompaction.ctx.Err() != nil {
 		te.summarize.retireCompactionHint(setup, lc)
 		lc.manualCompaction = nil
@@ -143,7 +157,7 @@ func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext
 	extra := max(reportedConversation(lc)-history, 0)
 	cause := classifyOverflow(estimated+extra, history+extra, budget)
 	if cause == causeFits || cause == causeUnknown {
-		return llmMessages
+		return llmMessages, nil
 	}
 	if cause == causeHistory {
 		answered, pending := compactionHintStatus(lc.messages, setup.task.ID)
@@ -170,7 +184,14 @@ func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext
 			"trimmed %s result to %d tokens, dropping %d, to fit a %d token budget",
 			r.toolName, r.keptTokens, r.droppedTokens, trimBudget)
 	}
-	return trimmed
+	if lc.contextWindow != nil {
+		bounded, err := boundRequest(trimmed, *lc.contextWindow-extra, setup.task.ID, estimateRequestMeasure)
+		if err != nil {
+			return nil, err
+		}
+		trimmed = bounded
+	}
+	return trimmed, nil
 }
 
 // minKeptTokens is the floor a trimmed tool result keeps, so the model still sees what the call returned.

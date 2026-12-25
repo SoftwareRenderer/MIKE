@@ -69,7 +69,14 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 	var lastPredictedN int         // track predicted tokens for real-time stats events
 
 	// Assemble LLM context, made to fit the window this model accepts.
-	llmMessages := te.fitRequestToWindow(setup, lc, activeModel)
+	llmMessages, err := te.fitRequestToWindowChecked(setup, lc, activeModel)
+	if err != nil {
+		callCancel()
+		te.gate.Release(gateURL)
+		logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf("context request could not be bounded: %v", err)
+		te.fail(setup.task, setup.projectID, err.Error(), "The conversation could not be bounded to the model's context window; no request was sent.", "context_window_exceeded")
+		return streamStopped
+	}
 
 	// Set status before the LLM call so the frontend picks up streaming tokens.
 	te.markTaskRunning(setup)

@@ -51,8 +51,12 @@ pkg/logging/logging.go:String
 pkg/logging/logging.go:Reset
 pkg/logging/logging.go:Lines
 pkg/procterm/procterm.go:ProcessGone
+backend/exec/context_fit.go:fitRequestToWindow
 "
 
+# backend/exec: fitRequestToWindow is the message-only compatibility wrapper read by the context-fit
+# gate tests; it observes the bounded request without requiring each test to handle the checked error.
+#
 # pkg/logging, one reason each. deadcode walks a call graph, so it cannot see three legitimate shapes:
 #   TestSink / setOutput   the log redirect a test captures through; reached only from _test.go.
 #   Write                  satisfies io.Writer - slog's handler calls it through the interface, which a

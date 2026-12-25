@@ -154,19 +154,44 @@ func contextTokensUsed(lc *loopContext) int {
 // summarizeContext produces the rolling summary and never modifies the messages slice. cut is what the
 // summary is written to say about where the work stopped — see summarizeCut.
 func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, taskID string, messages []types.ChatMessage, serverURL, modelName, previousSummary string, cut summarizeCut) (summarizeResult, error) {
-	chatHistory := formatChatHistory(buildLLMContext(messages), previousSummary != "")
-	systemPrompt, userPrompt, err := prompts.RenderSummarizePrompt(prompts.SummarizeData{
-		ChatHistory:     chatHistory,
-		PreviousSummary: previousSummary,
-		Interrupted:     cut == cutByContextLimit,
-	})
-	if err != nil {
-		return summarizeResult{}, fmt.Errorf("load summarize prompt: %w", err)
+	render := func(source []types.ChatMessage) ([]types.ChatMessage, error) {
+		chatHistory := formatChatHistory(buildLLMContext(source), previousSummary != "")
+		systemPrompt, userPrompt, err := prompts.RenderSummarizePrompt(prompts.SummarizeData{
+			ChatHistory:     chatHistory,
+			PreviousSummary: previousSummary,
+			Interrupted:     cut == cutByContextLimit,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("load summarize prompt: %w", err)
+		}
+		// Some chat templates reject a system-only request, so the content rides the user message.
+		return []types.ChatMessage{
+			{Role: "system", Content: systemPrompt},
+			{Role: "user", Content: userPrompt},
+		}, nil
 	}
-	// Some chat templates reject a system-only request, so the content rides the user message.
-	summarizeMessages := []types.ChatMessage{
-		{Role: "system", Content: systemPrompt},
-		{Role: "user", Content: userPrompt},
+
+	source := messages
+	var contextWindow *int
+	if s.configStore != nil {
+		contextWindow = s.configStore.ModelContextWindow(modelName, serverURL)
+	}
+	if contextWindow != nil && *contextWindow > 0 {
+		bounded, err := boundRequest(buildLLMContext(messages), *contextWindow, taskID, func(candidate []types.ChatMessage) (int, error) {
+			outbound, err := render(candidate)
+			if err != nil {
+				return 0, err
+			}
+			return estimatePromptTokens(outbound), nil
+		})
+		if err != nil {
+			return summarizeResult{}, err
+		}
+		source = bounded
+	}
+	summarizeMessages, err := render(source)
+	if err != nil {
+		return summarizeResult{}, err
 	}
 
 	// ReasoningEffort "" means reasoning on, not off.

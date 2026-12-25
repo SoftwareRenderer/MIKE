@@ -10,6 +10,9 @@ finds out, because the request was already made to fit.
 - **The request being sent is the thing measured.** That is what the provider counted for the conversation at
   its last call, plus every message appended since — a read appended after the last answer is exactly the
   bytes that overflow.
+- **A predicted overflow is bounded before the call.** The oldest complete turns are removed and the projected
+  request is measured again. A request that already fits is returned unchanged, including one between
+  `promptBudget` and the hard window.
 - **The provider's own count wins over a guess about it.** The estimate prices message text and tool call
   arguments by words and by bytes; the system prompt, the tool definitions and the provider's tokenizer are in
   no estimate. It decides only where a provider reports no usage.
@@ -18,8 +21,10 @@ finds out, because the request was already made to fit.
 - **A crossing is answered by its cause.** A conversation already over budget without its newest tool
   results is summarized; results that do not fit are trimmed. A summary drops everything older than the
   marker, so answering a batch overrun with one would delete the read the model just asked for.
-- **A tool message survives.** Every assistant `tool_call` keeps the tool message that answers it, because a
-  missing one is a malformed request, which is the failure this path exists to prevent.
+- **A retained tool call keeps its result.** Bounding removes a complete oldest turn rather than leaving half
+  a tool pair in the request.
+- **Pinned rows are not trim candidates.** System, summarization, advisory, compaction-hint and Proceed rows
+  remain in a bounded request.
 - **Trimming never reaches storage.** The stored tool row, the reviewer's card and the conversation in
   `loopContext` keep every byte. Only the copy a call is built from is cut, and it is re-derived per call: a
   conversation rebuilt from the database hands the full result back, and must be trimmed again.
@@ -51,12 +56,18 @@ cut is reported to the log with its `task_id` and the count dropped.
 since that call to what the provider counted. The room `trimToFit` is given shrinks by whatever the estimate
 could not see, because trimming against the estimate alone stops too late and reaches the provider over its
 limit anyway. A summarization newer than that answer prices nothing: it replaced the conversation the number
-described.
+described. `requestSplit` uses the same latest-assistant boundary, so a historical tool batch followed by a
+text answer remains part of the conversation count.
 
 While a compaction hint is active, the trim fallback uses the reported hard window rather than `promptBudget`.
 The 90% threshold still decides whether to arm or run compaction. A hint request between those limits is sent
 unchanged; tool results are trimmed only when the request exceeds the hard window. Once summarization is
 installed, the ordinary prompt budget applies again.
+
+`boundRequest` applies the final hard-window bound after tool-result trimming, and `summarizeContext` uses the
+same helper with a measure of the rendered summarization prompt. It measures before cutting, removes oldest
+complete turns first, and re-measures after each removal. If the pinned rows alone cannot fit, the checked fit
+returns `errRequestDoesNotFit`; the loop releases its gate and sends no request.
 
 A resumed run has made no call, so `conversationFromDB` carries over the count stored on the newest assistant
 row. Without it the first call of every resumed run is priced by estimate alone, which is how a task that
@@ -136,3 +147,6 @@ fails if the reproduction of the cut point goes missing from the read a resumed 
 `TestSummarizationRedatesNothingThatPredatesIt` if the rows a summarization interrupted get pulled below its
 marker. `TestRenderRecentContextDropsTheOldestTurnFirst` fails if the reproduction stops fitting the room it is
 given.
+
+`go test ./backend/exec/ -run 'TestHintProviderBoundary|TestSummarizeContextBoundsOversizedRequest|TestBoundRequest' -count=1`
+covers the exact provider boundary, rendered summarization input and controlled unfitted result.
