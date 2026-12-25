@@ -81,7 +81,7 @@ func (m *mergeOrchestrator) PushBranch(projectID, taskID string, task *types.Tas
 	// Read before the push: it asks whether the remote held the branch when this publish was asked for.
 	publishedBefore := m.remoteCarriesBranch(project, taskBranch)
 
-	out, err := m.runPush(projectID, project.Path, taskBranch)
+	out, err := m.runPush(project.Path, taskBranch)
 	if err != nil {
 		// The remote's own words are the diagnosis of a repository the person owns, so they stay with the
 		// refusal — bounded here, and in full in the log.
@@ -248,7 +248,7 @@ func (m *mergeOrchestrator) fetchBranch(project *types.Project, branch string) (
 
 // runPush publishes one branch under its own name. The refspec is written both ways so a branch created
 // here lands where the person will look for it, and never beside a name the remote chose for it.
-func (m *mergeOrchestrator) runPush(projectID, projectPath, taskBranch string) (string, error) {
+func (m *mergeOrchestrator) runPush(projectPath, taskBranch string) (string, error) {
 	ctx, cancel := detachedTimeout(m.detached, pushTimeout)
 	defer cancel()
 	cmd := git.CommandContext(ctx, "", "-C", projectPath, "push", "--end-of-options", git.RemoteName,

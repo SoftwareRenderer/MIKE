@@ -35,10 +35,10 @@ func isMergeInProgress(dir string) bool {
 	return err == nil
 }
 
-// GetConflictedFiles returns a deduplicated list of files with merge conflicts.
+// ConflictedFiles returns a deduplicated list of files with merge conflicts.
 // It uses git status --porcelain and falls back to git diff --diff-filter=U for
 // binary conflicts and renames. Lists are read with -z to preserve paths with non-ASCII characters.
-func GetConflictedFiles(dir string) []string {
+func ConflictedFiles(dir string) []string {
 	seen := make(map[string]struct{})
 	var files []string
 
@@ -86,10 +86,10 @@ func addUnique(files []string, seen map[string]struct{}, f string) []string {
 	return append(files, f)
 }
 
-// GetAllConflictsResolved reports whether every conflicted file is resolved. It uses
+// AllConflictsResolved reports whether every conflicted file is resolved. It uses
 // git diff --check MERGE_HEAD to detect markers. All files must be clean for a merge commit.
-func GetAllConflictsResolved(dir string) bool {
-	conflictedFiles := GetConflictedFiles(dir)
+func AllConflictsResolved(dir string) bool {
+	conflictedFiles := ConflictedFiles(dir)
 	if len(conflictedFiles) == 0 {
 		return true
 	}
@@ -127,11 +127,11 @@ func hasConflictMarkers(path string) bool {
 		strings.Contains(content, ">>>>>>>")
 }
 
-// GetResolvedConflictedFiles returns conflicted files to stage for the resolution commit.
+// ResolvedConflictedFiles returns conflicted files to stage for the resolution commit.
 // If any file still has conflict markers, it returns nil.
-func GetResolvedConflictedFiles(dir string) []string {
-	if GetAllConflictsResolved(dir) {
-		return GetConflictedFiles(dir)
+func ResolvedConflictedFiles(dir string) []string {
+	if AllConflictsResolved(dir) {
+		return ConflictedFiles(dir)
 	}
 	return nil
 }

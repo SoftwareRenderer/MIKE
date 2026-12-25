@@ -17,26 +17,26 @@ var toolSets = []struct {
 }{
 	{
 		mode:  "act",
-		offer: GetToolDefinitions,
+		offer: ToolDefinitions,
 		want: []string{types.ToolReadFile, types.ToolWriteFile, types.ToolEditFile, types.ToolBash,
 			types.ToolAskQuestion, types.ToolRequestReview},
 	},
 	{
 		mode:  "plan",
-		offer: GetPlanModeToolDefinitions,
+		offer: PlanModeToolDefinitions,
 		want: []string{types.ToolReadFile, types.ToolBash, types.ToolAskQuestion, types.ToolRequestReview,
 			types.ToolCreateTask, types.ToolViewTasks, types.ToolEditTask},
 	},
 	{
 		mode:  "explore",
-		offer: GetExploreModeToolDefinitions,
+		offer: ExploreModeToolDefinitions,
 		want: []string{types.ToolReadFile, types.ToolWriteFile, types.ToolEditFile, types.ToolBash,
 			types.ToolAskQuestion, types.ToolRequestReview, types.ToolCreateTask, types.ToolViewTasks,
 			types.ToolEditTask},
 	},
 	{
 		mode:  "lsp",
-		offer: GetLSPToolDefinitions,
+		offer: LSPToolDefinitions,
 		want:  []string{types.ToolLSPReferences, types.ToolLSPDefinition, types.ToolLSPHover, types.ToolLSPRename},
 	},
 }

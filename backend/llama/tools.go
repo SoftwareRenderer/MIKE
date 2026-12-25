@@ -20,9 +20,9 @@ var toolDisplayNames = map[string]string{
 	types.ToolLSPRename:     "LSP Rename",
 }
 
-// GetToolDisplayName is the short label a tool call is shown under; a tool the map does not name keeps
+// ToolDisplayName is the short label a tool call is shown under; a tool the map does not name keeps
 // its own name.
-func GetToolDisplayName(toolName string) string {
+func ToolDisplayName(toolName string) string {
 	if name, ok := toolDisplayNames[toolName]; ok {
 		return name
 	}
@@ -96,7 +96,7 @@ type editTaskProps struct {
 // --- Shared tool definitions ---
 
 // newTool builds one tool definition from its parameter struct. The order of that struct's fields is the
-// order the LLM sees the parameters in. A tool's UI label is not here: GetToolDisplayName answers it, so
+// order the LLM sees the parameters in. A tool's UI label is not here: ToolDisplayName answers it, so
 // the definition the model is offered carries nothing a provider would only ignore.
 func newTool[P any](name, description string, props P, required []string) types.ChatTool {
 	return types.ChatTool{
@@ -241,8 +241,8 @@ var toolLSPRename = newTool(types.ToolLSPRename,
 	},
 	[]string{"path", "symbol", "new_name"})
 
-// GetLSPToolDefinitions returns the LSP tools provided by an installed LSP extension.
-func GetLSPToolDefinitions() []types.ChatTool {
+// LSPToolDefinitions returns the LSP tools provided by an installed LSP extension.
+func LSPToolDefinitions() []types.ChatTool {
 	return []types.ChatTool{
 		toolLSPReferences,
 		toolLSPDefinition,
@@ -286,8 +286,8 @@ var toolEditTask = newTool(types.ToolEditTask,
 
 // --- Mode-specific tool sets ---
 
-// GetPlanModeToolDefinitions returns the restricted set of tools available in plan mode.
-func GetPlanModeToolDefinitions() []types.ChatTool {
+// PlanModeToolDefinitions returns the restricted set of tools available in plan mode.
+func PlanModeToolDefinitions() []types.ChatTool {
 	return []types.ChatTool{
 		toolReadFile,
 		toolBashReadOnly,
@@ -299,8 +299,8 @@ func GetPlanModeToolDefinitions() []types.ChatTool {
 	}
 }
 
-// GetExploreModeToolDefinitions returns the extended set of tools available in explore mode.
-func GetExploreModeToolDefinitions() []types.ChatTool {
+// ExploreModeToolDefinitions returns the extended set of tools available in explore mode.
+func ExploreModeToolDefinitions() []types.ChatTool {
 	return []types.ChatTool{
 		toolReadFile,
 		toolWriteFile,
@@ -314,8 +314,8 @@ func GetExploreModeToolDefinitions() []types.ChatTool {
 	}
 }
 
-// GetToolDefinitions is the tool set a turn is offered.
-func GetToolDefinitions() []types.ChatTool {
+// ToolDefinitions is the tool set a turn is offered.
+func ToolDefinitions() []types.ChatTool {
 	return []types.ChatTool{
 		toolReadFile,
 		toolWriteFile,

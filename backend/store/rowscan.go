@@ -58,6 +58,16 @@ func scanColumn[T any](rows *sql.Rows) ([]T, error) {
 	})
 }
 
+// query reads every row matched by `WHERE <where>` (which may carry its own ORDER BY) into values
+// scanned by scan. Callers must hold s.mu.
+func (s *Store) query[T any](columns, table, where string, scan func(scanner, *T) error, args ...any) ([]T, error) {
+	rows, err := s.db.Query(`SELECT `+columns+` FROM `+table+` WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	return scanRows(rows, scanInto(scan))
+}
+
 // queryColumn runs a single-column string query and collects its rows. These are the ID and name
 // lists the worktree and branch GC asks for, and the read takes the same lock as any other.
 func (s *Store) queryColumn(query string, args ...any) ([]string, error) {

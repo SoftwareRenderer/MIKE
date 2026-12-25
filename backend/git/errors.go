@@ -66,18 +66,24 @@ var gitNamesNothingMarkers = []string{
 	"unknown revision",
 }
 
-// GitNamesNothing reports whether git's failure output says the name it was handed resolves to nothing.
-// A caller deciding between "this branch is gone" and "git would not read this repository" asks this
-// first: read as a missing branch, a refusal skips the work and reports success, so the task is marked
-// done holding nothing on the target branch.
-func GitNamesNothing(out string) bool {
+// matchesMarkers reports whether git's output carries one of the wordings in markers, case-insensitively.
+// Each marker list above holds only wordings measured against the git this repo runs with.
+func matchesMarkers(out string, markers []string) bool {
 	lowered := strings.ToLower(out)
-	for _, marker := range gitNamesNothingMarkers {
+	for _, marker := range markers {
 		if strings.Contains(lowered, marker) {
 			return true
 		}
 	}
 	return false
+}
+
+// GitNamesNothing reports whether git's failure output says the name it was handed resolves to nothing.
+// A caller deciding between "this branch is gone" and "git would not read this repository" asks this
+// first: read as a missing branch, a refusal skips the work and reports success, so the task is marked
+// done holding nothing on the target branch.
+func GitNamesNothing(out string) bool {
+	return matchesMarkers(out, gitNamesNothingMarkers)
 }
 
 // gitHeldByWorktreeMarkers are git's wordings for a branch another checkout holds. Measured: git 2.43
@@ -91,13 +97,7 @@ var gitHeldByWorktreeMarkers = []string{
 // gitSaysHeldByWorktree reports whether git refused because the branch stands in another checkout —
 // the one refusal shape that has a holder to look up.
 func gitSaysHeldByWorktree(out string) bool {
-	lowered := strings.ToLower(out)
-	for _, marker := range gitHeldByWorktreeMarkers {
-		if strings.Contains(lowered, marker) {
-			return true
-		}
-	}
-	return false
+	return matchesMarkers(out, gitHeldByWorktreeMarkers)
 }
 
 // gitNoSuchRefMarkers are git's wordings for a name the remote does not have, measured on git 2.43. A remote
@@ -110,13 +110,7 @@ var gitNoSuchRefMarkers = []string{
 // GitSaysNoSuchRef reports whether git refused a fetch because the remote holds no such branch, rather than
 // failing to answer at all.
 func GitSaysNoSuchRef(out string) bool {
-	lowered := strings.ToLower(out)
-	for _, marker := range gitNoSuchRefMarkers {
-		if strings.Contains(lowered, marker) {
-			return true
-		}
-	}
-	return false
+	return matchesMarkers(out, gitNoSuchRefMarkers)
 }
 
 // WorktreeCreateError is a task's worktree, or the branch that goes on it, that git would not make. It

@@ -170,17 +170,7 @@ func (s *Store) queryTask(where string, args ...any) (*types.Task, error) {
 func (s *Store) TasksByProject(projectID string) ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.queryTasks(`project_id = ? ORDER BY created_at DESC, rowid DESC`, projectID)
-}
-
-// queryTasks reads every task matched by `WHERE <where>` (which may carry its own
-// ORDER BY). Callers must hold s.mu.
-func (s *Store) queryTasks(where string, args ...any) ([]types.Task, error) {
-	rows, err := s.db.Query(`SELECT `+taskColumns+` FROM tasks WHERE `+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	return scanRows(rows, scanInto(scanTask))
+	return s.query(taskColumns, "tasks", `project_id = ? ORDER BY created_at DESC, rowid DESC`, scanTask, projectID)
 }
 
 // InFlightTasks returns all tasks whose execution state indicates an
@@ -189,7 +179,7 @@ func (s *Store) queryTasks(where string, args ...any) ([]types.Task, error) {
 func (s *Store) InFlightTasks() ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.queryTasks(`execution_state IN ('running', 'pulling_image')`)
+	return s.query(taskColumns, "tasks", `execution_state IN ('running', 'pulling_image')`, scanTask)
 }
 
 // PendingIdleTasks returns the tasks shown as "In Progress + Pending". Nothing may rest
@@ -198,7 +188,7 @@ func (s *Store) InFlightTasks() ([]types.Task, error) {
 func (s *Store) PendingIdleTasks() ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.queryTasks(`status = 'in_progress' AND execution_state = 'idle' ORDER BY updated_at ASC`)
+	return s.query(taskColumns, "tasks", `status = 'in_progress' AND execution_state = 'idle' ORDER BY updated_at ASC`, scanTask)
 }
 
 // UpdateTaskSessionCost writes only session_cost, so a run's bookkeeping cannot clobber the task's status
@@ -283,7 +273,7 @@ func (s *Store) RunningSandboxedTasks() ([]types.Task, error) {
 func (s *Store) MemorySupervisorPausedTasks() ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.queryTasks(`memory_supervisor_paused = 1 AND status = 'in_progress' AND execution_state = 'paused' ORDER BY sandbox_memory_peak_mb ASC`)
+	return s.query(taskColumns, "tasks", `memory_supervisor_paused = 1 AND status = 'in_progress' AND execution_state = 'paused' ORDER BY sandbox_memory_peak_mb ASC`, scanTask)
 }
 
 // inFlightStates are the execution_state values that mean a run is live: types.ExecutionState.InFlight
@@ -598,7 +588,7 @@ func (s *Store) AllTaskBranches() ([]string, error) {
 func (s *Store) Children(taskID string) ([]types.Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.queryTasks(`parent_task_id = ? ORDER BY created_at DESC, rowid DESC`, taskID)
+	return s.query(taskColumns, "tasks", `parent_task_id = ? ORDER BY created_at DESC, rowid DESC`, scanTask, taskID)
 }
 
 // ParentTaskIDs returns the task IDs that have at least one child. A caller uses it to skip the

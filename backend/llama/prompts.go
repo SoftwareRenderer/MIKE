@@ -48,11 +48,11 @@ func BuildSystemPrompt(worktreePath, cwd, summary string, skillRoots []prompts.S
 	var tools []types.ChatTool
 	switch operatingMode {
 	case types.ModePlan:
-		tools = GetPlanModeToolDefinitions()
+		tools = PlanModeToolDefinitions()
 	case types.ModeExplore:
-		tools = GetExploreModeToolDefinitions()
+		tools = ExploreModeToolDefinitions()
 	default:
-		tools = GetToolDefinitions()
+		tools = ToolDefinitions()
 	}
 	toolInfos := make([]prompts.ToolInfo, len(tools))
 	for i, t := range tools {

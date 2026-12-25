@@ -74,7 +74,7 @@ func newResolvedConflictFixture(t *testing.T, taskID, branch string) resolvedCon
 	if !isMergeInProgress(wtPath) {
 		t.Fatal("fixture: the task worktree should be mid-merge with conflicts")
 	}
-	if got := GetConflictedFiles(wtPath); len(got) != 2 {
+	if got := ConflictedFiles(wtPath); len(got) != 2 {
 		t.Fatalf("fixture: two files should be conflicted, got %v", got)
 	}
 
@@ -205,11 +205,11 @@ func newSyncConflictFixture(t *testing.T, taskID, branch string, autoMerge bool)
 	return syncConflict{te: te, repoDir: repoDir, projectID: projectID, taskID: taskID, wtPath: wtPath}
 }
 
-// TestGetResolvedConflictedFiles_WaitsForEveryConflict: git will not make the merge commit until
+// TestResolvedConflictedFiles_WaitsForEveryConflict: git will not make the merge commit until
 // every conflicted file is clean, so a resolution that leaves markers anywhere — in the only
 // conflicted file, or in one of several — reports nothing to stage. Committing a half-resolved
 // file would put conflict markers on the branch.
-func TestGetResolvedConflictedFiles_WaitsForEveryConflict(t *testing.T) {
+func TestResolvedConflictedFiles_WaitsForEveryConflict(t *testing.T) {
 	t.Parallel()
 	const markers = "<<<<<<< HEAD\ntask version\n=======\nmaster version\n>>>>>>> master\n"
 
@@ -236,11 +236,11 @@ func TestGetResolvedConflictedFiles_WaitsForEveryConflict(t *testing.T) {
 			fx := newResolvedConflictFixture(t, "unresolved-task", "task/unresolved")
 			tc.resolve(t, fx.wtPath)
 
-			if got := GetResolvedConflictedFiles(fx.wtPath); len(got) != 0 {
-				t.Errorf("GetResolvedConflictedFiles = %v, want nothing to stage", got)
+			if got := ResolvedConflictedFiles(fx.wtPath); len(got) != 0 {
+				t.Errorf("ResolvedConflictedFiles = %v, want nothing to stage", got)
 			}
-			if GetAllConflictsResolved(fx.wtPath) {
-				t.Error("GetAllConflictsResolved reported a clean tree while markers remain")
+			if AllConflictsResolved(fx.wtPath) {
+				t.Error("AllConflictsResolved reported a clean tree while markers remain")
 			}
 			if !isMergeInProgress(fx.wtPath) {
 				t.Error("the merge was abandoned although the resolution is not over")

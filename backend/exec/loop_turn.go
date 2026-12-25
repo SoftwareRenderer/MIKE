@@ -397,7 +397,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 			setup.task = res.task
 			if setup.task.HasMergeConflict {
 				// Still conflicted — hand the model the instructions and continue
-				te.prepareMergeConflictTurn(setup, lc, GetConflictedFiles(setup.worktreePath))
+				te.prepareMergeConflictTurn(setup, lc, ConflictedFiles(setup.worktreePath))
 				return turnNextLLMCall
 			}
 			if res.finishesTask() {
@@ -430,7 +430,7 @@ func (te *TaskExecutor) settleReviewTurn(setup *taskExecSetup, lc *loopContext, 
 		mergeErr := te.merge.CommitAndMerge(setup.projectID, setup.task.ID, setup.worktreePath, commitMsg, setup.task.AutoMerge)
 		setup.task, _ = te.store.TaskByID(setup.task.ID)
 		if setup.task.HasMergeConflict {
-			te.prepareMergeConflictTurn(setup, lc, GetResolvedConflictedFiles(setup.worktreePath))
+			te.prepareMergeConflictTurn(setup, lc, ResolvedConflictedFiles(setup.worktreePath))
 			return turnNextLLMCall
 		}
 		if !MergedDelivered(mergeErr) {

@@ -13,6 +13,6 @@ type DiskUsage struct {
 var errNoDiskUsage = errors.New("fsutil: filesystem usage is not measured on this platform")
 
 // DiskUsageFor always refuses: no portable reading on this platform.
-func DiskUsageFor(path string) (DiskUsage, error) {
+func DiskUsageFor(_ string) (DiskUsage, error) {
 	return DiskUsage{}, errNoDiskUsage
 }

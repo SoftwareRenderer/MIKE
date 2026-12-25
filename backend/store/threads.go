@@ -49,21 +49,11 @@ func scanTaskThread(s scanner, th *types.TaskThread) error {
 	return nil
 }
 
-// queryThreads reads every thread matching a `WHERE <where>` clause. Callers must
-// hold s.mu.
-func (s *Store) queryThreads(where string, args ...any) ([]types.TaskThread, error) {
-	rows, err := s.db.Query(`SELECT `+threadColumns+` FROM task_threads WHERE `+where, args...)
-	if err != nil {
-		return nil, err
-	}
-	return scanRows(rows, scanInto(scanTaskThread))
-}
-
 // ThreadsByTask returns all threads for a task ordered by creation time.
 func (s *Store) ThreadsByTask(taskID string) ([]types.TaskThread, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.queryThreads(`task_id = ? ORDER BY created_at ASC`, taskID)
+	return s.query(threadColumns, "task_threads", `task_id = ? ORDER BY created_at ASC`, scanTaskThread, taskID)
 }
 
 // NewThreadID mints a thread ID for a caller that must name a git branch by it before the row exists.
@@ -196,7 +186,7 @@ func (s *Store) activateThreadLocked(db execer, taskID, threadID string) error {
 func (s *Store) ThreadsByCheckpointMessageID(messageID string) ([]types.TaskThread, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.queryThreads(`checkpoint_message_id = ?`, messageID)
+	return s.query(threadColumns, "task_threads", `checkpoint_message_id = ?`, scanTaskThread, messageID)
 }
 
 // DeleteThread removes a thread from the database.
@@ -233,7 +223,7 @@ func (s *Store) UpdateThreadWorktreeStashHash(threadID, hash string) error {
 func (s *Store) ThreadsByCheckpointMessageTime(messageTime string) ([]types.TaskThread, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.queryThreads(`checkpoint_message_time = ?`, messageTime)
+	return s.query(threadColumns, "task_threads", `checkpoint_message_time = ?`, scanTaskThread, messageTime)
 }
 
 // CopiedCheckpoint is a checkpoint the fork inherited: MessageID is the fork's new row, CommitHash the
