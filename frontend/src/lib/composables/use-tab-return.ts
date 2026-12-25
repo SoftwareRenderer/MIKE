@@ -53,7 +53,7 @@ export function createTabReturn(opts: TabReturnOptions): TabReturn {
         if (e.persisted) fire('pageshow');
     };
 
-    window.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('focus', onFocus);
     window.addEventListener('pageshow', onPageShow);
     // Chrome sends `resume` at `document`, where it stops. No other engine sends it, which is what
@@ -65,7 +65,7 @@ export function createTabReturn(opts: TabReturnOptions): TabReturn {
     return {
         destroy() {
             destroyed = true;
-            window.removeEventListener('visibilitychange', onVisibility);
+            document.removeEventListener('visibilitychange', onVisibility);
             window.removeEventListener('focus', onFocus);
             window.removeEventListener('pageshow', onPageShow);
             document.removeEventListener('resume', onResume);
