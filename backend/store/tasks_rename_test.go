@@ -41,6 +41,74 @@ func TestSetTaskBranchName(t *testing.T) {
 	}
 }
 
+func TestUpdateTaskPreservingBranch(t *testing.T) {
+	s := testStoreWithTask(t, "proj-1", "task-1")
+	if set, err := s.SetTaskBranchIfEmpty("task-1", "proj-1", "task/old-name"); err != nil || !set {
+		t.Fatalf("seed branch: set=%v err=%v", set, err)
+	}
+	stale, err := s.Task("proj-1", "task-1")
+	if err != nil {
+		t.Fatalf("read task: %v", err)
+	}
+	moved, err := s.RenameTaskBranch("proj-1", "task-1", "task/old-name", "task/new-name")
+	if err != nil || !moved {
+		t.Fatalf("rename = (%v, %v), want (true, nil)", moved, err)
+	}
+	stale.Title = "an executor update from before the rename"
+	if err := s.UpdateTaskPreservingBranch(stale); err != nil {
+		t.Fatalf("write stale copy: %v", err)
+	}
+	got, err := s.Task("proj-1", "task-1")
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	if got.Branch != "task/new-name" || stale.Branch != "task/new-name" {
+		t.Errorf("branch after preserving write = stored %q, copy %q; want task/new-name", got.Branch, stale.Branch)
+	}
+}
+
+func TestTaskBranchRenamed(t *testing.T) {
+	s := testStoreWithTask(t, "proj-1", "task-1")
+	if set, err := s.SetTaskBranchIfEmpty("task-1", "proj-1", "task/old-name"); err != nil || !set {
+		t.Fatalf("seed branch: set=%v err=%v", set, err)
+	}
+	for _, rename := range [][2]string{{"task/old-name", "task/middle-name"}, {"task/middle-name", "task/new-name"}} {
+		moved, err := s.RenameTaskBranch("proj-1", "task-1", rename[0], rename[1])
+		if err != nil || !moved {
+			t.Fatalf("rename %s -> %s = (%v, %v)", rename[0], rename[1], moved, err)
+		}
+	}
+	related, history, err := s.TaskBranchRenamed("proj-1", "task-1", "task/old-name", "task/new-name")
+	if err != nil || !related || !history {
+		t.Errorf("old -> new = (related=%v, history=%v, err=%v), want (true, true, nil)", related, history, err)
+	}
+	related, history, err = s.TaskBranchRenamed("proj-1", "task-1", "task/unrelated", "task/new-name")
+	if err != nil || related || !history {
+		t.Errorf("unrelated -> new = (related=%v, history=%v, err=%v), want (false, true, nil)", related, history, err)
+	}
+}
+
+func TestRenameTaskBranchRepairsEmptyMain(t *testing.T) {
+	s := testStoreWithTask(t, "proj-1", "task-1")
+	if set, err := s.SetTaskBranchIfEmpty("task-1", "proj-1", "task/old-name"); err != nil || !set {
+		t.Fatalf("seed branch: set=%v err=%v", set, err)
+	}
+	if err := s.CreateThread(&types.TaskThread{TaskID: "task-1", Name: "Main", GitBranch: ""}); err != nil {
+		t.Fatalf("create empty Main thread: %v", err)
+	}
+	moved, err := s.RenameTaskBranch("proj-1", "task-1", "task/old-name", "task/new-name")
+	if err != nil || !moved {
+		t.Fatalf("rename = (%v, %v), want (true, nil)", moved, err)
+	}
+	threads, err := s.ThreadsByTask("task-1")
+	if err != nil || len(threads) != 1 {
+		t.Fatalf("get threads: %v (n=%d)", err, len(threads))
+	}
+	if threads[0].GitBranch != "task/new-name" {
+		t.Errorf("empty Main branch = %q, want task/new-name", threads[0].GitBranch)
+	}
+}
+
 // TestRenameTaskBranch pins the pair of rows one rename moves. Both hold the branch name, and the sweep
 // keeps the branches the rows name — so a rename that landed one row without the other is a live branch
 // the sweep deletes.

@@ -64,6 +64,8 @@ Each view determines if it is "behind" by asking the server for a sync digest (`
 - **Chat**: Compares the current `revision` with the server. If the server has moved, it refetches the newest message window.
 - **Row**: A view that reads the task row writes the answer back with `updateTaskAndSelection`, not
   `updateTaskInBoard`. The open detail reads its props from `selectedTask`, which only the former updates.
+  The digest carries `branch` beside `branch_tip`; a branch change invalidates the held row even when a rename
+  happened while the socket was away. Test: `frontend/src/lib/utils/__tests__/task-sync.unit.ts`.
 - **Thread**: When the digest names a thread the switcher is not showing, re-read the thread list before the
   rows: the window route answers for whichever thread is current.
 - **Diff**: Refreshes the manifest and re-evaluates if the base commit has moved.

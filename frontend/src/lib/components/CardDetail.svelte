@@ -740,6 +740,7 @@
             status: task.status,
             executionState: task.execution_state,
             updatedAt: task.updated_at,
+            branch: task.branch ?? '',
             branchTip: task.branch_tip ?? '',
             summarizing: task.summarizing,
             mergeConflict: task.has_merge_conflict,

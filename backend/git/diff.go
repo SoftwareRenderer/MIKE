@@ -915,6 +915,7 @@ func (wm *WorktreeManager) TaskDiffBaseline(task *types.Task) string {
 	if wm == nil || wm.store == nil || task == nil {
 		return ""
 	}
+	wm.refreshTaskBranch(task.ProjectID, task)
 	projectPath, originBranch := "", ""
 	if project, err := wm.store.Project(task.ProjectID); err == nil && project != nil {
 		projectPath, originBranch = project.Path, project.OriginBranch

@@ -648,7 +648,7 @@ func (s *Server) refuseUnsavedWork(w http.ResponseWriter, projectID string, task
 		message += "; the task was stopped to save its work and did not restart"
 		task.ExecutionState = types.ExecStateIdle
 		task.UpdatedAt = time.Now().UTC()
-		if err := s.store.UpdateTask(task); err != nil {
+		if err := s.store.UpdateTaskPreservingBranch(task); err != nil {
 			logging.For(logging.Thread).With(logging.TaskID, task.ID).Warnf("refused to %s and could not record the stop: %v", done, err)
 		}
 		s.appStreamMgr.BroadcastTaskUpdated(projectID, task)

@@ -76,22 +76,36 @@ func (te *TaskExecutor) failSandboxRecreate(setup *taskExecSetup, output, userMe
 	te.fail(setup.task, setup.projectID, output, userMessage, code)
 }
 
-// storeTask writes a task back to the store. The stored title, its mark and TitleGenerating win over
-// this copy. It cannot be used to start a run.
+// storeTask writes an executor copy without overwriting newer title or branch fields.
 func (te *TaskExecutor) storeTask(task *types.Task, projectID string) error {
-	return te.storeTaskWith(task, projectID, false)
+	return te.storeTaskWith(task, projectID, false, true)
+}
+
+// storeTaskBranch writes intentional branch changes.
+func (te *TaskExecutor) storeTaskBranch(task *types.Task, projectID string) error {
+	return te.storeTaskWith(task, projectID, false, false)
 }
 
 // storeTaskClaiming is storeTask for the caller that owns the run; may set the execution state.
 func (te *TaskExecutor) storeTaskClaiming(task *types.Task, projectID string) error {
-	return te.storeTaskWith(task, projectID, true)
+	return te.storeTaskWith(task, projectID, true, true)
 }
 
-func (te *TaskExecutor) storeTaskWith(task *types.Task, projectID string, claim bool) error {
+func (te *TaskExecutor) storeTaskBranchClaiming(task *types.Task, projectID string) error {
+	return te.storeTaskWith(task, projectID, true, false)
+}
+
+func (te *TaskExecutor) storeTaskWith(task *types.Task, projectID string, claim, preserveBranch bool) error {
 	if cur, err := te.store.Task(projectID, task.ID); err == nil {
 		task.Title = cur.Title
 		task.TitleLLM = cur.TitleLLM
 		task.TitleGenerating = cur.TitleGenerating
+	}
+	if preserveBranch {
+		if claim {
+			return te.store.UpdateTaskClaimingExecutionPreservingBranch(task)
+		}
+		return te.store.UpdateTaskPreservingBranch(task)
 	}
 	if claim {
 		return te.store.UpdateTaskClaimingExecution(task)

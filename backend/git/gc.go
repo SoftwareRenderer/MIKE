@@ -261,7 +261,7 @@ func (wm *WorktreeManager) PruneOrphanedBranches(projectID string) int {
 }
 
 // taskBranchKeepSet returns live task branch names for exact and collision-tail matching.
-// GC must not infer ownership from the ambiguous result of TaskBranchSlugPrefix().
+// GC must use exact names and validated collision tails, not an ambiguous slug parse.
 func taskBranchKeepSet(store *store.Store, projectID string) map[string]bool {
 	set := make(map[string]bool)
 	tasks, err := store.TasksByProject(projectID)

@@ -35,6 +35,7 @@ type doneDiffResponse struct {
 // when it is missing or outdated. It returns (nil, nil) when the task has no canonical diff: no branch, or
 // an empty diff. A caller that gets an error falls back to the legacy path.
 func MaterializeDoneTaskDiff(st *store.Store, wm *git.WorktreeManager, projectID string, task *types.Task) (*DoneTaskDiff, error) {
+	_, _, _, _ = st.ReloadTaskBranchCopy(projectID, task.ID, task)
 	if task.Branch == "" {
 		return nil, nil
 	}

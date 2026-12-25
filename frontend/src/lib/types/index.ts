@@ -604,6 +604,7 @@ export interface TaskSyncDigest {
     execution_state: string;
     summarizing: boolean;
     has_merge_conflict: boolean;
+    branch: string;
     branch_tip?: string;
     updated_at: string;
     /** The conversation this task is on; a switch replaces a screen's whole window. */

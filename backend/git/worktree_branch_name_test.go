@@ -88,8 +88,8 @@ func TestCreateTaskWorktreeTailsOnlyANameAnotherTaskHolds(t *testing.T) {
 		t.Errorf("task-b's branch %q is not base-plus-tail", branchB)
 	}
 	tail := strings.TrimPrefix(branchB, base+"-")
-	if types.TaskBranchSlugPrefix(base+"-"+tail) != base+"-" || len(tail) != types.TaskBranchSuffixLen {
-		t.Errorf("task-b's tail %q is not the %d characters the parser reads", tail, types.TaskBranchSuffixLen)
+	if !types.TaskBranchMatchesBase(branchB, base) || !types.IsValidTaskBranchTail(tail) || len(tail) != types.TaskBranchSuffixLen {
+		t.Errorf("task-b's branch %q does not have a valid %d-character tail", branchB, types.TaskBranchSuffixLen)
 	}
 	if got := tip(t, f.RepoDir, base); got != theirWork {
 		t.Errorf("task-a's branch was reset from %.12s to %.12s — its work is gone", theirWork, got)

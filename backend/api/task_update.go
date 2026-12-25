@@ -111,6 +111,8 @@ func (u *taskUpdateRequest) apply(task *types.Task) (operatingModeChanged bool, 
 	}
 	if u.Branch != nil {
 		task.Branch = *u.Branch
+		// An explicit branch choice clears the pending model name.
+		task.BranchName = ""
 	}
 	if u.BaseRef != nil {
 		task.BaseRef = *u.BaseRef

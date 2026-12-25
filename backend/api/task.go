@@ -375,8 +375,15 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 		types.ClearSubtaskBaseBranch(task)
 		task.UpdatedAt = time.Now()
 		types.EnforceAutoMergePrerequisite(task)
-		if err := h.store.UpdateTask(task); err != nil {
-			httputil.Fail(w, err, "update task", "task not found")
+		var updateErr error
+		if req.Branch == nil {
+			// A partial update without branch preserves the current row.
+			updateErr = h.store.UpdateTaskPreservingBranch(task)
+		} else {
+			updateErr = h.store.UpdateTaskBranch(task)
+		}
+		if updateErr != nil {
+			httputil.Fail(w, updateErr, "update task", "task not found")
 			return
 		}
 		if task.SubtasksAutoMerge != originalSubtasksAutoMerge {
@@ -569,7 +576,7 @@ func (h *TaskHandler) HandleMove(w http.ResponseWriter, r *http.Request) {
 			task = reloaded
 		}
 	}
-	if err := h.store.UpdateTask(task); err != nil {
+	if err := h.store.UpdateTaskPreservingBranch(task); err != nil {
 		httputil.Fail(w, err, "update task", "task not found")
 		return
 	}
@@ -622,7 +629,7 @@ func (h *TaskHandler) eachDescendant(taskID string, order descendantOrder, mutat
 		if !mutate(d) {
 			continue
 		}
-		if err := h.store.UpdateTask(d); err != nil {
+		if err := h.store.UpdateTaskPreservingBranch(d); err != nil {
 			logging.For(logging.Merge).Warnf("failed to update descendant %s: %v", d.ID, err)
 		} else {
 			h.boardStreamMgr.BroadcastTaskUpdated(d.ProjectID, d)
@@ -824,7 +831,7 @@ func (h *TaskHandler) handConflictToAgent(w http.ResponseWriter, projectID, task
 	// badge stale and the resolver running either way.
 	task.Status = types.StatusInProgress
 	task.UpdatedAt = time.Now()
-	if err := h.store.UpdateTask(task); err != nil {
+	if err := h.store.UpdateTaskPreservingBranch(task); err != nil {
 		logging.For(logging.Merge).With(logging.TaskID, taskID).Warnf("row did not move to In Progress: %v", err)
 	}
 
@@ -845,8 +852,7 @@ func (h *TaskHandler) handConflictToAgent(w http.ResponseWriter, projectID, task
 func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("projectID")
 	taskID := r.PathValue("taskID")
-	task, ok := resolveTaskWithWorktree(w, r, h.store, h.worktreeMgr)
-	if !ok {
+	if _, ok := resolveTaskWithWorktree(w, r, h.store, h.worktreeMgr); !ok {
 		return
 	}
 
@@ -877,6 +883,13 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 		httputil.Fail(w, r.Context().Err(), "commit and done", "task not found")
 		return
 	}
+	// Reload after the worktree wait so commit and merge use the current branch.
+	currentTask, reloadOK := h.reloadTask(w, projectID, taskID)
+	if !reloadOK {
+		unlockWorktree()
+		return
+	}
+	task := currentTask
 	// Released by hand below: the merge takes the project's merge lock, and the git-family order lets it go
 	// only after this one.
 	_, wtErr := h.worktreeMgr.GitRunInWorktreeOutput(taskID, "diff", "--stat")
@@ -1002,7 +1015,7 @@ func (h *TaskHandler) HandleCommitAndDone(w http.ResponseWriter, r *http.Request
 	task.Status = types.StatusDone
 	task.ExecutionState = types.ExecStateCompleted
 	task.UpdatedAt = time.Now()
-	if err := h.store.UpdateTask(task); err != nil {
+	if err := h.store.UpdateTaskPreservingBranch(task); err != nil {
 		httputil.Fail(w, err, "update task", "task not found")
 		return
 	}
@@ -1256,7 +1269,7 @@ func (h *TaskHandler) respondScheduleOutcome(w http.ResponseWriter, projectID, t
 func (h *TaskHandler) markRowInProgress(w http.ResponseWriter, projectID string, task *types.Task) bool {
 	task.Status = types.StatusInProgress
 	task.UpdatedAt = time.Now().UTC()
-	if err := h.store.UpdateTask(task); err != nil {
+	if err := h.store.UpdateTaskPreservingBranch(task); err != nil {
 		httputil.Fail(w, err, "update task", "task not found")
 		return false
 	}
@@ -1274,7 +1287,7 @@ func (h *TaskHandler) revertUnstartedRow(projectID, taskID string, from types.St
 	}
 	task.Status = from
 	task.UpdatedAt = time.Now().UTC()
-	if err := h.store.UpdateTask(task); err != nil {
+	if err := h.store.UpdateTaskPreservingBranch(task); err != nil {
 		logging.For(logging.Startup).With(logging.TaskID, taskID).Warnf("row not returned to %s: %v", from, err)
 		return
 	}

@@ -309,6 +309,17 @@ func TestHandleBranchesNamesTheWorktreeHoldingEachRef(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create task: %v", err)
 	}
+	if err := s.CreateTask(&types.Task{
+		ID: "branches-thread-row", ProjectID: "branches-holder-proj", Title: "thread", Status: types.StatusBacklog,
+	}); err != nil {
+		t.Fatalf("create thread-owning task: %v", err)
+	}
+	if err := s.CreateThread(&types.TaskThread{
+		TaskID: "branches-thread-row", Name: "Main", GitBranch: "task/thread-held",
+	}); err != nil {
+		t.Fatalf("create Main thread: %v", err)
+	}
+	testgit.Git(t, projPath, "branch", "task/thread-held")
 	testgit.Git(t, projPath, "worktree", "add", "-q", "-b", "task/keep-this-one", filepath.Join(t.TempDir(), "held"), "HEAD")
 	// This ref is held by a worktree with no task row behind it.
 	testgit.Git(t, projPath, "worktree", "add", "-q", "-b", "unclaimed", filepath.Join(t.TempDir(), "mine"), "HEAD")
@@ -349,6 +360,9 @@ func TestHandleBranchesNamesTheWorktreeHoldingEachRef(t *testing.T) {
 	}
 	if taskOf["task/keep-this-one"] != "branches-task-row" {
 		t.Errorf("a held task branch naming no task is a row with nothing to open; got %q", taskOf["task/keep-this-one"])
+	}
+	if taskOf["task/thread-held"] != "branches-thread-row" {
+		t.Errorf("a branch held by a task-named thread names %q, want its task", taskOf["task/thread-held"])
 	}
 	if taskOf["unclaimed"] != "" {
 		t.Errorf("a branch no task row owns must not name a task, got %q", taskOf["unclaimed"])

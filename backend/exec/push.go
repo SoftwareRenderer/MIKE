@@ -47,7 +47,20 @@ func (m *mergeOrchestrator) pushesInsteadOfMerge(project *types.Project, task *t
 //
 // Nothing is forced, and no remote is created: a project without an origin is refused in git's own words.
 func (m *mergeOrchestrator) PushBranch(projectID, taskID string, task *types.Task, project *types.Project) error {
-	taskBranch, err := m.branchToDeliver(project, taskID, task)
+	release := m.branchMu.Lock(projectID)
+	defer release()
+	return m.pushBranchLocked(projectID, taskID, task, project)
+}
+
+func (m *mergeOrchestrator) pushBranchLocked(projectID, taskID string, task *types.Task, project *types.Project) error {
+	if task == nil {
+		var err error
+		task, err = m.store.Task(projectID, taskID)
+		if err != nil {
+			return mergeFault("read the task", err)
+		}
+	}
+	taskBranch, err := m.branchToDeliverLocked(project, taskID, task)
 	if err != nil {
 		return err
 	}
@@ -181,6 +194,12 @@ func (m *mergeOrchestrator) republishPublishedAncestors(projectID string, task *
 	if err != nil || len(chain) == 0 {
 		return err
 	}
+	// Resolve every ancestor before the remote walk while holding the project branch lock.
+	for _, ancestor := range chain {
+		if _, err := m.branchToDeliverLocked(project, ancestor.ID, ancestor); err != nil {
+			return err
+		}
+	}
 	root := chain[len(chain)-1]
 	branches := make([]string, 0, len(chain))
 	for _, ancestor := range chain {
@@ -191,14 +210,14 @@ func (m *mergeOrchestrator) republishPublishedAncestors(projectID string, task *
 	}
 	for _, ancestor := range chain {
 		if m.pushesInsteadOfMerge(project, ancestor) {
-			if err := m.PushBranch(projectID, ancestor.ID, ancestor, project); err != nil {
+			if err := m.pushBranchLocked(projectID, ancestor.ID, ancestor, project); err != nil {
 				return err
 			}
 			// The person clicked this task, so its thread names the branch that was published.
 			m.logPushComplete(task.ID, task.CurrentThreadID, ancestor.Branch)
 			return nil
 		}
-		if err := m.mergeBranch(projectID, ancestor.ID, ancestor, false); err != nil {
+		if err := m.mergeBranchLocked(projectID, ancestor.ID, ancestor, false); err != nil {
 			return err
 		}
 		latest, err := m.store.TaskByID(ancestor.ID)
@@ -215,7 +234,7 @@ func (m *mergeOrchestrator) republishPublishedAncestors(projectID string, task *
 // baseBranchForPush answers which branch the task is based on. ResolveMergeTarget gives the same answer the
 // merge path uses; a project that cannot name one falls back to what its checkout holds.
 func (m *mergeOrchestrator) baseBranchForPush(projectID string, task *types.Task) (string, error) {
-	if base := strings.TrimSpace(m.ResolveMergeTarget(projectID, task)); base != "" {
+	if base := strings.TrimSpace(m.resolveMergeTargetLocked(projectID, task)); base != "" {
 		return base, nil
 	}
 	head, err := m.worktreeMgr.GitRunInProjectOutput(projectID, "rev-parse", "--abbrev-ref", "HEAD")

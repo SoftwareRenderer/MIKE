@@ -6,7 +6,7 @@ import type { TaskSyncDigest } from '$lib/types';
 
 const conversation = { epoch: 'e1', revision: 7, messages: 42, thread: 'thread-1' };
 const diff = { hash: 'diff-a', staged: 0 };
-const row = { status: 'in_progress', executionState: 'running', updatedAt: '2026-09-26T10:00:00Z', branchTip: '' };
+const row = { status: 'in_progress', executionState: 'running', updatedAt: '2026-09-26T10:00:00Z', branch: 'task/old', branchTip: '' };
 
 function held(over: Partial<HeldView> = {}): HeldView {
     return { conversation: { ...conversation }, row: { ...row }, diff: { ...diff }, ...over };
@@ -15,7 +15,7 @@ function held(over: Partial<HeldView> = {}): HeldView {
 function digest(over: Partial<TaskSyncDigest> = {}): TaskSyncDigest {
     return {
         status: 'in_progress', execution_state: 'running', summarizing: false, has_merge_conflict: false,
-        branch_tip: '', updated_at: '2026-09-26T10:00:00Z', thread: 'thread-1',
+        branch: 'task/old', branch_tip: '', updated_at: '2026-09-26T10:00:00Z', thread: 'thread-1',
         conversation: { epoch: 'e1', revision: 7, messages: 42 },
         diff: { known: true, hash: 'diff-a', staged: 0 },
         ...over,
@@ -66,7 +66,8 @@ describe('resyncPlan', () => {
     it('names the row for the fields the header and the review bar render from', () => {
         expect(resyncPlan(held(), digest({ execution_state: 'failed' })).row).toBe(true);
         expect(resyncPlan(held(), digest({ status: 'review' })).row).toBe(true);
-        // commit-and-done while away: the tip is what a done task's diff is computed against.
+        // A branch change invalidates the held row.
+        expect(resyncPlan(held(), digest({ branch: 'task/new' })).row).toBe(true);
         expect(resyncPlan(held(), digest({ branch_tip: 'abc123' })).row).toBe(true);
     });
 

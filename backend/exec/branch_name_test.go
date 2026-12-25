@@ -246,6 +246,35 @@ func TestTryApplyBranchName(t *testing.T) {
 	})
 }
 
+func TestSweepBranchNamesRepairsStaleMainRow(t *testing.T) {
+	te, _, projectID, _ := setupExecutorWithGit(t)
+	const branch = "task/fix-login-bug"
+	task := &types.Task{
+		ID: "task-stale-main", ProjectID: projectID, Title: "A task", Prompt: "Do the thing",
+		Status: types.StatusReview, Branch: branch, BranchName: "fix-login-bug",
+	}
+	if err := te.store.CreateTask(task); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	if _, _, _, err := te.worktreeMgr.CreateTaskWorktree(projectID, task.ID, branch, ""); err != nil {
+		t.Fatalf("create worktree: %v", err)
+	}
+	if err := te.store.CreateThread(&types.TaskThread{
+		TaskID: task.ID, Name: "Main", IsActive: true, GitBranch: "task/old-name", CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("create stale Main thread: %v", err)
+	}
+
+	te.SweepBranchNames()
+	threads, err := te.store.ThreadsByTask(task.ID)
+	if err != nil || len(threads) != 1 {
+		t.Fatalf("get threads: %v (n=%d)", err, len(threads))
+	}
+	if threads[0].GitBranch != branch {
+		t.Errorf("Main's git_branch = %q, want %q", threads[0].GitBranch, branch)
+	}
+}
+
 // TestSweepBranchNames is the boot that finishes a rename a crash cut short: a task that never runs another
 // turn would otherwise keep the wrong name in git log.
 func TestSweepBranchNames(t *testing.T) {

@@ -8,30 +8,45 @@ import (
 	"mike/pkg/logging"
 )
 
-// ResolveMainBranch returns the branch a task's Main thread uses. When the canonical branch is missing it
-// recovers the branch the task's own names describe — the words its model chose, then the slug of a title a
-// model wrote — and otherwise names the canonical branch.
+// refreshTaskBranch reloads stale copies when the current row connects the names.
+func (wm *WorktreeManager) refreshTaskBranch(projectID string, task *types.Task) {
+	if wm == nil || wm.store == nil || task == nil {
+		return
+	}
+	_, _, _, _ = wm.store.ReloadTaskBranchCopy(projectID, task.ID, task)
+}
+
+// ResolveMainBranch returns the Main thread's branch, recovering owned names when the canonical ref is missing.
 func (wm *WorktreeManager) ResolveMainBranch(projectID string, task *types.Task, canonicalBranch string) string {
 	if task == nil {
 		return canonicalBranch
+	}
+	wm.refreshTaskBranch(projectID, task)
+	if task.Branch != "" && strings.HasPrefix(task.Branch, types.TaskBranchPrefix) {
+		canonicalBranch = task.Branch
 	}
 	if canonicalBranch == "" {
 		canonicalBranch = types.TaskBranchPrefix + task.ID
 	}
 	if wm.branchExistsInProject(projectID, canonicalBranch) {
+		_, held, err := wm.store.TaskHoldingBranch(projectID, canonicalBranch, task.ID)
+		if err != nil || held {
+			return ""
+		}
 		return canonicalBranch
 	}
-	// The model's name is tried first: no title predicts it. Each name is asked for with and without the
-	// collision tail, which a task only gets when its name was already taken.
-	for _, name := range []string{task.BranchName, types.SlugifyBranchName(task.Title)} {
-		if name == "" {
-			continue
+	// Recover only exact owned names or validated tails that no other task claims.
+	for _, base := range types.TaskBranchBases(task) {
+		if wm.branchExistsInProject(projectID, base) {
+			_, held, err := wm.store.TaskHoldingBranch(projectID, base, task.ID)
+			if err != nil {
+				return ""
+			}
+			if !held {
+				return base
+			}
 		}
-		exact := types.TaskBranchPrefix + name
-		if wm.branchExistsInProject(projectID, exact) {
-			return exact
-		}
-		if best, ok := wm.newestBranchUnder(projectID, exact+"-"); ok {
+		if best, ok := wm.newestBranchUnder(projectID, base+"-", task.ID); ok {
 			return best
 		}
 	}
@@ -40,23 +55,34 @@ func (wm *WorktreeManager) ResolveMainBranch(projectID string, task *types.Task,
 
 // newestBranchUnder returns the branch under prefix with the newest commit. Several matches mean
 // re-created tasks, and the one worked on last is the one that holds the work.
-func (wm *WorktreeManager) newestBranchUnder(projectID, prefix string) (string, bool) {
+func (wm *WorktreeManager) newestBranchUnder(projectID, prefix, exceptTaskID string) (string, bool) {
 	all, err := wm.ListProjectBranches(projectID, prefix)
 	if err != nil || len(all) == 0 {
 		return "", false
 	}
-	best, bestTS := all[0], int64(-1)
+	base := strings.TrimSuffix(prefix, "-")
+	best, bestTS := "", int64(-1)
 	for _, b := range all {
+		if !types.TaskBranchMatchesBase(b, base) {
+			continue
+		}
+		_, held, err := wm.store.TaskHoldingBranch(projectID, b, exceptTaskID)
+		if err != nil || held {
+			continue
+		}
 		tsOut, err := wm.GitRunInProjectOutput(projectID, "log", "-1", "--format=%ct", b)
 		if err != nil {
+			if best == "" {
+				best = b
+			}
 			continue
 		}
 		var ts int64
-		if _, err := fmt.Sscanf(strings.TrimSpace(tsOut), "%d", &ts); err == nil && ts > bestTS {
+		if _, err := fmt.Sscanf(strings.TrimSpace(tsOut), "%d", &ts); err == nil && (best == "" || ts > bestTS) {
 			bestTS, best = ts, b
 		}
 	}
-	return best, true
+	return best, best != ""
 }
 
 // ListProjectBranches lists the branch names in one project that match the prefix.

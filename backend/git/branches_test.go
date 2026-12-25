@@ -362,6 +362,47 @@ func TestResolveMainBranch(t *testing.T) {
 		}
 	})
 
+	t.Run("never recovers a branch another task row claims", func(t *testing.T) {
+		repoDir, taskID, s, _, wm := setupTestRepo(t)
+		task, err := s.Task("test-project", taskID)
+		if err != nil {
+			t.Fatalf("get task: %v", err)
+		}
+		task.Title = "Hey"
+		if err := s.UpdateTask(task); err != nil {
+			t.Fatalf("update task: %v", err)
+		}
+		if err := s.CreateTask(&types.Task{ID: "other-task", ProjectID: "test-project", Title: "Other"}); err != nil {
+			t.Fatalf("create the other task: %v", err)
+		}
+		if err := s.CreateThread(&types.TaskThread{TaskID: "other-task", Name: "Main", GitBranch: "task/hey-zimxpq"}); err != nil {
+			t.Fatalf("create the other task's Main thread: %v", err)
+		}
+		runGit(t, repoDir, "branch", "task/hey-zimxpq")
+
+		got := wm.ResolveMainBranch("test-project", task, "task/"+taskID)
+		if got != "task/"+taskID {
+			t.Fatalf("ResolveMainBranch adopted another task's branch %q", got)
+		}
+	})
+
+	t.Run("does not return a canonical branch claimed by another task", func(t *testing.T) {
+		repoDir, taskID, s, _, wm := setupTestRepo(t)
+		canonical := "task/" + taskID
+		if err := s.CreateTask(&types.Task{ID: "other-task", ProjectID: "test-project", Title: "Other", Branch: canonical}); err != nil {
+			t.Fatalf("create the other task: %v", err)
+		}
+		runGit(t, repoDir, "branch", canonical)
+		task, err := s.Task("test-project", taskID)
+		if err != nil {
+			t.Fatalf("get task: %v", err)
+		}
+
+		if got := wm.ResolveMainBranch("test-project", task, canonical); got != "" {
+			t.Fatalf("ResolveMainBranch = %q, want no branch claimed by another task", got)
+		}
+	})
+
 	t.Run("falls back to the canonical name when no slug matches", func(t *testing.T) {
 		repoDir, taskID, s, _, wm := setupTestRepo(t)
 		// No task/<taskID> branch and a title that produces no matching branch.

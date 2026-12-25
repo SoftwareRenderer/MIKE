@@ -350,7 +350,7 @@ func (te *TaskExecutor) prepareTaskExecution(ctx context.Context, cancel context
 		_ = te.store.SetMemorySupervisorPaused(taskID, false)
 		task.ExecutionState = types.ExecStateRunning
 		task.Status = types.StatusInProgress
-		err := te.storeTaskClaiming(task, projectID)
+		err := te.storeTaskBranchClaiming(task, projectID)
 		if err != nil {
 			clearPrevious()
 			te.taskMu.Unlock()
@@ -378,7 +378,7 @@ func (te *TaskExecutor) prepareTaskExecution(ctx context.Context, cancel context
 		task.ExecutionState = types.ExecStateIdle
 		task.Status = types.StatusBacklog
 		task.UpdatedAt = time.Now().UTC()
-		_ = te.storeTask(task, projectID)
+		_ = te.storeTaskBranch(task, projectID)
 		te.taskMu.Unlock()
 		return nil, errAgentNeedsNetwork
 	}

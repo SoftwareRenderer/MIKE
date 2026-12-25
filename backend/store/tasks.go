@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -289,17 +290,74 @@ const inFlightStates = "('running','pulling_image')"
 // pre-update row. RETURNING puts the stored value back into t, so a broadcast right after is
 // exact.
 func (s *Store) UpdateTask(t *types.Task) error {
-	return s.updateTask(t, false)
+	return s.updateTask(t, false, false)
 }
 
 // UpdateTaskClaimingExecution is UpdateTask for the caller that owns the run.
 func (s *Store) UpdateTaskClaimingExecution(t *types.Task) error {
-	return s.updateTask(t, true)
+	return s.updateTask(t, true, false)
 }
 
-func (s *Store) updateTask(t *types.Task, claim bool) error {
+// UpdateTaskPreservingBranch preserves the current branch and model name in an executor copy.
+// The branch read and write share the store lock.
+func (s *Store) UpdateTaskPreservingBranch(t *types.Task) error {
+	return s.updateTask(t, false, true)
+}
+
+// UpdateTaskClaimingExecutionPreservingBranch preserves branch fields while claiming execution.
+func (s *Store) UpdateTaskClaimingExecutionPreservingBranch(t *types.Task) error {
+	return s.updateTask(t, true, true)
+}
+
+// UpdateTaskBranch applies an explicit branch choice and clears the pending model name.
+// It moves task-named threads in one transaction; fork branches keep their own names.
+func (s *Store) UpdateTaskBranch(t *types.Task) error {
+	empty := ""
+	return s.tx(func(tx *sql.Tx) error {
+		var previous string
+		err := tx.QueryRow(`SELECT branch FROM tasks WHERE id = ? AND project_id = ?`, t.ID, t.ProjectID).Scan(&previous)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read current task branch: %w", err)
+		}
+		if err := s.updateTaskWithBranchNameOnDB(tx, t, false, false, &empty); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`UPDATE task_threads SET git_branch = ? WHERE task_id = ? AND (
+			(name = 'Main' AND (git_branch = '' OR git_branch IS NULL OR git_branch = ?))
+			OR (git_branch = ? AND git_branch LIKE 'task/%')
+		)`, t.Branch, t.ID, previous, previous)
+		if err != nil {
+			return fmt.Errorf("update task threads for explicit branch: %w", err)
+		}
+		return nil
+	})
+}
+
+func (s *Store) updateTask(t *types.Task, claim, preserveBranch bool) error {
+	return s.updateTaskWithBranchName(t, claim, preserveBranch, nil)
+}
+
+func (s *Store) updateTaskWithBranchName(t *types.Task, claim, preserveBranch bool, branchName *string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.updateTaskWithBranchNameOnDB(s.db, t, claim, preserveBranch, branchName)
+}
+
+func (s *Store) updateTaskWithBranchNameOnDB(db execer, t *types.Task, claim, preserveBranch bool, branchName *string) error {
+	if preserveBranch {
+		var branch, branchName string
+		err := db.QueryRow(`SELECT branch, branch_name FROM tasks WHERE id = ? AND project_id = ?`, t.ID, t.ProjectID).Scan(&branch, &branchName)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("read current task branch: %w", err)
+		}
+		if err == nil {
+			t.Branch = branch
+			t.BranchName = branchName
+		}
+	}
 	now := time.Now().UTC()
 	assignedPortsJSON := marshalAssignedPorts(t.AssignedPorts)
 
@@ -312,7 +370,13 @@ func (s *Store) updateTask(t *types.Task, claim bool) error {
 		execArgs = []any{t.ExecutionState}
 	}
 
-	args := []any{t.Status, now.Format(time.RFC3339), t.Title, t.Prompt, t.Status, t.SessionID, t.Branch, ptrStr(t.BaseRef), ptrStr(t.BaseCommit), ptrStr(t.BranchTip), t.Output}
+	args := []any{t.Status, now.Format(time.RFC3339), t.Title, t.Prompt, t.Status, t.SessionID, t.Branch}
+	branchNameSet := ""
+	if branchName != nil {
+		branchNameSet = ", branch_name = ?"
+		args = append(args, *branchName)
+	}
+	args = append(args, ptrStr(t.BaseRef), ptrStr(t.BaseCommit), ptrStr(t.BranchTip), t.Output)
 	args = append(args, execArgs...)
 	args = append(args, B2I(t.HasMergeConflict),
 		t.LlamaServerURL, t.ModelName, ptrStr(t.ReasoningEffort), t.MaxConsecutiveFailedTurns, B2I(t.AutoCommit), B2I(t.AutoMerge), B2I(t.SubtasksAutoMerge), t.OperatingMode, ptrStr(t.ParentTaskID), B2I(t.Autostarted), B2I(t.TitleGenerating), B2I(t.TitleLLM), ptrStr(t.CurrentThreadID), assignedPortsJSON, t.SessionCost, now.Format(time.RFC3339), t.ID)
@@ -326,8 +390,8 @@ func (s *Store) updateTask(t *types.Task, claim bool) error {
 	var ackPeak, ackKills, ackLimit int64
 	// Same race for the relayed totals: the totals sink may land while this copy lives.
 	var netRx, netTx int64
-	err := s.db.QueryRow(
-		`UPDATE tasks SET moved_at = CASE WHEN status <> ? THEN ? ELSE moved_at END, title = ?, prompt = ?, status = ?, session_id = ?, branch = ?, base_ref = ?, base_commit = ?, branch_tip = ?, output = ?, `+execSet+`, has_merge_conflict = ?, llama_server_url = ?, model_name = ?, reasoning_effort = ?, max_consecutive_failed_turns = ?, auto_commit = ?, auto_merge = ?, subtasks_auto_merge = ?, operating_mode = ?, parent_task_id = ?, autostarted = ?, title_generating = ?, title_llm = ?, current_thread_id = ?, assigned_ports = ?, session_cost = ?, updated_at = ? WHERE id = ? RETURNING moved_at, execution_state, sandbox_memory_peak_mb, sandbox_oom_kills, sandbox_net_rx_total, sandbox_net_tx_total, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`,
+	err := db.QueryRow(
+		`UPDATE tasks SET moved_at = CASE WHEN status <> ? THEN ? ELSE moved_at END, title = ?, prompt = ?, status = ?, session_id = ?, branch = ?`+branchNameSet+`, base_ref = ?, base_commit = ?, branch_tip = ?, output = ?, `+execSet+`, has_merge_conflict = ?, llama_server_url = ?, model_name = ?, reasoning_effort = ?, max_consecutive_failed_turns = ?, auto_commit = ?, auto_merge = ?, subtasks_auto_merge = ?, operating_mode = ?, parent_task_id = ?, autostarted = ?, title_generating = ?, title_llm = ?, current_thread_id = ?, assigned_ports = ?, session_cost = ?, updated_at = ? WHERE id = ? RETURNING moved_at, execution_state, sandbox_memory_peak_mb, sandbox_oom_kills, sandbox_net_rx_total, sandbox_net_tx_total, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`,
 		args...,
 	).Scan(&movedAt, &storedExec, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &netRx, &netTx, &memAlerted, &ackPeak, &ackKills, &ackLimit)
 	if err != nil {
@@ -470,8 +534,7 @@ func (s *Store) ClearTaskBranch(taskID, projectID string) error {
 	return s.updateTaskColumn(taskID, projectID, "branch", "")
 }
 
-// SetTaskBranch writes the branch of a task whatever it holds. recoverMissingBranch() uses it to
-// replace a stale branch reference.
+// SetTaskBranch writes a branch directly; automatic renames must also reconcile task-named threads.
 func (s *Store) SetTaskBranch(taskID, projectID, branch string) error {
 	return s.updateTaskColumn(taskID, projectID, "branch", branch)
 }
@@ -483,14 +546,13 @@ func (s *Store) SetTaskBranchName(projectID, taskID, slug string) error {
 	return s.updateTaskColumn(taskID, projectID, "branch_name", slug)
 }
 
-// TasksNeedingRename lists the tasks holding a branch name their branch does not carry — the rows
-// TaskExecutor.SweepBranchNames asks about at startup.
+// TasksNeedingRename lists tasks whose model name still needs reconciliation.
 func (s *Store) TasksNeedingRename() ([]types.Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rows, err := s.db.Query(
 		`SELECT ` + taskColumns + ` FROM tasks
-		 WHERE branch_name <> '' AND branch <> '' AND branch <> '` + string(types.TaskBranchPrefix) + `' || branch_name
+		 WHERE branch_name <> '' AND branch <> ''
 		 ORDER BY project_id, created_at`)
 	if err != nil {
 		return nil, fmt.Errorf("list tasks holding a branch name: %w", err)
@@ -507,10 +569,8 @@ func (s *Store) TasksNeedingRename() ([]types.Task, error) {
 	return out, rows.Err()
 }
 
-// TaskHoldingBranch reports which other task of the project already holds branch, and whether any does.
-// exceptTaskID is never the answer: a task comes back for the branch its own row names when it restarts, and
-// that is not a collision. The row is the claim on a name, so this is what CreateTaskWorktree asks before it
-// takes one.
+// TaskHoldingBranch reports another task row or task-named thread that claims branch.
+// exceptTaskID excludes the task performing the lookup.
 func (s *Store) TaskHoldingBranch(projectID, branch, exceptTaskID string) (string, bool, error) {
 	if branch == "" {
 		return "", false, nil
@@ -521,35 +581,194 @@ func (s *Store) TaskHoldingBranch(projectID, branch, exceptTaskID string) (strin
 	err := s.db.QueryRow(
 		`SELECT id FROM tasks WHERE project_id = ? AND branch = ? AND id <> ? LIMIT 1`,
 		projectID, branch, exceptTaskID).Scan(&holder)
+	if err == nil {
+		return holder, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", false, fmt.Errorf("find the task holding branch %s: %w", branch, err)
+	}
+	err = s.db.QueryRow(
+		`SELECT t.id FROM tasks t JOIN task_threads th ON th.task_id = t.id
+		 WHERE t.project_id = ? AND th.git_branch = ? AND t.id <> ? LIMIT 1`,
+		projectID, branch, exceptTaskID).Scan(&holder)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
-		return "", false, fmt.Errorf("find the task holding branch %s: %w", branch, err)
+		return "", false, fmt.Errorf("find the task thread holding branch %s: %w", branch, err)
 	}
 	return holder, true, nil
 }
 
-// RenameTaskBranch moves a task and its Main thread onto a new branch name in one transaction. Both rows
-// hold the name, and the sweep keeps the branches the rows name, so a pair that landed half-way is a live
-// branch it deletes.
-//
-// The old name is a condition of both statements. A second rename that got there first moves nothing and
-// reports false, and the caller leaves git alone rather than renaming what it no longer owns. The thread
-// statement moves every row carrying the name; in practice that is Main's alone, because a fork's branch is
-// named by its thread ID.
+// RenameTaskBranch reconciles the task and task-named threads in one transaction.
+// A concurrent branch change moves nothing and reports false.
 func (s *Store) RenameTaskBranch(projectID, taskID, from, to string) (bool, error) {
-	return txValue(s, func(tx *sql.Tx) (bool, error) {
-		res, err := tx.Exec(`UPDATE tasks SET branch = ?, updated_at = ? WHERE id = ? AND project_id = ? AND branch = ?`,
-			to, time.Now().UTC().Format(time.RFC3339), taskID, projectID, from)
-		if err != nil {
-			return false, fmt.Errorf("rename task branch: %w", err)
+	return s.ReconcileTaskBranch(projectID, taskID, []string{from}, to)
+}
+
+// TaskBranchRenamed reports whether automatic history connects two branch names.
+// The history flag lets callers disable legacy name matching after a rename.
+func (s *Store) TaskBranchRenamed(projectID, taskID, from, to string) (related, history bool, err error) {
+	if from == "" || to == "" {
+		return false, false, nil
+	}
+	if from == to {
+		return true, false, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rows, err := s.db.Query(`SELECT from_branch, to_branch FROM task_branch_renames WHERE project_id = ? AND task_id = ?`, projectID, taskID)
+	if err != nil {
+		return false, false, fmt.Errorf("read task branch rename history: %w", err)
+	}
+	defer rows.Close()
+	next := make(map[string][]string)
+	for rows.Next() {
+		var fromBranch, toBranch string
+		if err := rows.Scan(&fromBranch, &toBranch); err != nil {
+			return false, false, fmt.Errorf("read task branch rename history: %w", err)
 		}
-		if rowsAffected(res) == 0 {
+		history = true
+		next[fromBranch] = append(next[fromBranch], toBranch)
+	}
+	if err := rows.Err(); err != nil {
+		return false, false, fmt.Errorf("read task branch rename history: %w", err)
+	}
+	seen := map[string]bool{from: true}
+	queue := []string{from}
+	for len(queue) > 0 {
+		current := queue[0]
+		queue = queue[1:]
+		for _, candidate := range next[current] {
+			if candidate == to {
+				return true, history, nil
+			}
+			if !seen[candidate] {
+				seen[candidate] = true
+				queue = append(queue, candidate)
+			}
+		}
+	}
+	return false, history, nil
+}
+
+// ReloadTaskBranchCopy reloads a stale copy when the current row or rename history connects the names.
+// It returns the current row, the replaced copy, and whether branch rows need reconciliation.
+func (s *Store) ReloadTaskBranchCopy(projectID, taskID string, task *types.Task) (current, stale *types.Task, reconcile bool, err error) {
+	if task == nil {
+		current, err = s.Task(projectID, taskID)
+		return current, nil, true, err
+	}
+	if task.Branch == "" {
+		return task, nil, false, nil
+	}
+	current, err = s.Task(projectID, taskID)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	replace := func() {
+		copy := *task
+		stale = &copy
+		*task = *current
+	}
+	if current.Branch == task.Branch {
+		replace()
+		return current, stale, true, nil
+	}
+	if current.BranchName == "" {
+		if task.BranchName == "" {
+			return task, nil, false, nil
+		}
+		// A stale model-era copy must not override the current explicit row.
+		replace()
+		return current, stale, false, nil
+	}
+	related, history, err := s.TaskBranchRenamed(projectID, taskID, task.Branch, current.Branch)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	if !related && !history {
+		related = types.TaskBranchRenameRelated(task, current)
+	}
+	if related {
+		replace()
+		return current, stale, true, nil
+	}
+	return task, nil, false, nil
+}
+
+// recordTaskBranchRename records provenance inside ReconcileTaskBranch's transaction.
+func recordTaskBranchRename(tx *sql.Tx, projectID, taskID, from, to, createdAt string) error {
+	if from == "" || to == "" || from == to {
+		return nil
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO task_branch_renames
+		(task_id, project_id, from_branch, to_branch, created_at) VALUES (?, ?, ?, ?, ?)`,
+		taskID, projectID, from, to, createdAt); err != nil {
+		return fmt.Errorf("record task branch rename: %w", err)
+	}
+	return nil
+}
+
+// ReconcileTaskBranch atomically moves the task and task-named threads to to.
+// Empty Main branches inherit the task branch; compare-and-set prevents overwriting a concurrent choice.
+func (s *Store) ReconcileTaskBranch(projectID, taskID string, from []string, to string) (bool, error) {
+	if to == "" {
+		return false, nil
+	}
+	return txValue(s, func(tx *sql.Tx) (bool, error) {
+		now := time.Now().UTC().Format(time.RFC3339)
+		var current string
+		err := tx.QueryRow(`SELECT branch FROM tasks WHERE id = ? AND project_id = ?`, taskID, projectID).Scan(&current)
+		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
-		if _, err := tx.Exec(`UPDATE task_threads SET git_branch = ? WHERE task_id = ? AND git_branch = ?`, to, taskID, from); err != nil {
+		if err != nil {
+			return false, fmt.Errorf("read task branch for reconciliation: %w", err)
+		}
+
+		old := make(map[string]bool, len(from))
+		for _, branch := range from {
+			if branch != "" && branch != to {
+				old[branch] = true
+			}
+		}
+		if current != to {
+			if !old[current] {
+				return false, nil
+			}
+			res, err := tx.Exec(`UPDATE tasks SET branch = ?, updated_at = ? WHERE id = ? AND project_id = ? AND branch = ?`,
+				to, time.Now().UTC().Format(time.RFC3339), taskID, projectID, current)
+			if err != nil {
+				return false, fmt.Errorf("rename task branch: %w", err)
+			}
+			if rowsAffected(res) == 0 {
+				return false, nil
+			}
+		}
+
+		names := make([]string, 0, len(old))
+		for branch := range old {
+			names = append(names, branch)
+		}
+		slices.Sort(names)
+		placeholders := make([]string, 0, len(names)+1)
+		args := []any{to, taskID}
+		for _, branch := range names {
+			placeholders = append(placeholders, "?")
+			args = append(args, branch)
+		}
+		condition := "(git_branch = '' OR git_branch IS NULL) AND name = 'Main'"
+		if len(placeholders) > 0 {
+			condition = "git_branch IN (" + strings.Join(placeholders, ",") + ") OR " + condition
+		}
+		if _, err := tx.Exec(`UPDATE task_threads SET git_branch = ? WHERE task_id = ? AND (`+condition+`)`, args...); err != nil {
 			return false, fmt.Errorf("rename thread branch: %w", err)
+		}
+		for branch := range old {
+			if err := recordTaskBranchRename(tx, projectID, taskID, branch, to, now); err != nil {
+				return false, err
+			}
 		}
 		return true, nil
 	})

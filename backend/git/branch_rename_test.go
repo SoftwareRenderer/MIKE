@@ -26,6 +26,38 @@ func namedTaskFixture(t *testing.T, taskID, branch string) *gitFixture {
 	return f
 }
 
+func TestPruneOrphanedBranchesFollowsRename(t *testing.T) {
+	repoDir, taskID, s, _, wm := setupTestRepo(t)
+	const from, to = "task/old-name", "task/new-name"
+	if err := s.SetTaskBranch(taskID, "test-project", from); err != nil {
+		t.Fatalf("set old branch: %v", err)
+	}
+	runGit(t, repoDir, "branch", from)
+	if err := wm.RenameBranch("test-project", taskID, from, to); err != nil {
+		t.Fatalf("rename branch: %v", err)
+	}
+	if moved, err := s.RenameTaskBranch("test-project", taskID, from, to); err != nil || !moved {
+		t.Fatalf("reconcile rename = (%v, %v)", moved, err)
+	}
+
+	if removed := wm.PruneOrphanedBranches("test-project"); removed != 0 {
+		t.Fatalf("live renamed branch was pruned; removed %d branches", removed)
+	}
+	if !wm.branchExistsInRepo(repoDir, to) {
+		t.Fatal("the live task's renamed branch is missing")
+	}
+
+	if err := s.DeleteTask("test-project", taskID); err != nil {
+		t.Fatalf("delete task: %v", err)
+	}
+	if removed := wm.PruneOrphanedBranches("test-project"); removed != 1 {
+		t.Fatalf("deleted task's renamed branch was not pruned; removed %d branches", removed)
+	}
+	if wm.branchExistsInRepo(repoDir, to) {
+		t.Fatal("the deleted task's renamed branch still exists")
+	}
+}
+
 func TestRenameBranchMovesTheNameAndKeepsTheWork(t *testing.T) {
 	const from, to = "task/fix-login-bug", "task/login-page-css"
 	f := namedTaskFixture(t, "task-a", from)

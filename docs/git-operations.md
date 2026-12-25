@@ -122,7 +122,27 @@ meant to catch them. The glob is one path segment wide, the shape this repo writ
 read as an orphan. A task branch is `task/<taskID>` or the words its model chose, `task/<slug>`. The random
 tail appears only where that name was already taken. The GC keep-set (`taskBranchKeepSet`) matches live
 task IDs, current branches, model names and legacy title slugs exactly or with a validated
-`TaskBranchSuffixLen` tail.
+`TaskBranchSuffixLen` tail. Task-named thread refs are live refs too, so an interrupted rename cannot make GC delete the only ref its Main row still names.
+
+### Automatic branch renames and recovery
+
+An automatic rename is one delivery contract, not a git-only operation. `RenameBranch` moves the ref under the
+project worktree lock; `Store.ReconcileTaskBranch` then moves the task row and every task-named thread in one
+transaction and records the old-to-new edge in `task_branch_renames`. Main with an empty or `NULL` `git_branch`
+inherits the task name; fork branches named `thread/<id>` keep their own names. An interrupted git-first or
+row-first state is finished by `tryApplyBranchName` or by missing-branch recovery, never by adopting an unrelated
+branch. `TaskHoldingBranch` treats both task rows and task-named threads as claims.
+
+`Store.ReloadTaskBranchCopy` is the shared stale-copy reload for `ResolveMainBranch`, `TaskDiffBaseline`, done-diff
+materialization and the merge/publish lanes. It follows the current row or recorded rename, preserves an explicit
+choice, and lets a current explicit row override a stale model-era copy. A different explicit branch keeps its own
+missing-branch refusal. The sync digest carries `branch` as well as `branch_tip`, so a returning browser invalidates
+a held row even when the rename happened while its socket was away.
+
+Tests: `TestBranchToDeliverUsesRenamedBranchFromStore`, `TestBranchToDeliverRecoversInterruptedRename`,
+`TestBranchToDeliverKeepsCurrentExplicitBranch`, `TestTryApplyBranchNameRecoversRowFirstRename`,
+`TestTryApplyBranchNameDoesNotAdoptAnUnrelatedRenameSource`, `TestResolveMainBranch`,
+`TestRenameTaskBranchRepairsEmptyMain`, and `TestHandleBranchesNamesTheWorktreeHoldingEachRef`.
 
 **Tests:** `backend/git/worktree_layout_test.go` (the three-part removal, the decorated orphan, live
 branches kept), `backend/git/branches_test.go` (both markers, slug prefix, one segment),
@@ -511,9 +531,9 @@ for its cap:
   seven-word answer are a name the model did not choose, and git log would show it as if it had.
 - **`types.SlugifyBranchName` truncates, because what it recovers is history** — a branch written before
   that budget existed. Cutting its tail there would drop the branch instead of the name.
-- **`types.TaskBranchSlugPrefix` (with `TaskBranchSuffixLen`) is the recovery parser** for both shapes the
-  executor writes, `task/<slug>-<random6>` and `task/<slug>`. Its result is ambiguous when a final word has
-  `TaskBranchSuffixLen` characters; GC instead uses `taskBranchKept` and `types.IsValidTaskBranchTail`.
+- **`types.TaskBranchBases` and `types.TaskBranchMatchesBase` provide recovery names.** They match exact
+  names and validated `TaskBranchSuffixLen` tails without guessing from an ambiguous final word. GC uses the
+  same rule through `taskBranchKept`.
 
 Non-ASCII letters are dropped, not transliterated. Never add a second copy of any of them.
 

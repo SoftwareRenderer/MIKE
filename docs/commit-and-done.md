@@ -25,8 +25,10 @@ What the click does, how merge conflicts are handled, and which files are exclud
 
 ### A merge or a publish that did not run is never reported as delivered
 
-- **`branchToDeliver` (`backend/exec/merge.go`) is the one reading of the task's branch, and both lanes run it.**
-  A task with no branch, and a branch that is gone with no stale sibling under its slug to recover, answer
+- **`branchToDeliverLocked` (`backend/exec/merge.go`) is the one reading of the task's branch, and both lanes run it.**
+  The locked variant reloads the current row while holding the project branch lock. An automatic rename is
+  followed through `task_branch_renames`; an operator's explicit branch choice is not replaced by an old model
+  name. A task with no branch, and a branch that is gone with no owned stale sibling to recover, answer
   `errs.Conflict` naming the branch. A lane that answered `nil` here closed the card over work that never left
   the repository.
 - **`git.GitNamesNothing` (`backend/git/errors.go`) is the one place that tells the two apart.** Git's own wording for a
@@ -36,9 +38,10 @@ What the click does, how merge conflicts are handled, and which files are exclud
   valid commit, skipping merge" with no error, and every caller reads no error as delivered: `MergedDelivered(nil)` is
   true, so the task goes Done holding nothing on the target branch.
 - **The three answers.** A git that refused the repository is a fault whose browser text is MIKE's sentence and whose
-  log keeps git's. A branch that is gone with no stale sibling to recover is `errs.Conflict`, naming the branch. A merge
+  log keeps git's. A branch that is gone with no recoverable owned name is `errs.Conflict`, naming the branch. A merge
   still waiting on a flagged conflict, and a run in a project that publishes its branches, are the two skips that stay
-  `nil`. Tests: `TestMergeBranchReportsARefusedRepository`, and in `backend/git/ref_names_nothing_test.go`,
+  `nil`. Tests: `TestMergeBranchReportsARefusedRepository`, `TestBranchToDeliverUsesRenamedBranchFromStore`,
+  `TestPushBranchUsesRenamedBranchFromStore`, and in `backend/git/ref_names_nothing_test.go`,
   `TestGitNamesNothingSeparatesAGoneBranchFromARefusedRepository`.
 - **The publish lane answers the same two questions.** A branch that cannot be published is refused, not skipped, and a
   refused repository is a fault there too. Tests in `backend/exec/push_test.go`:

@@ -474,6 +474,11 @@ reaches the browser as a 500; the `, ok` form silently drops the value and answe
 its own save. Wrong types are a 400 naming the field, and validation runs before anything is written.
 Tests: `backend/api/task_update_test.go`, `backend/config/updates_test.go`.
 
+An explicit `branch` key is an intentional choice, not a stale whole-row write. `UpdateTaskBranch` clears the
+pending model name and moves Main/task-named threads that held the old name in the same transaction; fork branches
+keep their own names. A PUT without `branch` preserves the current row's branch so an executor or board copy cannot
+undo an automatic rename. Tests: `TestPUTTaskBranchClearsPendingModelName`, `TestUpdateTaskPreservingBranch`.
+
 A `providers` payload is judged by value as well as by shape: a sampler override outside its range
 (`validateModelSampling` in `backend/config/sampling.go`) is a 400 naming the provider, the model and
 the field, and the stored configuration is untouched. Test: `backend/config/sampling_test.go`.
@@ -1080,7 +1085,7 @@ reason to refuse it.
   withheld count comes back with the list and `ExplorerHeader` prints it as a note. A task history is one
   held branch per task, so a silent 173-to-5 list would read as work that went missing.
 - **A held ref with a task behind it is a link, and a query is the only way to it.** `attachTaskIDs`
-  (`backend/api/git.go`) reads `task_id` from the project's task rows, never from the ref's name. The row is
+  (`backend/api/git.go`) reads `task_id` from the project's task rows and task-named thread rows, never from the ref's name. The row is
   `taskExplorerHref`: it opens that task's file explorer, which is the screen listing the worktree the branch
   stands in, because this checkout cannot take the branch at all. It stays out of the default list because it
   is not a choice the screen can make, and the note says *type to find one* only when such a row exists — a
@@ -1871,7 +1876,9 @@ to replace. The route is therefore `no-cache`, and its 304 carries the header ba
 in `backend/api`. The handler sits in `task.go`: the `http` archgate rule counts a domain package's files that
 import `net/http` and refuses a new one. `syncDigest` (`task_sync.go`) builds the answer and imports nothing of
 the transport. It reads the hub for the conversation revision, which the one-way
-`server → api` edge permits because `api` already holds the manager. Tests:
+`server → api` edge permits because `api` already holds the manager. The digest carries `branch` and `branch_tip`;
+the browser's row reconciliation uses both to invalidate a view after a rename or commit-and-done while it was
+away. Tests:
 `backend/server/handler_message_window_test.go` (the 304 round trip and the `no-cache` on both answers, for
 the message window, the sync digest and the board),
 `backend/api/task_sync_test.go` (the body). An answer holding arbitrary extension data is not worth storing

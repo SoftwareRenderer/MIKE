@@ -26,6 +26,7 @@ export interface HeldRow {
     status?: string;
     executionState?: string;
     updatedAt?: string;
+    branch?: string;
     branchTip?: string;
     summarizing?: boolean;
     mergeConflict?: boolean;
@@ -84,6 +85,7 @@ function rowBehind(held: HeldRow, digest: TaskSyncDigest): boolean {
     if (held.status !== undefined && held.status !== digest.status) return true;
     if (held.executionState !== undefined && held.executionState !== digest.execution_state) return true;
     if (held.updatedAt !== undefined && held.updatedAt !== digest.updated_at) return true;
+    if (held.branch !== undefined && held.branch !== digest.branch) return true;
     if (held.branchTip !== undefined && held.branchTip !== (digest.branch_tip ?? '')) return true;
     if (held.summarizing !== undefined && held.summarizing !== digest.summarizing) return true;
     if (held.mergeConflict !== undefined && held.mergeConflict !== digest.has_merge_conflict) return true;
