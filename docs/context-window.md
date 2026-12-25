@@ -53,6 +53,11 @@ could not see, because trimming against the estimate alone stops too late and re
 limit anyway. A summarization newer than that answer prices nothing: it replaced the conversation the number
 described.
 
+While a compaction hint is active, the trim fallback uses the reported hard window rather than `promptBudget`.
+The 90% threshold still decides whether to arm or run compaction. A hint request between those limits is sent
+unchanged; tool results are trimmed only when the request exceeds the hard window. Once summarization is
+installed, the ordinary prompt budget applies again.
+
 A resumed run has made no call, so `conversationFromDB` carries over the count stored on the newest assistant
 row. Without it the first call of every resumed run is priced by estimate alone, which is how a task that
 already failed on window size fails again the moment it is retried.
@@ -69,11 +74,14 @@ Summarize request, MIKE persists a user-role row with kind `compaction_hint`. It
 `/tmp/notes_<taskID>.md` and asks the agent to write any notes it needs before compaction. The row is sent
 through the normal hint event and is rebuilt from the message store after a restart.
 
-The hint gets one agent turn. Automatic compaction then runs after that turn's assistant response; manual
-compaction follows the same sequence and answers its request when the summary is installed. A real user
-message supersedes an unanswered hint and gets its turn first. If a manual request is still outstanding, a
-fresh hint follows that input rather than compacting the interrupted conversation. An answered hint whose
-summary was not written is completed when a run is restarted.
+The hint allows up to two agent response cycles. Only a successful `write_file` or `edit_file` result for
+the notes path in the first cycle completes the notes phase early. A failed write, a write to another path,
+or a text-only response uses the second cycle; summarization follows the second response even without a
+successful write. Automatic compaction then runs after the notes phase, and manual compaction follows the
+same sequence and answers its request when the summary is installed. A real user message supersedes an
+unanswered hint and gets its turn first. If a manual request is still outstanding, a fresh hint follows that
+input rather than compacting the interrupted conversation. An answered hint whose summary was not written
+is completed when a run is restarted.
 
 ## The cut point
 

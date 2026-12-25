@@ -12,7 +12,10 @@ import (
 	"mike/pkg/logging"
 )
 
-const compactionHintKind = "compaction_hint"
+const (
+	compactionHintKind       = "compaction_hint"
+	compactionHintCycleLimit = 2
+)
 
 // compactionNotesPath is the scratch file the agent is asked to use before a compaction.
 func compactionNotesPath(taskID string) string {
@@ -24,9 +27,7 @@ func compactionHintText(taskID string) string {
 	return fmt.Sprintf("Context compaction will interrupt this conversation on the next turn. Before then, write relevant facts you need to continue in %s using your file tools. Ensure the content is up to date; trim facts that don't support upcoming work. If there are no notes to write, continue normally.", compactionNotesPath(taskID))
 }
 
-// compactionHintStatus finds the hint that still governs the conversation. A real user message after
-// the hint cancels it; an assistant message after the hint means the notes turn has answered and the
-// next compaction can run. A summarization row starts a new conversation and retires older hints.
+// compactionHintStatus reports whether the notes phase is complete and the hint remains active.
 func compactionHintStatus(messages []types.ChatMessage, taskID string) (answered, found bool) {
 	_, answered, found = activeCompactionHint(messages, taskID)
 	return answered, found
@@ -38,6 +39,7 @@ func activeCompactionHint(messages []types.ChatMessage, taskID string) (index in
 	hint := compactionHintText(taskID)
 	index = -1
 	candidate := false
+	cycles := 0
 	for i, message := range messages {
 		switch message.Role {
 		case "summarization":
@@ -45,25 +47,52 @@ func activeCompactionHint(messages []types.ChatMessage, taskID string) (index in
 			index = -1
 			answered = false
 			found = false
+			cycles = 0
 		case "user":
 			if message.Content == hint {
 				candidate = true
 				index = i
 				answered = false
 				found = true
+				cycles = 0
 			} else if candidate {
 				candidate = false
 				index = -1
 				answered = false
 				found = false
+				cycles = 0
 			}
 		case "assistant":
-			if candidate {
+			if !candidate {
+				continue
+			}
+			cycles++
+			if cycles >= compactionHintCycleLimit || (cycles == 1 && compactionHintWriteSucceeded(messages, i, taskID)) {
 				answered = true
 			}
 		}
 	}
 	return index, answered, found && candidate
+}
+
+// compactionHintWriteSucceeded reports a successful notes-file write in the first response.
+func compactionHintWriteSucceeded(messages []types.ChatMessage, assistant int, taskID string) bool {
+	notesPath := compactionNotesPath(taskID)
+	for _, call := range messages[assistant].ToolCalls {
+		if call.Function.Name != types.ToolWriteFile && call.Function.Name != types.ToolEditFile {
+			continue
+		}
+		if extractPathFromArgs(call.Function.Arguments) != notesPath {
+			continue
+		}
+		for i := assistant + 1; i < len(messages) && messages[i].Role == "tool"; i++ {
+			result := messages[i]
+			if result.ToolCallID == call.ID && result.ToolResultSuccess != nil && *result.ToolResultSuccess {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // realUserTurnPending reports whether the conversation's newest message is a person's unanswered
@@ -104,8 +133,8 @@ func activeCompactionHintRow(rows []types.TaskMessage, taskID string) *types.Tas
 	return active
 }
 
-// startIdleCompaction persists the hint and starts the run that will answer it. The request stays
-// associated with that run until the following turn's summary answers it.
+// startIdleCompaction persists the hint and starts the notes phase. The request remains associated
+// with the run until compaction answers it.
 func (s *summarizeOrchestrator) startIdleCompaction(projectID string, task *types.Task, parent context.Context) error {
 	reqCtx, reqCancel := s.newRequestContext(parent)
 	req := &summarizeRequest{ctx: reqCtx, resultCh: make(chan error, 1), cancel: reqCancel}
@@ -180,7 +209,7 @@ func (s *summarizeOrchestrator) startIdleCompaction(projectID string, task *type
 }
 
 // dbSummaryInFlight reports whether a DB-started request is inside its provider summary call.
-// The hint turn is deliberately outside this window so a real message can supersede that hint.
+// Hint turns are outside this window so a real message can supersede them.
 func (s *summarizeOrchestrator) dbSummaryInFlight(taskID string) bool {
 	s.dbSummarizeCancel.mu.Lock()
 	_, dbRequest := s.dbSummarizeCancel.tasks[taskID]
@@ -255,8 +284,7 @@ func (s *summarizeOrchestrator) pendingManualRequest(taskID string) *summarizeRe
 	return s.manualRequests.tasks[taskID]
 }
 
-// queueCompactionHint persists and publishes the one hint that gives the agent a turn to write notes.
-// The request is retained on the live context until the following compaction answers it.
+// The request is retained on the live context until compaction answers it.
 func (s *summarizeOrchestrator) queueCompactionHint(setup *taskExecSetup, lc *loopContext, req *summarizeRequest) bool {
 	if _, found := compactionHintStatus(lc.messages, setup.task.ID); found {
 		if req != nil {

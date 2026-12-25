@@ -142,8 +142,7 @@ type loopContext struct {
 	// conversation costs that was not estimated.
 	reportedPrompt int
 	// summarizedAtLen is the conversation length a summarization last produced.
-	summarizedAtLen int
-	// manualCompaction is the request waiting for the hinted notes turn to finish.
+	summarizedAtLen  int
 	manualCompaction *summarizeRequest
 	// compactionHintFailedLen suppresses an immediate retry after a failed compaction.
 	compactionHintFailedLen int
@@ -610,8 +609,7 @@ const (
 	idleStopped
 )
 
-// acceptManualCompaction keeps a manual request on the live context until its hinted notes turn
-// has answered. A cancelled request is answered here rather than being applied to the conversation.
+// A cancelled manual request is answered here rather than applied to the conversation.
 func (te *TaskExecutor) acceptManualCompaction(setup *taskExecSetup, lc *loopContext, req *summarizeRequest) bool {
 	if req.ctx.Err() != nil {
 		if req.ctx.Err() == context.Canceled {
@@ -648,7 +646,6 @@ func (te *TaskExecutor) resumeForUserMessage(setup *taskExecSetup, lc *loopConte
 	return idleResume
 }
 
-// resumeForCompactionHint gives the persisted hint one model turn. The following turn can compact.
 func (te *TaskExecutor) resumeForCompactionHint(setup *taskExecSetup, lc *loopContext) idleOutcome {
 	if te.reclaimRunning(setup, lc) {
 		return idleStopped

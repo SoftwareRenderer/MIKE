@@ -84,6 +84,54 @@ func TestFitRequestSendsAFittingConversationUnchanged(t *testing.T) {
 	}
 }
 
+func TestFitRequestKeepsHistoricalResultsWithinHardWindowDuringHint(t *testing.T) {
+	t.Parallel()
+	te, setup, lc := gateSetup(t, 1000)
+	lc.messages = append(convWith(trimRow{id: "old", name: types.ToolReadFile, output: filler(850, "aa")}),
+		types.ChatMessage{Role: "assistant", Content: "working"},
+		types.ChatMessage{Role: "user", Content: compactionHintText(setup.task.ID)},
+	)
+	estimated := estimatePromptTokens(lc.messages)
+	if estimated <= promptBudget(1000, defaultSummarizeThreshold) || estimated > 1000 {
+		t.Fatalf("test request = %d tokens, want between the prompt budget and hard window", estimated)
+	}
+	want := lc.messages[3].Content
+
+	sent := te.fitRequestToWindow(setup, lc, "test-model")
+
+	if sent[3].Content != want || strings.Contains(sent[3].Content, "trimmed to") {
+		t.Error("the pending-hint request rewrote a historical result inside the hard window")
+	}
+	if got := summarizationRows(t, te, setup.task.ID, "thread-1"); got != 0 {
+		t.Errorf("%d summarization rows before the notes turns finish, want 0", got)
+	}
+}
+
+func TestFitRequestTrimsAboveHardWindowDuringHint(t *testing.T) {
+	t.Parallel()
+	te, setup, lc := gateSetup(t, 1000)
+	lc.messages = append(convWith(trimRow{id: "old", name: types.ToolReadFile, output: filler(1100, "aa")}),
+		types.ChatMessage{Role: "assistant", Content: "working"},
+		types.ChatMessage{Role: "user", Content: compactionHintText(setup.task.ID)},
+	)
+	if estimated := estimatePromptTokens(lc.messages); estimated <= 1000 {
+		t.Fatalf("test request = %d tokens, want above the hard window", estimated)
+	}
+	want := lc.messages[3].Content
+
+	sent := te.fitRequestToWindow(setup, lc, "test-model")
+
+	if !strings.Contains(sent[3].Content, "trimmed to") {
+		t.Error("the pending-hint request above the hard window was sent without trimming")
+	}
+	if over := estimatePromptTokens(sent) - 1000; over > 0 {
+		t.Errorf("the trimmed request is %d tokens over the hard window", over)
+	}
+	if lc.messages[3].Content != want {
+		t.Error("the trim reached the stored conversation instead of the sent copy")
+	}
+}
+
 func TestFitRequestWithoutAWindowJudgesNothing(t *testing.T) {
 	t.Parallel()
 	te, setup, lc := gateSetup(t, 8192)

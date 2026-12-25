@@ -54,8 +54,7 @@ type summarizeOrchestrator struct {
 		mu    sync.Mutex
 		tasks map[string]context.CancelFunc
 	}
-	// dbSummaryActive marks the provider call itself, not the hint turn before it. ForwardUserMessage
-	// may block a DB-started request only during that call; real input must be able to supersede the hint.
+	// dbSummaryActive marks only the provider call. Real input may supersede the preceding hint turns.
 	dbSummaryActive struct {
 		mu    sync.Mutex
 		tasks map[string]struct{}
@@ -714,7 +713,6 @@ func (s *summarizeOrchestrator) HandleSummarize(w http.ResponseWriter, r *http.R
 		}
 	}
 
-	// Idle task: persist the hint and start the run that answers it. The following turn compacts.
 	if err := s.startIdleCompaction(projectID, task, r.Context()); err != nil {
 		setSummarizing(s.store, s.appStreamMgr, projectID, task, false)
 		httputil.Fault(w, "summarize", err)

@@ -79,6 +79,8 @@ type ChatMessage struct {
 	ReasoningContent string        `json:"reasoning_content,omitempty"`
 	ToolCalls        []ToolCallMsg `json:"tool_calls,omitempty"`   // assistant's tool calls (for message history)
 	ToolCallID       string        `json:"tool_call_id,omitempty"` // tool result's reference to assistant's call
+	// ToolResultSuccess is internal metadata and is not sent to providers.
+	ToolResultSuccess *bool `json:"-"`
 }
 
 // ToolCallMsg is a tool call in an assistant message (non-streaming format).

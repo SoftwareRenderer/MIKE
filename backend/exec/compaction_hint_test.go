@@ -2,6 +2,8 @@ package exec
 
 import (
 	"context"
+	"encoding/json/v2"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -20,11 +22,18 @@ func TestCompactionHintTextUsesTaskID(t *testing.T) {
 	}
 }
 
+func compactionHintResult(id string, success bool) types.ChatMessage {
+	return types.ChatMessage{Role: "tool", ToolCallID: id, Content: "result", ToolResultSuccess: &success}
+}
+
 func TestCompactionHintStatus(t *testing.T) {
 	t.Parallel()
 
 	const taskID = "frost-amber-quartz"
 	hint := compactionHintText(taskID)
+	notesArgs := fmt.Sprintf(`{"path":%q}`, compactionNotesPath(taskID))
+	write := callMsg("write", types.ToolWriteFile, notesArgs)
+	edit := callMsg("edit", types.ToolEditFile, notesArgs)
 	for _, tc := range []struct {
 		name         string
 		messages     []types.ChatMessage
@@ -32,15 +41,81 @@ func TestCompactionHintStatus(t *testing.T) {
 		wantPending  bool
 	}{
 		{
-			name:        "waiting for the notes turn",
+			name:        "waiting for the notes turns",
 			messages:    []types.ChatMessage{{Role: "user", Content: hint}},
 			wantPending: true,
 		},
 		{
-			name: "answered and ready to compact",
+			name: "first text response uses the second turn",
 			messages: []types.ChatMessage{
 				{Role: "user", Content: hint},
-				{Role: "assistant", Content: "notes written"},
+				{Role: "assistant", Content: "no notes yet"},
+			},
+			wantPending: true,
+		},
+		{
+			name: "second text response completes the notes phase",
+			messages: []types.ChatMessage{
+				{Role: "user", Content: hint},
+				{Role: "assistant", Content: "still reading"},
+				{Role: "assistant", Content: "no notes needed"},
+			},
+			wantAnswered: true,
+			wantPending:  true,
+		},
+		{
+			name: "successful first notes write completes early",
+			messages: []types.ChatMessage{
+				{Role: "user", Content: hint},
+				{Role: "assistant", ToolCalls: []types.ToolCallMsg{write}},
+				compactionHintResult("write", true),
+			},
+			wantAnswered: true,
+			wantPending:  true,
+		},
+		{
+			name: "successful first notes edit completes early",
+			messages: []types.ChatMessage{
+				{Role: "user", Content: hint},
+				{Role: "assistant", ToolCalls: []types.ToolCallMsg{edit}},
+				compactionHintResult("edit", true),
+			},
+			wantAnswered: true,
+			wantPending:  true,
+		},
+		{
+			name: "failed first notes write uses the second turn",
+			messages: []types.ChatMessage{
+				{Role: "user", Content: hint},
+				{Role: "assistant", ToolCalls: []types.ToolCallMsg{write}},
+				compactionHintResult("write", false),
+			},
+			wantPending: true,
+		},
+		{
+			name: "write without a result uses the second turn",
+			messages: []types.ChatMessage{
+				{Role: "user", Content: hint},
+				{Role: "assistant", ToolCalls: []types.ToolCallMsg{write}},
+			},
+			wantPending: true,
+		},
+		{
+			name: "successful write to another path does not complete early",
+			messages: []types.ChatMessage{
+				{Role: "user", Content: hint},
+				{Role: "assistant", ToolCalls: []types.ToolCallMsg{callMsg("other", types.ToolWriteFile, `{"path":"/tmp/other.md"}`)}},
+				compactionHintResult("other", true),
+			},
+			wantPending: true,
+		},
+		{
+			name: "failed first write followed by second response completes",
+			messages: []types.ChatMessage{
+				{Role: "user", Content: hint},
+				{Role: "assistant", ToolCalls: []types.ToolCallMsg{write}},
+				compactionHintResult("write", false),
+				{Role: "assistant", Content: "no notes needed"},
 			},
 			wantAnswered: true,
 			wantPending:  true,
@@ -65,6 +140,43 @@ func TestCompactionHintStatus(t *testing.T) {
 			answered, pending := compactionHintStatus(tc.messages, taskID)
 			if answered != tc.wantAnswered || pending != tc.wantPending {
 				t.Fatalf("compactionHintStatus() = (%t, %t), want (%t, %t)", answered, pending, tc.wantAnswered, tc.wantPending)
+			}
+		})
+	}
+}
+
+func TestCompactionHintWriteSuccessSurvivesRebuild(t *testing.T) {
+	t.Parallel()
+
+	const taskID = "frost-amber-quartz"
+	for _, tc := range []struct {
+		name         string
+		success      bool
+		wantAnswered bool
+	}{
+		{name: "successful write", success: true, wantAnswered: true},
+		{name: "failed write", success: false, wantAnswered: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invocation, err := json.Marshal(map[string]any{
+				"tool_id": "write", "tool_name": types.ToolWriteFile,
+				"raw_args": fmt.Sprintf(`{"path":%q}`, compactionNotesPath(taskID)),
+			})
+			if err != nil {
+				t.Fatalf("marshal invocation: %v", err)
+			}
+			result, err := json.Marshal(map[string]any{"output": "notes", "success": tc.success})
+			if err != nil {
+				t.Fatalf("marshal result: %v", err)
+			}
+			rebuilt := groupTaskMessages([]types.TaskMessage{
+				{Role: "user", Content: compactionHintText(taskID)},
+				{ID: "assistant", Role: "assistant"},
+				{Role: "tool_call", AssistantMsgID: "assistant", ToolCalls: string(invocation), ToolResult: string(result)},
+			})
+			answered, pending := compactionHintStatus(rebuilt, taskID)
+			if answered != tc.wantAnswered || !pending {
+				t.Fatalf("compactionHintStatus() = (%t, %t), want (%t, true)", answered, pending, tc.wantAnswered)
 			}
 		})
 	}

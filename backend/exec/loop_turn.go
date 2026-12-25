@@ -524,7 +524,8 @@ func (lc *loopContext) appendToolTurn(assistantText string, toolResults []toolRe
 	}
 	lc.messages = append(lc.messages, assistantMsg)
 	for _, tr := range toolResults {
-		lc.messages = append(lc.messages, types.ChatMessage{Role: "tool", Content: tr.output, ToolCallID: tr.toolCallID})
+		success := tr.success
+		lc.messages = append(lc.messages, types.ChatMessage{Role: "tool", Content: tr.output, ToolCallID: tr.toolCallID, ToolResultSuccess: &success})
 	}
 }
 

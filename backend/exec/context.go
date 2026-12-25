@@ -461,7 +461,11 @@ func toolResultMessage(m types.TaskMessage) (types.ChatMessage, bool) {
 		return types.ChatMessage{}, false
 	}
 	output, _ := result["output"].(string)
-	return types.ChatMessage{Role: "tool", Content: output, ToolCallID: toolCallIDFromMessage(m)}, true
+	var success *bool
+	if value, ok := result["success"].(bool); ok {
+		success = &value
+	}
+	return types.ChatMessage{Role: "tool", Content: output, ToolCallID: toolCallIDFromMessage(m), ToolResultSuccess: success}, true
 }
 
 // collectUniqueModels lists the distinct models across assistant messages.

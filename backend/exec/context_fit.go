@@ -126,7 +126,8 @@ func reportedConversation(lc *loopContext) int {
 
 // fitRequestToWindow returns the messages one LLM call is sent, made to fit the model's window: a
 // conversation already past the budget is summarized, otherwise the tool results that do not fit are trimmed.
-// Trimming lands on this copy and never on lc.messages, so every send cuts again from the full conversation.
+// An active hint may use the full reported window. Trimming affects only this copy, so each send starts
+// from the full conversation.
 func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext, activeModel string) []types.ChatMessage {
 	if lc.manualCompaction != nil && lc.manualCompaction.ctx.Err() != nil {
 		te.summarize.retireCompactionHint(setup, lc)
@@ -152,18 +153,22 @@ func (te *TaskExecutor) fitRequestToWindow(setup *taskExecSetup, lc *loopContext
 			llmMessages = buildLLMContext(lc.messages)
 			extra = 0
 		case !pending && !realUserTurnPending(lc.messages, setup.task.ID) && len(lc.messages) != lc.summarizedAtLen && te.summarize.queueCompactionHint(setup, lc, nil):
-			// The hint is the next turn's input. Compaction waits until that turn has answered.
 			llmMessages = buildLLMContext(lc.messages)
 			extra = max(reportedConversation(lc)-conversationTokens(llmMessages), 0)
 		}
 	}
+	// An active hint trims only beyond the reported window; the soft budget still triggers compaction.
+	trimBudget := budget
+	if _, pending := compactionHintStatus(lc.messages, setup.task.ID); pending && lc.contextWindow != nil {
+		trimBudget = *lc.contextWindow
+	}
 	// trimToFit measures the request itself, so it is charged the same shortfall. A batch cause leaves the
 	// conversation inside the budget, so this stays positive.
-	trimmed, reports := trimToFit(llmMessages, budget-extra)
+	trimmed, reports := trimToFit(llmMessages, trimBudget-extra)
 	for _, r := range reports {
 		logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf(
 			"trimmed %s result to %d tokens, dropping %d, to fit a %d token budget",
-			r.toolName, r.keptTokens, r.droppedTokens, budget)
+			r.toolName, r.keptTokens, r.droppedTokens, trimBudget)
 	}
 	return trimmed
 }

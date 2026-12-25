@@ -67,20 +67,21 @@ func mockSummarySeqLLM(seq ...string) *httptest.Server {
 	}))
 }
 
-// answerCompactionHint persists the assistant response that lets a deferred compaction proceed.
 func answerCompactionHint(t *testing.T, te *TaskExecutor, setup *taskExecSetup, lc *loopContext, content string) {
 	t.Helper()
 	answered, pending := compactionHintStatus(lc.messages, setup.task.ID)
 	if !pending || answered {
 		t.Fatalf("compaction hint is not waiting for an answer (answered=%t pending=%t)", answered, pending)
 	}
-	lc.messages = append(lc.messages, types.ChatMessage{Role: "assistant", Content: content})
-	row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
-	if err := te.store.CreateTaskMessage(&types.TaskMessage{
-		ID: row.id, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID,
-		Role: "assistant", Content: content, CreatedAt: row.at,
-	}); err != nil {
-		t.Fatalf("persist compaction hint answer: %v", err)
+	for range compactionHintCycleLimit {
+		lc.messages = append(lc.messages, types.ChatMessage{Role: "assistant", Content: content})
+		row := storedRow{id: uuid.New().String(), at: time.Now().UTC()}
+		if err := te.store.CreateTaskMessage(&types.TaskMessage{
+			ID: row.id, TaskID: setup.task.ID, ThreadID: setup.task.CurrentThreadID,
+			Role: "assistant", Content: content, CreatedAt: row.at,
+		}); err != nil {
+			t.Fatalf("persist compaction hint answer: %v", err)
+		}
 	}
 }
 
