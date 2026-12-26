@@ -1,8 +1,10 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"mike/backend/store"
@@ -15,10 +17,12 @@ import (
 // recordingTaskDeleter answers the project handler's delete path with the batch it was handed.
 type recordingTaskDeleter struct {
 	batches [][]string
+	err     error
 }
 
-func (r *recordingTaskDeleter) deleteTaskTrees(projectID string, taskIDs ...string) {
+func (r *recordingTaskDeleter) deleteTaskTrees(projectID string, taskIDs ...string) error {
 	r.batches = append(r.batches, append([]string{projectID}, taskIDs...))
+	return r.err
 }
 
 func deleteProject(t *testing.T, h *ProjectHandler, projectID string) *httptest.ResponseRecorder {
@@ -94,26 +98,24 @@ func TestProjectDeleteNamesOnlyTheRootTasks(t *testing.T) {
 	}
 }
 
-// Without the task path the row still goes — refusing would strand the project — and the WARN is the
-// only signal that those tasks' containers are still running.
-func TestProjectDeleteWithoutTaskPathStillDeletesTheRow(t *testing.T) {
+// Without task teardown, deleting the project row would strand task resources.
+func TestProjectDeleteWithoutTaskPathKeepsTheRow(t *testing.T) {
 	h, projID, s := testProjectHandlerWithStore(t)
 	seedTaskTree(t, s, projID)
 
 	rr := deleteProject(t, h, projID)
-	if rr.Code != http.StatusNoContent {
-		t.Fatalf("delete project with no task path = %d: %s", rr.Code, rr.Body.String())
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("delete project with no task path = %d, want 500: %s", rr.Code, rr.Body.String())
 	}
-	if _, err := s.Project(projID); err == nil {
-		t.Error("the project row survived the delete")
+	if _, err := s.Project(projID); err != nil {
+		t.Errorf("the project row was deleted after incomplete task teardown: %v", err)
 	}
 	tasks, err := s.TasksByProject(projID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The rows go with the project by CASCADE; the containers and worktrees are what nobody owns.
-	if len(tasks) != 0 {
-		t.Errorf("%d task rows survived the CASCADE", len(tasks))
+	if len(tasks) != 3 {
+		t.Errorf("%d task rows remain, want all 3", len(tasks))
 	}
 }
 
@@ -134,6 +136,32 @@ func TestProjectDeleteStopsTheProjectsOwnSandboxContainer(t *testing.T) {
 	}
 	if recorder.stoppedProjects[0] != projID {
 		t.Errorf("containers stopped for %q, want %q", recorder.stoppedProjects[0], projID)
+	}
+}
+
+func TestProjectDeleteStopsWhenTaskTeardownFails(t *testing.T) {
+	h, projID, s := testProjectHandlerWithStore(t)
+	recorder := &recordingTaskDeleter{err: errors.New("injected task teardown refusal")}
+	h.tasks = recorder
+	seedTaskTree(t, s, projID)
+
+	rr := deleteProject(t, h, projID)
+	if rr.Code != http.StatusInternalServerError {
+		t.Fatalf("delete project = %d, want 500: %s", rr.Code, rr.Body.String())
+	}
+	if _, err := s.Project(projID); err != nil {
+		t.Errorf("project row was deleted after task teardown failed: %v", err)
+	}
+}
+
+func TestStopProjectSandboxReportsTaskListFailure(t *testing.T) {
+	h, projID, s := testProjectHandlerWithStore(t)
+	if _, err := s.Exec("DROP TABLE tasks"); err != nil {
+		t.Fatalf("drop tasks table: %v", err)
+	}
+
+	if err := h.stopProjectSandbox(projID); err == nil || !strings.Contains(err.Error(), "list tasks for sandbox cleanup") {
+		t.Errorf("stopProjectSandbox error = %v, want the task-list failure", err)
 	}
 }
 

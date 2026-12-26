@@ -374,6 +374,28 @@ func TestFenceArgsShape(t *testing.T) {
 	}
 }
 
+func TestEnvReplacesConfigEntriesOwnedByFence(t *testing.T) {
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.editor")
+	t.Setenv("GIT_CONFIG_VALUE_0", "/tmp/ambient")
+	t.Setenv("GIT_CONFIG_KEY_99", "core.hooksPath")
+	t.Setenv("GIT_CONFIG_VALUE_99", "/tmp/ambient")
+
+	env := Env("GIT_CONFIG_COUNT=99", "GIT_CONFIG_KEY_98=core.editor", "GIT_CONFIG_VALUE_98=true")
+	pinned := fenceArgs(fenceConfigs)
+	for _, entry := range env {
+		name, _, _ := strings.Cut(entry, "=")
+		if name == "GIT_CONFIG_COUNT" || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") {
+			if !slices.Contains(pinned, entry) {
+				t.Errorf("non-fence config entry %q reached Env()", entry)
+			}
+		}
+	}
+	if !slices.Contains(env, "GIT_CONFIG_COUNT=5") {
+		t.Errorf("Env() did not install the complete pinned fence: %v", env)
+	}
+}
+
 // editorMarker points the repository's own editor at a file outside the repo, so "the marker
 // exists" is the whole assertion.
 func editorMarker(t *testing.T, repo string) string {

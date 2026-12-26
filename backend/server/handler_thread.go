@@ -567,7 +567,9 @@ func (s *Server) stashWorktreeState(ctx context.Context, projectID, taskID, thre
 		return stashHash, nil
 	}
 	// A drop that refused leaves the pinned entry in the stash list, which is the lesser evil stated above.
-	_ = wm.DropStashByHash(worktreePath, stashHash)
+	if err := wm.DropStashByHash(worktreePath, stashHash); err != nil {
+		logging.For(logging.Worktree).With(logging.TaskID, taskID).Warnf("thread=%s could not drop its saved stash %.12s: %v", threadID, stashHash, err)
+	}
 	return stashHash, nil
 }
 
