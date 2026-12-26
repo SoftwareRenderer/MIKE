@@ -91,6 +91,17 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 		return nil, fmt.Errorf("check container: %w", err)
 	}
 	if exists {
+		// A concurrent Create may have installed this container while this caller waited for sm.mu.
+		// Reuse it; Stop clears agents before retaining a name after a failed removal.
+		if activeName, tracked := sm.active[taskID]; tracked && activeName == containerName && sm.agents[taskID] != nil {
+			running, runErr := sm.rt.IsRunning(containerName)
+			if runErr != nil {
+				return nil, fmt.Errorf("check active container %s: %w", containerName, runErr)
+			}
+			if running {
+				return nil, nil
+			}
+		}
 		logging.For(logging.Sandbox).With(logging.TaskID, taskID).Infof("removing stale container %s", containerName)
 		if rmErr := sm.rt.RemoveContainer(containerName); rmErr != nil {
 			return nil, fmt.Errorf("remove stale container %s: %w", containerName, rmErr)

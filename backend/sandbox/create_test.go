@@ -379,3 +379,65 @@ func TestMemoryLimitEnforced(t *testing.T) {
 		t.Error("sandbox container is not running after OOM kill")
 	}
 }
+
+// A terminal and the executor can race to create the same task container.
+func TestCreateReusesActiveRunningContainer(t *testing.T) {
+	dir := t.TempDir()
+	binDir := filepath.Join(dir, "bin")
+	if err := os.Mkdir(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(dir, "podman.log")
+	script := `#!/bin/sh
+printf '%s\n' "$*" >> '@LOG@'
+case " $* " in
+  *" inspect "*)
+    case " $* " in
+      *" {{.State.Running}} "*) printf 'true\n' ;;
+    esac
+    exit 0
+    ;;
+  *" rm "*) exit 0 ;;
+esac
+exit 1
+`
+	script = strings.ReplaceAll(script, "@LOG@", log)
+	if err := os.WriteFile(filepath.Join(binDir, "podman"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	bridgePath := filepath.Join(dir, "sandbox-bridge")
+	if err := os.WriteFile(bridgePath, []byte("bridge"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	worktree := filepath.Join(dir, "worktree")
+	if err := os.Mkdir(worktree, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: /worktrees/admin/task\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	const taskID = "task-active"
+	containerName := ContainerNamePrefix + "-" + taskID
+	rt := sandboxruntime.NewRuntimeWithBoot(sandboxruntime.Boot{AgentPath: bridgePath, RunscPath: "/bin/true"})
+	sm := &SandboxManager{
+		rt: rt, active: map[string]string{taskID: containerName},
+		agents: map[string]*agentConn{taskID: {}}, available: true,
+	}
+	sm.podmanRun = func(args ...string) ([]byte, error) {
+		return nil, errors.New("unexpected create after stale removal")
+	}
+
+	if _, err := sm.Create(taskID, worktree, &types.Project{Name: "test-proj"}, SandboxOpts{NetworkIsolation: true}); err != nil {
+		t.Fatalf("Create reused the active container: %v", err)
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(calls), "rm -f "+containerName) {
+		t.Fatalf("Create removed the active container:\n%s", calls)
+	}
+}
