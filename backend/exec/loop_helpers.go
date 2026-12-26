@@ -560,9 +560,21 @@ func textStopAutoAnswerEligible(task *types.Task, assistantText string) bool {
 	return task.Autostarted && task.ParentTaskID != "" && !task.IsPlanMode() && !task.IsExploreMode() && strings.TrimSpace(assistantText) != ""
 }
 
+// refreshAutoAnswerProvenance picks up a real send that cleared the stored flag while this run was
+// already using its own task copy.
+func (te *TaskExecutor) refreshAutoAnswerProvenance(task *types.Task) {
+	if !task.Autostarted {
+		return
+	}
+	if fresh, err := te.store.TaskByID(task.ID); err == nil {
+		task.Autostarted = fresh.Autostarted
+	}
+}
+
 // answerTextStop shares the parent-context answer and advisory write between live turns and starts.
 func (te *TaskExecutor) answerTextStop(setup *taskExecSetup, lc *loopContext, assistantText string) bool {
-	if !textStopAutoAnswerEligible(setup.task, assistantText) || setup.ctx.Err() != nil {
+	te.refreshAutoAnswerProvenance(setup.task)
+	if len(setup.userMsgChan) != 0 || !textStopAutoAnswerEligible(setup.task, assistantText) || setup.ctx.Err() != nil {
 		return false
 	}
 

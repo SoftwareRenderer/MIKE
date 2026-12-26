@@ -88,12 +88,20 @@ func (te *TaskExecutor) HandleSend(w http.ResponseWriter, r *http.Request) {
 	var rowAt time.Time
 	lastRowIsThisMessage := false
 	if last, err := te.store.LastMessageInThread(threadID); err == nil && last != nil &&
-		last.Role == "user" && last.Content == req.Content && last.Attachments == req.Attachments {
+		last.Role == "user" && !last.IsLoopHint && last.Content == req.Content && last.Attachments == req.Attachments {
 		lastRowIsThisMessage = true
 		msgID = last.ID
 		rowAt = last.CreatedAt
 	}
 	isDuplicate := lastRowIsThisMessage && !req.Regenerate
+
+	// A real send hands involvement to the person. Loop hints never pass through this handler.
+	if !isDuplicate && task.Autostarted {
+		task.Autostarted = false
+		if err := te.storeTask(task, projectID); err != nil {
+			logging.For(logging.Exec).With(logging.TaskID, taskID).Warnf("clear autostarted provenance after user message: %v", err)
+		}
+	}
 
 	// Start the task if it was in Review or Done. Deduped messages do not move the task.
 	if !isDuplicate && (task.Status == types.StatusReview || task.Status == types.StatusDone) {

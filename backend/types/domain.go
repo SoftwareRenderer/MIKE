@@ -43,7 +43,7 @@ type Task struct {
 	// line. Only a title a model wrote may name the task's branch.
 	TitleLLM bool `json:"-"`
 	// Autostarted records that this run began without a click on this task; StartTask() resets it, and
-	// only such a run may be answered from the parent's context.
+	// a real user send clears it. Only such a run may be answered from the parent's context.
 	Autostarted bool      `json:"-"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`

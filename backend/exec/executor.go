@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -823,6 +824,17 @@ const (
 	StartedByServer
 )
 
+// lastNonLoopHintMessage finds the last row that represents a person's or the model's turn.
+// Loop hints use the user role but are system steering, so they do not hide an assistant stop.
+func lastNonLoopHintMessage(messages []types.TaskMessage) (types.TaskMessage, bool) {
+	for _, message := range slices.Backward(messages) {
+		if !message.IsLoopHint {
+			return message, true
+		}
+	}
+	return types.TaskMessage{}, false
+}
+
 // StartTask begins execution for a task and records who began it.
 func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) error {
 	execSetup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
@@ -852,8 +864,8 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 
 	// A pending hint keeps the run alive for its notes cycles or deferred summary.
 	_, pendingHint := compactionHintStatus(groupTaskMessages(existingMsgs), task.ID)
-	if len(existingMsgs) > 0 && existingMsgs[len(existingMsgs)-1].Role == "assistant" && !pendingHint {
-		last := existingMsgs[len(existingMsgs)-1]
+	last, hasLast := lastNonLoopHintMessage(existingMsgs)
+	if hasLast && last.Role == "assistant" && !pendingHint {
 		if last.ToolCalls == "" && textStopAutoAnswerEligible(task, last.Content) {
 			execSetup.initialTextStop = last.Content
 		} else {
@@ -863,11 +875,8 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 			return nil
 		}
 	}
-	if len(existingMsgs) > 0 && task.Autostarted && task.ParentTaskID != "" {
-		last := existingMsgs[len(existingMsgs)-1]
-		if last.Role == "tool_call" {
-			execSetup.initialAskQuestion, _ = storedQuestionFromMessage(existingMsgs, last)
-		}
+	if hasLast && task.Autostarted && task.ParentTaskID != "" && last.Role == "tool_call" {
+		execSetup.initialAskQuestion, _ = storedQuestionFromMessage(existingMsgs, last)
 	}
 
 	// An agent sends its own status:running (Pi does it via agent_start).
