@@ -829,17 +829,15 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 	// A pending hint keeps the run alive for its notes cycles or deferred summary.
 	_, pendingHint := compactionHintStatus(groupTaskMessages(existingMsgs), task.ID)
 	if len(existingMsgs) > 0 && existingMsgs[len(existingMsgs)-1].Role == "assistant" && !pendingHint {
-		logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("last message is from assistant, skipping LLM call -> review (awaiting user)")
-		te.releasePrepared(execSetup)
-		if fresh, err := te.store.Task(projectID, taskID); err == nil {
-			fresh.Status = types.StatusReview
-			fresh.ExecutionState = types.ExecStateIdle
-			fresh.Output = "Nothing to run — the agent has the last word and is waiting for your reply"
-			fresh.UpdatedAt = time.Now().UTC()
-			_ = te.storeTask(fresh, projectID)
-			te.appStreamMgr.BroadcastTaskUpdated(projectID, fresh)
+		last := existingMsgs[len(existingMsgs)-1]
+		if last.ToolCalls == "" && textStopAutoAnswerEligible(task, last.Content) {
+			execSetup.initialTextStop = last.Content
+		} else {
+			logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("last message is from assistant, skipping LLM call -> review (awaiting user)")
+			te.releasePrepared(execSetup)
+			te.settleAssistantLastTask(execSetup)
+			return nil
 		}
-		return nil
 	}
 
 	// An agent sends its own status:running (Pi does it via agent_start).
@@ -849,6 +847,17 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 
 	go te.executeTask(execSetup)
 	return nil
+}
+
+func (te *TaskExecutor) settleAssistantLastTask(setup *taskExecSetup) {
+	if fresh, err := te.store.Task(setup.projectID, setup.task.ID); err == nil {
+		fresh.Status = types.StatusReview
+		fresh.ExecutionState = types.ExecStateIdle
+		fresh.Output = "Nothing to run — the agent has the last word and is waiting for your reply"
+		fresh.UpdatedAt = time.Now().UTC()
+		_ = te.storeTask(fresh, setup.projectID)
+		te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, fresh)
+	}
 }
 
 // cancelTaskForStop cancels the registered run. Preparing entries remain until cleanup;

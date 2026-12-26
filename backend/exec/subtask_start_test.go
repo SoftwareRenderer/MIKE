@@ -750,6 +750,8 @@ func TestAutoStartNextSibling_ReviewBlocksChainThenUnblocks(t *testing.T) {
 		{ID: r1ID, ProjectID: projectID, Title: "R1", Prompt: "R1 prompt", Status: types.StatusInProgress, ExecutionState: types.ExecStateIdle, ParentTaskID: c1ID},
 	}
 	for _, tk := range tasks {
+		// Plan mode keeps seeded assistant tails out of auto-answering.
+		tk.OperatingMode = types.ModePlan
 		if err := te.store.CreateTask(tk); err != nil {
 			t.Fatal(err)
 		}

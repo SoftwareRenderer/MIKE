@@ -267,6 +267,23 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 		te.releaseAssignedPorts(setup)
 	}()
 
+	if setup.initialTextStop != "" && len(setup.userMsgChan) > 0 {
+		// A queued user message takes precedence over the stored stop.
+		setup.initialTextStop = ""
+	}
+	if setup.initialTextStop != "" {
+		if te.answerTextStop(setup, &loopContext{}, setup.initialTextStop) {
+			setup.initialTextStop = ""
+		} else {
+			if setup.ctx.Err() != nil {
+				te.handleCancelledTask(setup.ctx, setup.task.ID)
+			} else {
+				te.settleAssistantLastTask(setup)
+			}
+			return
+		}
+	}
+
 	// Both admission gates are taken before the container exists; acquireRunSlots says why.
 	if !te.acquireRunSlots(setup) {
 		return

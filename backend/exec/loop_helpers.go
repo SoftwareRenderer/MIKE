@@ -556,14 +556,14 @@ func (te *TaskExecutor) flushAdvisories(setup *taskExecSetup, lc *loopContext) {
 	lc.pendingAdvisories = nil
 }
 
-// autoAnswerTextStop answers a text-only turn from the parent's context.
-// Returns turnNextLLMCall if the answer landed, turnStop if cancelled, and turnWaitIdle otherwise.
-func (te *TaskExecutor) autoAnswerTextStop(setup *taskExecSetup, lc *loopContext, assistantText string) turnOutcome {
-	if !setup.task.Autostarted || setup.task.ParentTaskID == "" || setup.task.IsPlanMode() || setup.task.IsExploreMode() {
-		return turnWaitIdle
-	}
-	if strings.TrimSpace(assistantText) == "" || setup.ctx.Err() != nil {
-		return turnWaitIdle
+func textStopAutoAnswerEligible(task *types.Task, assistantText string) bool {
+	return task.Autostarted && task.ParentTaskID != "" && !task.IsPlanMode() && !task.IsExploreMode() && strings.TrimSpace(assistantText) != ""
+}
+
+// answerTextStop shares the parent-context answer and advisory write between live turns and starts.
+func (te *TaskExecutor) answerTextStop(setup *taskExecSetup, lc *loopContext, assistantText string) bool {
+	if !textStopAutoAnswerEligible(setup.task, assistantText) || setup.ctx.Err() != nil {
+		return false
 	}
 
 	answers, err := te.automatedAnswers(setup.ctx, setup.task, []string{assistantText})
@@ -573,13 +573,21 @@ func (te *TaskExecutor) autoAnswerTextStop(setup *taskExecSetup, lc *loopContext
 	if err != nil {
 		// A run nobody is watching still ends where a person can see it.
 		logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf("automated answer to a text-only stop failed: %v, leaving the task for the user", err)
-		return turnWaitIdle
+		return false
 	}
 
 	// The answer is what the user would have typed, and the user never typed it: an
 	// advisory row is the one representation that says so in both directions.
 	queueAdvisory(lc, advisory{kind: advisoryAutoAnswer, text: answers[0]})
 	te.flushAdvisories(setup, lc)
+	return true
+}
+
+// Returns turnNextLLMCall if the answer landed, turnStop if cancelled, and turnWaitIdle otherwise.
+func (te *TaskExecutor) autoAnswerTextStop(setup *taskExecSetup, lc *loopContext, assistantText string) turnOutcome {
+	if !te.answerTextStop(setup, lc, assistantText) {
+		return turnWaitIdle
+	}
 
 	// The turn released the running-task slot on its way to idle; reclaim it before
 	// claiming the run again.
