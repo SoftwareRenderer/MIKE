@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -492,31 +493,55 @@ func (te *TaskExecutor) RunWithGate(ctx context.Context, serverURL string, fn fu
 	return fn()
 }
 
-// automatedAnswers answers an auto-started subtask's questions in one LLM call using the parent's prompt
-// context, and returns one answer per question.
-func (te *TaskExecutor) automatedAnswers(ctx context.Context, subtask *types.Task, questions []string) ([]string, error) {
-	if subtask.ParentTaskID == "" {
+// rootTaskForAnswer returns the top ancestor whose context answers a descendant's questions.
+// The walk rejects broken parent chains instead of guessing at a context.
+func (te *TaskExecutor) rootTaskForAnswer(task *types.Task) (*types.Task, error) {
+	if task.ParentTaskID == "" {
 		return nil, errors.New("task has no parent; cannot auto-answer")
 	}
-	parent, err := te.store.TaskByID(subtask.ParentTaskID)
+
+	seen := map[string]struct{}{task.ID: {}}
+	var root *types.Task
+	for id, depth := task.ParentTaskID, 0; id != ""; depth++ {
+		if depth >= maxAncestorWalk {
+			return nil, fmt.Errorf("resolve root task for %s: parent chain exceeds %d tasks", task.ID, maxAncestorWalk)
+		}
+		if _, ok := seen[id]; ok {
+			return nil, fmt.Errorf("resolve root task for %s: parent chain contains a cycle at %s", task.ID, id)
+		}
+		seen[id] = struct{}{}
+		ancestor, err := te.store.TaskByID(id)
+		if err != nil {
+			return nil, fmt.Errorf("get root ancestor %s: %w", id, err)
+		}
+		root = ancestor
+		id = ancestor.ParentTaskID
+	}
+	return root, nil
+}
+
+// automatedAnswers answers an auto-started subtask's questions in one LLM call using the root task's
+// prompt context, and returns one answer per question.
+func (te *TaskExecutor) automatedAnswers(ctx context.Context, subtask *types.Task, questions []string) ([]string, error) {
+	root, err := te.rootTaskForAnswer(subtask)
 	if err != nil {
-		return nil, fmt.Errorf("get parent task: %w", err)
+		return nil, err
 	}
 	if len(questions) == 0 {
 		return nil, errors.New("no questions to answer")
 	}
 
 	systemPrompt, userPrompt, err := prompts.RenderAnswerQuestionPrompt(prompts.AnswerQuestionData{
-		ParentTitle:  parent.Title,
-		ParentPrompt: parent.Prompt,
+		ParentTitle:  root.Title,
+		ParentPrompt: root.Prompt,
 		Questions:    questions,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("render answer prompt: %w", err)
 	}
 
-	// Resolve the endpoint: the parent's config first, then the subtask's, then the Utility pair.
-	serverURL, model := parent.LlamaServerURL, parent.ModelName
+	// Resolve the endpoint: the root's config first, then the subtask's, then the Utility pair.
+	serverURL, model := root.LlamaServerURL, root.ModelName
 	if serverURL == "" || model == "" {
 		serverURL, model = subtask.LlamaServerURL, subtask.ModelName
 	}
@@ -799,6 +824,17 @@ const (
 	StartedByServer
 )
 
+// lastNonLoopHintMessage finds the last row that represents a person's or the model's turn.
+// Loop hints use the user role but are system steering, so they do not hide an assistant stop.
+func lastNonLoopHintMessage(messages []types.TaskMessage) (types.TaskMessage, bool) {
+	for _, message := range slices.Backward(messages) {
+		if !message.IsLoopHint {
+			return message, true
+		}
+	}
+	return types.TaskMessage{}, false
+}
+
 // StartTask begins execution for a task and records who began it.
 func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) error {
 	execSetup, err := te.prepareClaimedExecution(projectID, taskID, "", "")
@@ -828,8 +864,8 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 
 	// A pending hint keeps the run alive for its notes cycles or deferred summary.
 	_, pendingHint := compactionHintStatus(groupTaskMessages(existingMsgs), task.ID)
-	if len(existingMsgs) > 0 && existingMsgs[len(existingMsgs)-1].Role == "assistant" && !pendingHint {
-		last := existingMsgs[len(existingMsgs)-1]
+	last, hasLast := lastNonLoopHintMessage(existingMsgs)
+	if hasLast && last.Role == "assistant" && !pendingHint {
 		if last.ToolCalls == "" && textStopAutoAnswerEligible(task, last.Content) {
 			execSetup.initialTextStop = last.Content
 		} else {
@@ -839,11 +875,8 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 			return nil
 		}
 	}
-	if len(existingMsgs) > 0 && task.Autostarted && task.ParentTaskID != "" {
-		last := existingMsgs[len(existingMsgs)-1]
-		if last.Role == "tool_call" {
-			execSetup.initialAskQuestion, _ = storedQuestionFromMessage(existingMsgs, last)
-		}
+	if hasLast && task.Autostarted && task.ParentTaskID != "" && last.Role == "tool_call" {
+		execSetup.initialAskQuestion, _ = storedQuestionFromMessage(existingMsgs, last)
 	}
 
 	// An agent sends its own status:running (Pi does it via agent_start).

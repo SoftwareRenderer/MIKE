@@ -287,6 +287,7 @@ func (te *TaskExecutor) runTurnToolCalls(setup *taskExecSetup, lc *loopContext, 
 // commit-and-done click — the merge-conflict prompt invites exactly that question. A question beside
 // a request_review is answered first and does not stop the run, because the review still has to run.
 func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext, row storedRow, toolResults []toolResult, turnFailures []turnResult, hadRequestReview bool) bool {
+	te.refreshAutoAnswerProvenance(setup.task)
 	askResults := askQuestionResults(lc.pendingToolCalls, toolResults)
 	autoAnswered := false
 	if len(askResults) > 0 {
@@ -569,7 +570,13 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 			return turnStop
 		}
 		if !setup.task.IsExploreMode() && !setup.task.IsPlanMode() {
-			// In act mode: loop detected, inject hint, continue
+			// The hint is system input, not a person's message. An eligible autonomous child answers
+			// its statement stop before continuing; a queued real message still takes precedence.
+			if len(setup.userMsgChan) == 0 {
+				if out := te.autoAnswerTextStop(setup, lc, assistantText); out != turnWaitIdle {
+					return out
+				}
+			}
 			setup.task.ExecutionState = types.ExecStateRunning
 			te.persistTaskClaiming(setup)
 			return turnNextLLMCall

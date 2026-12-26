@@ -206,6 +206,44 @@ func TestHandleSend(t *testing.T) {
 	}
 }
 
+func TestHandleSendDoesNotDedupeLoopHint(t *testing.T) {
+	te, _, projectID, _ := setupExecutorWithGit(t)
+	m := newTextStopMock(false)
+	defer m.srv.Close()
+	const taskID, threadID = "send-loop-hint-task", "send-loop-hint-thread"
+	hint := buildHint(LoopStatement, "")
+	seedReviewTask(t, te, projectID, taskID, threadID,
+		types.TaskMessage{ID: "stored-hint", Role: "user", Content: hint, IsLoopHint: true})
+	task := taskRow(t, te, projectID, taskID)
+	task.Autostarted = true
+	task.LlamaServerURL = m.srv.URL
+	task.ModelName = "test-model"
+	if err := te.store.UpdateTask(task); err != nil {
+		t.Fatalf("update task: %v", err)
+	}
+	t.Cleanup(func() { stopExecutorIfStarted(t, te, taskID) })
+
+	if rec := sendUserMessage(t, te, projectID, taskID, hint, false); rec.Code != http.StatusCreated {
+		t.Fatalf("send status = %d, want 201 (body=%s)", rec.Code, rec.Body.String())
+	}
+	msgs, err := te.store.TaskMessages(taskID, threadID)
+	if err != nil {
+		t.Fatalf("read messages: %v", err)
+	}
+	var realMessages int
+	for _, msg := range msgs {
+		if msg.Role == "user" && msg.Content == hint && !msg.IsLoopHint {
+			realMessages++
+		}
+	}
+	if realMessages != 1 {
+		t.Errorf("real user rows with hint text = %d, want 1; the stored hint must not dedupe a person's send", realMessages)
+	}
+	if row := taskRow(t, te, projectID, taskID); row.Autostarted {
+		t.Error("Autostarted = true after a real send matching a loop hint")
+	}
+}
+
 // waitForExecutor polls until an executor is (or is not) present for taskID.
 func waitForExecutor(t *testing.T, te *TaskExecutor, taskID string, want bool) {
 	t.Helper()
