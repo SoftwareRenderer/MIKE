@@ -761,7 +761,10 @@ func (h *ProjectHandler) HandleSandboxBuild(w http.ResponseWriter, r *http.Reque
 	}
 
 	// Stop all containers and terminal sessions so they pick up the new image
-	h.stopProjectSandbox(id)
+	if err := h.stopProjectSandbox(id); err != nil {
+		sendLine("error: " + err.Error())
+		return
+	}
 
 	sse.JSON(buildResultFrame{Status: "built", BuildResult: result})
 }
@@ -1072,7 +1075,10 @@ func (h *ProjectHandler) handleUpdateProject(w http.ResponseWriter, r *http.Requ
 
 	// Containers and sessions are recreated with the new settings on next use.
 	if hasSandboxChange {
-		h.stopProjectSandbox(id)
+		if err := h.stopProjectSandbox(id); err != nil {
+			httputil.Fault(w, "stop project sandbox", err)
+			return
+		}
 	}
 	p, ok := resolveProject(w, r, h.store)
 	if !ok {
@@ -1151,8 +1157,11 @@ func (h *ProjectHandler) applySandboxFields(id string, req types.UpdateProjectRe
 }
 
 // stopProjectSandbox stops project's sandbox container and terminal sessions.
-func (h *ProjectHandler) stopProjectSandbox(projectID string) {
-	tasks, _ := h.store.TasksByProject(projectID)
+func (h *ProjectHandler) stopProjectSandbox(projectID string) error {
+	tasks, err := h.store.TasksByProject(projectID)
+	if err != nil {
+		return fmt.Errorf("list tasks for sandbox cleanup: %w", err)
+	}
 	taskIDs := make([]string, 0, len(tasks))
 	for _, task := range tasks {
 		taskIDs = append(taskIDs, task.ID)
@@ -1163,6 +1172,7 @@ func (h *ProjectHandler) stopProjectSandbox(projectID string) {
 	if h.terminalMgr != nil {
 		h.terminalMgr.RemoveProjectSessions(projectID)
 	}
+	return nil
 }
 
 // handleDeleteProject deletes project by tearing down tasks, then project resources. req.DeleteData adds
@@ -1190,15 +1200,23 @@ func (h *ProjectHandler) handleDeleteProject(w http.ResponseWriter, id string, r
 		return
 	}
 	if h.tasks == nil {
-		// Nothing else reports this: the project row is deleted and its tasks' containers keep running.
-		logging.For(logging.Managers).Warnf("project %s deleted with no task delete path wired: %d task(s) not torn down", id, len(tasks))
+		if len(tasks) > 0 {
+			httputil.Fault(w, "tear down project tasks", fmt.Errorf("no task delete path wired for project %s with %d task(s)", id, len(tasks)))
+			return
+		}
 	} else if roots := rootTaskIDs(tasks); len(roots) > 0 {
-		h.tasks.deleteTaskTrees(id, roots...)
+		if err := h.tasks.deleteTaskTrees(id, roots...); err != nil {
+			httputil.Fault(w, "tear down project tasks", err)
+			return
+		}
 	}
 	// Deleting the tasks does not cover what belongs to the project itself: its sandbox container, its
 	// terminal session, and its worktree directory. The directory is removed again here because a task
 	// whose worktree removal failed would otherwise leave it behind.
-	h.stopProjectSandbox(id)
+	if err := h.stopProjectSandbox(id); err != nil {
+		httputil.Fault(w, "stop project sandbox", err)
+		return
+	}
 	if h.worktreeMgr != nil {
 		if err := h.worktreeMgr.RemoveProjectWorktrees(id); err != nil {
 			logging.For(logging.Managers).Warnf("project %s: worktree directory cleanup failed: %v", id, err)

@@ -275,8 +275,16 @@ func TestCloneEnv(t *testing.T) {
 // request's redirect unless told not to, and a `-c` on the `git submodule` command line never reaches the
 // clone git spawns for the child — only the environment does.
 func TestSubmoduleEnvRefusesRedirects(t *testing.T) {
-	env := submoduleEnv(nil)
+	// Ambient config entries must not survive into the child's fence.
+	t.Setenv("GIT_CONFIG_COUNT", "100")
+	t.Setenv("GIT_CONFIG_KEY_0", "safe.directory")
+	t.Setenv("GIT_CONFIG_VALUE_0", "/tmp/operator")
+	t.Setenv("GIT_CONFIG_KEY_99", "http.followRedirects")
+	t.Setenv("GIT_CONFIG_VALUE_99", "true")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
 
+	env := submoduleEnv(nil)
 	for _, want := range []string{
 		"GIT_CONFIG_KEY_5=http.followRedirects",
 		"GIT_CONFIG_VALUE_5=false",
@@ -287,16 +295,34 @@ func TestSubmoduleEnvRefusesRedirects(t *testing.T) {
 		}
 	}
 
-	// A count that does not match the numbered keys makes git ignore every one of them, the pinned
-	// redirect refusal included.
+	got := make(map[string]string)
 	keys := 0
 	for _, entry := range env {
-		if strings.HasPrefix(entry, "GIT_CONFIG_KEY_") {
+		name, value, ok := strings.Cut(entry, "=")
+		if !ok {
+			continue
+		}
+		got[name] = value
+		if strings.HasPrefix(name, "GIT_CONFIG_KEY_") {
 			keys++
 		}
 	}
-	if want := fmt.Sprintf("GIT_CONFIG_COUNT=%d", keys); !slices.Contains(env, want) {
-		t.Errorf("submoduleEnv() declares %d KEY_n entries but not %q; git would fetch with redirects on: %v", keys, want, env)
+	wantCount := len(fenceConfigs) + len(submodulePinned)
+	if keys != wantCount || got["GIT_CONFIG_COUNT"] != fmt.Sprintf("%d", wantCount) {
+		t.Errorf("submoduleEnv() config fence has %d keys and count %q, want %d; environment:\n%v", keys, got["GIT_CONFIG_COUNT"], wantCount, env)
+	}
+	for _, name := range []string{"GIT_CONFIG_KEY_99", "GIT_CONFIG_VALUE_99"} {
+		if _, ok := got[name]; ok {
+			t.Errorf("inherited %s reached the child: %v", name, env)
+		}
+	}
+
+	// Verify git's resolved value with the child environment.
+	cmd := Command(t.TempDir(), "config", "--get", "http.followRedirects")
+	cmd.Env = env
+	out, err := cmd.CombinedOutput()
+	if err != nil || strings.TrimSpace(string(out)) != "false" {
+		t.Errorf("git resolved http.followRedirects to %q (error %v), want false; environment:\n%v", out, err, env)
 	}
 }
 

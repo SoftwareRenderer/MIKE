@@ -36,6 +36,8 @@ type AgentRunner struct {
 	// sendMu guards eventChan against a close during a send.
 	sendMu         sync.RWMutex
 	channelsClosed bool
+	// runCloseOnce makes subprocess and adapter teardown idempotent.
+	runCloseOnce sync.Once
 	// closeOnce makes channel teardown idempotent.
 	closeOnce   sync.Once
 	eventChan   chan pkgagent.Event
@@ -398,45 +400,44 @@ func (r *AgentRunner) PID() int {
 
 // Close ends the run: it aborts, waits for the process, and tears the channels down.
 func (r *AgentRunner) Close() {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.closed {
-		return
-	}
-	r.closed = true
+	r.runCloseOnce.Do(func() {
+		r.mu.Lock()
+		r.closed = true
+		r.mu.Unlock()
 
-	if r.stdin != nil {
-		// Detached: the abort goes to the child after the caller's own context is already spent.
-		abortCtx, abortCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		bytes := r.adapter.EncodeCommand(abortCtx, pkgagent.CommandAbort, nil)
-		abortCancel()
-		if bytes != nil {
-			_, _ = r.stdin.Write(bytes) // best-effort: a child already gone answers nothing
+		if r.stdin != nil {
+			// Detached: the abort goes to the child after the caller's own context is already spent.
+			abortCtx, abortCancel := context.WithTimeout(context.Background(), 2*time.Second)
+			bytes := r.adapter.EncodeCommand(abortCtx, pkgagent.CommandAbort, nil)
+			abortCancel()
+			if bytes != nil {
+				_, _ = r.stdin.Write(bytes) // best-effort: a child already gone answers nothing
+			}
+			r.stdin.Close()
 		}
-		r.stdin.Close()
-	}
 
-	if r.cmd != nil && r.cmd.Process != nil {
-		// Ends when the child exits; done is buffered, so a caller that gave up never blocks it.
-		done := make(chan error, 1)
-		go func() { done <- r.cmd.Wait() }()
+		if r.cmd != nil && r.cmd.Process != nil {
+			// Ends when the child exits; done is buffered, so a caller that gave up never blocks it.
+			done := make(chan error, 1)
+			go func() { done <- r.cmd.Wait() }()
 
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			r.cmd.Process.Signal(syscall.SIGTERM)
 			select {
 			case <-done:
 			case <-time.After(2 * time.Second):
-				r.cmd.Process.Kill()
-				<-done
+				r.cmd.Process.Signal(syscall.SIGTERM)
+				select {
+				case <-done:
+				case <-time.After(2 * time.Second):
+					r.cmd.Process.Kill()
+					<-done
+				}
 			}
 		}
-	}
 
-	r.adapter.Close()
+		r.adapter.Close()
 
-	r.closeChannels()
+		r.closeChannels()
+	})
 }
 
 // closeChannels closes the runner's channels, once.
@@ -560,6 +561,7 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 	}
 
 	if event.Type == pkgagent.EventTypePersist && len(event.PersistEntries) > 0 {
+		r.mu.Lock()
 		var turnCost float64
 		for _, entry := range event.PersistEntries {
 			if entry.ProviderName != "" {
@@ -568,10 +570,9 @@ func (r *AgentRunner) dispatchEvent(ctx context.Context, event pkgagent.Event) {
 			turnCost += entry.Cost
 		}
 		if turnCost > 0 {
-			r.mu.Lock()
 			r.sessionCost += turnCost
-			r.mu.Unlock()
 		}
+		r.mu.Unlock()
 	}
 
 	r.sendMu.RLock()

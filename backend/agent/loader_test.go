@@ -1,11 +1,17 @@
 package agent
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental/wazerotest"
+
 	"mike/backend/extensions"
+	pkgagent "mike/pkg/agent"
 )
 
 // resolveWasmPath is the only place the module's path is decided, and a path that does not exist means an
@@ -35,6 +41,12 @@ func putModule(t *testing.T, path string) {
 	if err := os.WriteFile(path, []byte("wasm"), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
+}
+
+func exportedWasmFunction(fn any, name string) *wazerotest.Function {
+	function := wazerotest.NewFunction(fn)
+	function.ExportNames = []string{name}
+	return function
 }
 
 func TestResolveWasmPathChoosesTheFolderThatHoldsTheModule(t *testing.T) {
@@ -89,5 +101,50 @@ func TestResolveWasmPathChoosesTheFolderThatHoldsTheModule(t *testing.T) {
 				t.Errorf("resolveWasmPath = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+func TestWasmAdapterAllocRejectsMissingResult(t *testing.T) {
+	alloc := exportedWasmFunction(func(context.Context, api.Module, uint32) {}, pkgagent.WasmFnAlloc)
+	module := wazerotest.NewModule(wazerotest.NewMemory(1024), alloc)
+	adapter := &wasmAdapter{module: module, memory: module.Memory()}
+
+	_, err := adapter.allocString([]byte("config"))
+	if err == nil {
+		t.Fatal("allocString accepted an Alloc call with no result")
+	}
+	if !strings.Contains(err.Error(), pkgagent.WasmFnAlloc) || !strings.Contains(err.Error(), "0 results") {
+		t.Errorf("allocString error = %q, want the function name and result count", err)
+	}
+}
+
+func TestWasmAdapterInitRejectsMissingResult(t *testing.T) {
+	init := exportedWasmFunction(func(context.Context, api.Module, uint32, uint32) {}, pkgagent.WasmFnInit)
+	module := wazerotest.NewModule(wazerotest.NewMemory(1024), init)
+	adapter := &wasmAdapter{module: module, memory: module.Memory()}
+
+	err := adapter.Init(context.Background(), nil)
+	if err == nil {
+		t.Fatal("Init accepted an Init call with no result")
+	}
+	if !strings.Contains(err.Error(), pkgagent.WasmFnInit) || !strings.Contains(err.Error(), "0 results") {
+		t.Errorf("Init error = %q, want the function name and result count", err)
+	}
+}
+
+func TestWasmAdapterInitRejectsInvalidSubprocessConfig(t *testing.T) {
+	init := exportedWasmFunction(func(context.Context, api.Module, uint32, uint32) int32 { return 0 }, pkgagent.WasmFnInit)
+	subprocessConfig := exportedWasmFunction(func(context.Context, api.Module) {}, pkgagent.WasmFnSubprocessConfig)
+	module := wazerotest.NewModule(wazerotest.NewMemory(1024), init, subprocessConfig)
+	resultCh := make(chan []byte, 1)
+	resultCh <- []byte("not-json")
+	adapter := &wasmAdapter{module: module, memory: module.Memory(), resultCh: resultCh}
+
+	err := adapter.Init(context.Background(), nil)
+	if err == nil {
+		t.Fatal("Init accepted invalid SubprocessConfig JSON")
+	}
+	if !strings.Contains(err.Error(), "decode SubprocessConfig") {
+		t.Errorf("Init error = %q, want a SubprocessConfig decode error", err)
 	}
 }

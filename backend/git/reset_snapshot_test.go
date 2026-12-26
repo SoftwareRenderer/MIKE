@@ -3,6 +3,7 @@ package git
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,5 +167,47 @@ func TestResetWorktreeTo_LegacyStashCommitRestoresFromItsTree(t *testing.T) {
 	}
 	if got := gitTrim(t, wt, "branch", "--show-current"); got != branch {
 		t.Errorf("branch is %q, want %q", got, branch)
+	}
+}
+
+func TestResetWorktreeToReportsCheckoutAndCleanFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		failCommand string
+		want        string
+	}{
+		{name: "checkout", failCommand: "checkout", want: "checkout HEAD"},
+		{name: "clean", failCommand: "clean", want: "clean worktree"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, taskID, _, _, wm := setupTestRepo(t)
+			if _, _, err := wm.CreateWorktree("test-project", taskID, "task/"+taskID, ""); err != nil {
+				t.Fatalf("CreateWorktree: %v", err)
+			}
+
+			// Refuse only the command under test.
+			stubGit(t, fmt.Sprintf(`#!/bin/sh
+if [ "$1" = "rev-parse" ]; then
+	printf 'snapshot\n'
+	exit 0
+fi
+if [ "$1" = "rev-list" ]; then
+	exit 0
+fi
+if [ "$1" = %q ]; then
+	echo 'injected reset refusal' >&2
+	exit 1
+fi
+exit 0
+`, tc.failCommand))
+
+			err := wm.ResetWorktreeTo(taskID, "snapshot")
+			if err == nil {
+				t.Fatal("ResetWorktreeTo accepted a refused git step")
+			}
+			if !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "injected reset refusal") {
+				t.Errorf("ResetWorktreeTo error = %v, want %q and git's refusal", err, tc.want)
+			}
+		})
 	}
 }

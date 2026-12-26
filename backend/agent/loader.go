@@ -157,6 +157,9 @@ func (a *wasmAdapter) allocString(data []byte) (int32, error) {
 	if err != nil {
 		return 0, fmt.Errorf("call %s: %w", agent.WasmFnAlloc, err)
 	}
+	if len(results) != 1 {
+		return 0, fmt.Errorf("%s returned %d results, want 1", agent.WasmFnAlloc, len(results))
+	}
 	ptr := api.DecodeI32(results[0])
 	if ptr == 0 {
 		return 0, fmt.Errorf("%s returned 0 (buffer exhausted, size=%d)", agent.WasmFnAlloc, len(data))
@@ -253,6 +256,9 @@ func (a *wasmAdapter) Init(ctx context.Context, config []byte) error {
 	if err != nil {
 		return fmt.Errorf("call %s: %w", agent.WasmFnInit, err)
 	}
+	if len(result) != 1 {
+		return fmt.Errorf("%s returned %d results, want 1", agent.WasmFnInit, len(result))
+	}
 	if api.DecodeI32(result[0]) != 0 {
 		return errors.New("adapter init returned error")
 	}
@@ -262,8 +268,9 @@ func (a *wasmAdapter) Init(ctx context.Context, config []byte) error {
 		return fmt.Errorf("validate SubprocessConfig: %w", err)
 	}
 	var cfg agent.SubprocessConfig
-	// An undecodable answer leaves the zero config, which the refusal below names.
-	_ = json.Unmarshal(cfgData, &cfg)
+	if err := json.Unmarshal(cfgData, &cfg); err != nil {
+		return fmt.Errorf("decode SubprocessConfig: %w", err)
+	}
 	if cfg.Binary == "" {
 		return errors.New("adapter init succeeded but SubprocessConfig returned empty binary (stale WASM?)")
 	}

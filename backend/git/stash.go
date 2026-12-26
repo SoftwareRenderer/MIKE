@@ -1,6 +1,7 @@
 package git
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -143,8 +144,8 @@ func (wm *WorktreeManager) listStashEntries(repoPath string) ([]StashEntry, erro
 	return entries, nil
 }
 
-// dropMatchingStashes lists the project's stashes, filters by predicate, and drops each match by ref, in
-// reverse order: dropping a high index first leaves the lower refs naming the same entries.
+// dropMatchingStashes drops matching entries by ref in reverse order so lower refs stay valid.
+// It attempts every match and joins list or drop failures so refused cleanup is not reported as success.
 func (wm *WorktreeManager) dropMatchingStashes(projectID string, filter func(subject string) bool) error {
 	project, err := wm.store.Project(projectID)
 	if err != nil {
@@ -152,14 +153,18 @@ func (wm *WorktreeManager) dropMatchingStashes(projectID string, filter func(sub
 	}
 	entries, err := wm.listStashEntries(project.Path)
 	if err != nil {
-		return nil
+		return fmt.Errorf("stash list: %w", err)
 	}
+	var errs []error
 	for i := len(entries) - 1; i >= 0; i-- {
 		if filter(entries[i].Subject) {
-			_ = wm.gitRun(project.Path, "stash", "drop", entries[i].Ref)
+			out, err := wm.gitRunInGitDir(project.Path, "stash", "drop", entries[i].Ref)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("stash drop %s: %s: %w", entries[i].Ref, gitMessage(out, err), err))
+			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // DropStashByHash drops the stash entry with this commit hash. An entry not in the list is treated as already
@@ -172,11 +177,15 @@ func (wm *WorktreeManager) DropStashByHash(repoPath, hash string) error {
 	hash = strings.TrimSpace(hash)
 	entries, err := wm.listStashEntries(repoPath)
 	if err != nil {
-		return nil
+		return fmt.Errorf("stash list: %w", err)
 	}
 	for _, e := range entries {
 		if e.Hash == hash || strings.HasPrefix(e.Hash, hash) {
-			return wm.gitRun(repoPath, "stash", "drop", e.Ref)
+			out, err := wm.gitRunInGitDir(repoPath, "stash", "drop", e.Ref)
+			if err != nil {
+				return fmt.Errorf("stash drop %s: %s: %w", e.Ref, gitMessage(out, err), err)
+			}
+			return nil
 		}
 	}
 	return nil
