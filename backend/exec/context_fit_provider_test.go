@@ -90,8 +90,8 @@ func TestHintProviderBoundaryBoundsHistoricalToolResults(t *testing.T) {
 		t.Fatalf("fixture estimate before answer = %d, want below reported usage 900", estimatedBeforeAnswer)
 	}
 
-	if got := estimatePromptTokens(sent); got > 1000 {
-		t.Errorf("outbound hint request = %d tokens, want at most 1000", got)
+	if got, budget := estimatePromptTokens(sent), outboundPromptBudget(1000, defaultSummarizeThreshold); got > budget {
+		t.Errorf("outbound hint request = %d tokens, want at most %d", got, budget)
 	}
 	want := []types.ChatMessage{
 		{Role: "system", Content: "system"},
@@ -124,8 +124,8 @@ func TestHintProviderBoundaryBoundsNonToolOverflow(t *testing.T) {
 		}
 	})
 
-	if got := estimatePromptTokens(sent); got > 900 {
-		t.Errorf("outbound hint request = %d tokens, want at most 900", got)
+	if got, budget := estimatePromptTokens(sent), outboundPromptBudget(900, defaultSummarizeThreshold); got > budget {
+		t.Errorf("outbound hint request = %d tokens, want at most %d", got, budget)
 	}
 	want := []types.ChatMessage{
 		{Role: "system", Content: "system"},

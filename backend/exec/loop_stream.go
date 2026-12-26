@@ -187,6 +187,28 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
 		lc.addAttemptUsage(lc.usage)
 
+		contextRecoveryAttempted := false
+		recoverContextRefusal := func() {
+			if contextRecoveryAttempted || callCtx.Err() != nil || !llmIsContextWindowExceeded(streamErr) {
+				return
+			}
+			contextRecoveryAttempted = true
+			smaller, err := te.smallerRequestAfterRefusal(setup, lc, llmMessages)
+			if err != nil {
+				logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf("context refusal could not be recovered with a smaller request: %v", err)
+				return
+			}
+			logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf("context window refused the request; retrying once with a smaller conversation")
+			flusher.flush()
+			lc.resetTurnOutput()
+			flusher.reset()
+			llmMessages = smaller
+			lc.callStartTime = time.Now()
+			lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
+			lc.addAttemptUsage(lc.usage)
+		}
+		recoverContextRefusal()
+
 		// Retry on transient errors, unless a user message cancelled the call or the provider refused
 		// it: a refusal is deterministic, so the loop would only repeat it.
 		if streamErr != nil && callCtx.Err() == nil && !llmIsRequestRejected(streamErr) {
@@ -218,6 +240,10 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 				lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
 				lc.addAttemptUsage(lc.usage)
 				if streamErr == nil {
+					break
+				}
+				recoverContextRefusal()
+				if streamErr == nil || llmIsRequestRejected(streamErr) {
 					break
 				}
 			}

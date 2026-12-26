@@ -44,6 +44,43 @@ func TestLlamaError_StatusCodeClasses(t *testing.T) {
 	}
 }
 
+func TestLlamaError_ContextWindowExceeded(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		err  *LlamaError
+		want bool
+	}{
+		{
+			name: "input token parameter",
+			err:  &LlamaError{StatusCode: http.StatusBadRequest, Body: `{"error":{"message":"maximum context length exceeded","type":"BadRequestError","param":"input_tokens","code":400}}`},
+			want: true,
+		},
+		{
+			name: "message alone is not a classification",
+			err:  &LlamaError{StatusCode: http.StatusBadRequest, Body: `{"error":{"message":"maximum context length exceeded","param":null}}`},
+		},
+		{
+			name: "another request parameter",
+			err:  &LlamaError{StatusCode: http.StatusBadRequest, Body: `{"error":{"param":"messages"}}`},
+		},
+		{
+			name: "rate limit remains a rate limit",
+			err:  &LlamaError{StatusCode: http.StatusTooManyRequests, Body: `{"error":{"param":"input_tokens"}}`},
+		},
+		{
+			name: "malformed body",
+			err:  &LlamaError{StatusCode: http.StatusBadRequest, Body: `not JSON`},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.err.IsContextWindowExceeded(); got != tc.want {
+				t.Errorf("IsContextWindowExceeded() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestParseRetryAfter(t *testing.T) {
 	cases := []struct {
 		name  string

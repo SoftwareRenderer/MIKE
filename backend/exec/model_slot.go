@@ -21,15 +21,13 @@ func (te *TaskExecutor) newLlamaClient(serverURL, modelName, reasoningEffort, ap
 	return client
 }
 
-// outputBudget is what the answer may take of the model's context window, the sibling of promptBudget's
-// share of the same window. Messages requires a number where the other wire is sent none; a model with no
-// reported window is handed 0 here and answers with the client's own floor.
+// outputBudget returns the answer reserve for a reported model window.
 func outputBudget(cfg *config.ConfigStore, modelName, serverURL string) int {
 	window := cfg.ModelContextWindow(modelName, serverURL)
 	if window == nil || *window <= 0 {
 		return 0
 	}
-	return max(*window-promptBudget(*window, cfg.AutoSummarizeThreshold()), 0)
+	return promptReserve(*window, cfg.AutoSummarizeThreshold())
 }
 
 // modelConfig holds the model and provider an executor uses, which a running turn may change.

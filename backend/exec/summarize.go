@@ -135,7 +135,7 @@ func (s *summarizeOrchestrator) newRequestContext(parent context.Context) (conte
 	return context.WithTimeout(parent, summarizeRequestTimeout)
 }
 
-// shouldSummarize reports whether usage has crossed the prompt budget.
+// shouldSummarize reports whether usage has crossed the summarization threshold.
 func shouldSummarize(usedTokens, contextWindow, thresholdPct int) bool {
 	budget := promptBudget(contextWindow, thresholdPct)
 	return budget > 0 && usedTokens >= budget

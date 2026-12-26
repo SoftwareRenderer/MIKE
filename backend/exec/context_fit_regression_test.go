@@ -64,8 +64,8 @@ func TestFitRequestDropsOldestTurnWhenHintWouldOverflow(t *testing.T) {
 
 	sent := te.fitRequestToWindow(setup, lc, "test-model")
 
-	if got := estimatePromptTokens(sent); got > 1600 {
-		t.Fatalf("hint request = %d tokens, want at most the 1600-token hard window", got)
+	if got, budget := estimatePromptTokens(sent), outboundPromptBudget(1600, defaultSummarizeThreshold); got > budget {
+		t.Fatalf("hint request = %d tokens, want at most the %d-token outbound ceiling", got, budget)
 	}
 	joined := ""
 	for _, message := range sent {
