@@ -9,6 +9,61 @@
 import { activeLocale, packText, t } from '$lib/i18n/runtime.svelte';
 import type { MessageKey } from '$lib/i18n/en';
 
+const DATE_TIME_OPTIONS = {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+} satisfies Intl.DateTimeFormatOptions;
+const DATE_OPTIONS = {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+} satisfies Intl.DateTimeFormatOptions;
+const TIME_OPTIONS = { hour: 'numeric', minute: '2-digit' } satisfies Intl.DateTimeFormatOptions;
+const FULL_DATE_OPTIONS = { month: 'long', day: 'numeric', year: 'numeric' } satisfies Intl.DateTimeFormatOptions;
+const SHORT_DATE_OPTIONS = { month: 'short', day: 'numeric', year: 'numeric' } satisfies Intl.DateTimeFormatOptions;
+const CALENDAR_OPTIONS = { month: 'short', day: 'numeric' } satisfies Intl.DateTimeFormatOptions;
+const CALENDAR_YEAR_OPTIONS = {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+} satisfies Intl.DateTimeFormatOptions;
+const WEEKDAY_OPTIONS = { weekday: 'long' } satisfies Intl.DateTimeFormatOptions;
+
+// The locale is part of every key: switching packs must select formatters constructed for that locale.
+const dateTimeFormatters = new Map<string | undefined, Map<string, Intl.DateTimeFormat>>();
+const relativeTimeFormatters = new Map<string | undefined, Intl.RelativeTimeFormat>();
+
+function dateTimeFormatter(
+    locale: string | undefined,
+    name: string,
+    options: Intl.DateTimeFormatOptions,
+): Intl.DateTimeFormat {
+    let byName = dateTimeFormatters.get(locale);
+    if (byName === undefined) {
+        byName = new Map();
+        dateTimeFormatters.set(locale, byName);
+    }
+    let formatter = byName.get(name);
+    if (formatter === undefined) {
+        formatter = new Intl.DateTimeFormat(locale, options);
+        byName.set(name, formatter);
+    }
+    return formatter;
+}
+
+function relativeTimeFormatter(locale: string | undefined): Intl.RelativeTimeFormat {
+    let formatter = relativeTimeFormatters.get(locale);
+    if (formatter === undefined) {
+        formatter = new Intl.RelativeTimeFormat(locale, { style: 'narrow' });
+        relativeTimeFormatters.set(locale, formatter);
+    }
+    return formatter;
+}
+
 /** minutesSeconds is the `1m 30s` rung both duration answers end on: whole minutes, seconds only when nonzero. */
 function minutesSeconds(totalSec: number): string {
     const min = Math.floor(totalSec / 60);
@@ -68,7 +123,7 @@ type RelativeUnit = 'second' | 'minute' | 'hour' | 'day' | 'week' | 'month' | 'y
 function relativePhrase(unit: RelativeUnit, n: number): string {
     const fromPack = packText(`time.${unit}Ago`, { n });
     if (fromPack !== undefined) return fromPack;
-    return new Intl.RelativeTimeFormat(activeLocale(), { style: 'narrow' }).format(-n, unit);
+    return relativeTimeFormatter(activeLocale()).format(-n, unit);
 }
 
 /**
@@ -104,9 +159,11 @@ export function timeAgo(
     if (scale === 'calendar') {
         // The year only earns its place when the date is not in the current one.
         const sameYear = date.getFullYear() === new Date().getFullYear();
-        return p(new Intl.DateTimeFormat(activeLocale(), sameYear
-            ? { month: 'short', day: 'numeric' }
-            : { month: 'short', day: 'numeric', year: 'numeric' }).format(date));
+        const locale = activeLocale();
+        const formatter = sameYear
+            ? dateTimeFormatter(locale, 'calendar', CALENDAR_OPTIONS)
+            : dateTimeFormatter(locale, 'calendarYear', CALENDAR_YEAR_OPTIONS);
+        return p(formatter.format(date));
     }
 
     const diffWeek = Math.floor(diffDay / 7);
@@ -152,18 +209,18 @@ export function formatTimestamp(isoStr: string): { display: string; tooltip: str
     const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
 
     const locale = activeLocale();
-    const timeStr = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(date);
-    const fullDate = new Intl.DateTimeFormat(locale, { month: 'long', day: 'numeric', year: 'numeric' }).format(date);
+    const timeStr = dateTimeFormatter(locale, 'time', TIME_OPTIONS).format(date);
+    const fullDate = dateTimeFormatter(locale, 'fullDate', FULL_DATE_OPTIONS).format(date);
 
     if (diffDays === 0) {
         return { display: timeStr, tooltip: '' };
     } else if (diffDays === 1) {
         return { display: t('time.yesterdayAt', { time: timeStr }), tooltip: fullDate };
     } else if (diffDays >= 2 && diffDays <= 7) {
-        const weekday = new Intl.DateTimeFormat(locale, { weekday: 'long' }).format(date);
+        const weekday = dateTimeFormatter(locale, 'weekday', WEEKDAY_OPTIONS).format(date);
         return { display: t('time.lastWeekdayAt', { weekday, time: timeStr }), tooltip: fullDate };
     } else {
-        const shortDate = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(date);
+        const shortDate = dateTimeFormatter(locale, 'shortDate', SHORT_DATE_OPTIONS).format(date);
         return { display: t('time.onDateAt', { date: shortDate, time: timeStr }), tooltip: fullDate };
     }
 }
@@ -175,12 +232,16 @@ export function formatTimestamp(isoStr: string): { display: string; tooltip: str
  */
 export function formatDateTime(when: string): string {
     const date = new Date(when);
-    return isNaN(date.getTime()) ? when : date.toLocaleString(activeLocale());
+    return isNaN(date.getTime())
+        ? when
+        : dateTimeFormatter(activeLocale(), 'dateTime', DATE_TIME_OPTIONS).format(date);
 }
 
 export function formatDate(when: string): string {
     const date = new Date(when);
-    return isNaN(date.getTime()) ? when : date.toLocaleDateString(activeLocale());
+    return isNaN(date.getTime())
+        ? when
+        : dateTimeFormatter(activeLocale(), 'date', DATE_OPTIONS).format(date);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import {
     formatDate, formatDateTime, formatDuration, formatElapsed,
     formatAgeAndTooltip, formatTimestamp, timeAgo, dataAgeText,
@@ -252,6 +252,35 @@ describe('active locale', () => {
         setLocale('ja');
         expect(formatElapsed(65_000)).toBe('1m 5s');
         expect(formatDuration(1200)).toBe('1.2s');
+    });
+
+    it('reuses locale-keyed formatters and rebuilds them after a locale change', () => {
+        const dateTimeFormat = vi.spyOn(Intl, 'DateTimeFormat');
+        const relativeTimeFormat = vi.spyOn(Intl, 'RelativeTimeFormat');
+        try {
+            setLocale('en-US');
+            const when = new Date(Date.now() - 10 * DAY).toISOString();
+            formatTimestamp(when);
+            const dateTimeConstructions = dateTimeFormat.mock.calls.length;
+            expect(dateTimeConstructions).toBeGreaterThan(0);
+            formatTimestamp(when);
+            expect(dateTimeFormat.mock.calls.length).toBe(dateTimeConstructions);
+
+            timeAgo(ago(5 * MIN));
+            const relativeConstructions = relativeTimeFormat.mock.calls.length;
+            expect(relativeConstructions).toBeGreaterThan(0);
+            timeAgo(ago(5 * MIN));
+            expect(relativeTimeFormat.mock.calls.length).toBe(relativeConstructions);
+
+            setLocale('de');
+            formatTimestamp(when);
+            expect(dateTimeFormat.mock.calls.length).toBeGreaterThan(dateTimeConstructions);
+            timeAgo(ago(5 * MIN));
+            expect(relativeTimeFormat.mock.calls.length).toBeGreaterThan(relativeConstructions);
+        } finally {
+            dateTimeFormat.mockRestore();
+            relativeTimeFormat.mockRestore();
+        }
     });
 });
 
