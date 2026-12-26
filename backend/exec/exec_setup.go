@@ -127,6 +127,7 @@ type taskExecSetup struct {
 	summarizeCh             chan *summarizeRequest // channel for manual summarization requests
 	initialSummarizeRequest *summarizeRequest      // request carried into a run started by the idle DB path
 	initialContent          string                 // user message content for lazy-start (empty for normal start)
+	initialTextStop         string                 // assistant prose to answer before the first LLM call
 	regenerate              bool
 	provider                *modelConfig
 	sandboxEnabled          bool

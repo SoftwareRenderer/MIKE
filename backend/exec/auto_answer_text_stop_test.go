@@ -383,3 +383,98 @@ func waitForStatus(t *testing.T, run *textStopRun, want types.Status) *types.Tas
 	}
 	return nil
 }
+
+// TestStartTaskAutostartedAssistantLastAnswersFromParent: an assistant-last text stop on an
+// autostarted child must reach the parent-context responder when the child is started again.
+func TestStartTaskAutostartedAssistantLastAnswersFromParent(t *testing.T) {
+	_, thisFile, _, _ := runtime.Caller(0)
+	repoRoot := filepath.Join(filepath.Dir(thisFile), "..", "..")
+	oldwd, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("getwd: %v", err)
+	}
+	if err := os.Chdir(repoRoot); err != nil {
+		t.Fatalf("chdir to repo root: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(oldwd) })
+
+	m := newTextStopMock(true)
+	m.streamCalls.Store(1) // park the next streaming call
+	t.Cleanup(m.srv.Close)
+	te, _, projectID, _ := setupExecutorWithGit(t)
+
+	parent := &types.Task{
+		ID: "parent-start-text-stop", ProjectID: projectID, Title: parentTitle, Prompt: parentPrompt,
+		Status: types.StatusInProgress, ExecutionState: types.ExecStateIdle,
+		LlamaServerURL: m.srv.URL, ModelName: "parent-model", CurrentThreadID: "thread-parent-start",
+	}
+	if err := te.store.CreateTask(parent); err != nil {
+		t.Fatalf("create parent: %v", err)
+	}
+
+	child := &types.Task{
+		ID: "child-start-text-stop", ProjectID: projectID, Title: "Child", Prompt: "Extend the parser.",
+		Status: types.StatusReview, ExecutionState: types.ExecStateIdle, ParentTaskID: parent.ID,
+		LlamaServerURL: m.srv.URL, ModelName: "test-model", OperatingMode: types.ModeAct,
+		CurrentThreadID: "thread-child-start", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := te.store.CreateTask(child); err != nil {
+		t.Fatalf("create child: %v", err)
+	}
+	now := time.Now().UTC()
+	for _, msg := range []types.TaskMessage{
+		{ID: uuid.New().String(), TaskID: child.ID, ThreadID: child.CurrentThreadID, Role: "user", Content: child.Prompt, CreatedAt: now},
+		{ID: uuid.New().String(), TaskID: child.ID, ThreadID: child.CurrentThreadID, Role: "assistant", Content: "Should I update the docs?", CreatedAt: now.Add(time.Second)},
+	} {
+		if err := te.store.CreateTaskMessage(&msg); err != nil {
+			t.Fatalf("create message: %v", err)
+		}
+	}
+
+	if err := te.StartTask(projectID, child.ID, StartedByServer); err != nil {
+		t.Fatalf("StartTask: %v", err)
+	}
+	t.Cleanup(func() {
+		select {
+		case <-m.release:
+		default:
+			close(m.release)
+		}
+		_ = te.StopTask(child.ID)
+	})
+
+	deadline := time.Now().Add(5 * time.Second)
+	for m.answerCalls.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := m.answerCalls.Load(); got != 1 {
+		t.Fatalf("parent-context answering calls = %d, want 1; the assistant-last start path must not bypass auto-answering", got)
+	}
+	select {
+	case <-m.reached:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run did not continue to its next LLM call after the parent-context answer")
+	}
+
+	msgs, err := te.store.TaskMessages(child.ID, child.CurrentThreadID)
+	if err != nil {
+		t.Fatalf("read messages: %v", err)
+	}
+	var answers []string
+	for _, msg := range msgs {
+		if msg.Role == "advisory" && msg.Kind == advisoryAutoAnswer {
+			answers = append(answers, msg.Content)
+		}
+	}
+	if len(answers) != 1 || answers[0] != textStopAnswer {
+		t.Fatalf("auto-answer advisories = %#v, want [%q]", answers, textStopAnswer)
+	}
+	row, err := te.store.TaskByID(child.ID)
+	if err != nil {
+		t.Fatalf("read child: %v", err)
+	}
+	if row.Status != types.StatusInProgress || row.ExecutionState != types.ExecStateRunning {
+		t.Errorf("task after the answer = %s/%s, want in_progress/running", row.Status, row.ExecutionState)
+	}
+	close(m.release)
+}

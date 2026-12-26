@@ -74,6 +74,17 @@ func TestClickStartsTheDeepestReadyDescendant(t *testing.T) {
 				// deciding there is nothing left to run and waits in review without an LLM.
 				createChainTask(t, s, projID, row.id, row.id, types.StatusBacklog, types.ExecStateIdle,
 					row.parent, "thread-"+row.id, row.id == deepest)
+				if row.id == deepest {
+					// Plan mode keeps this no-LLM scheduling fixture out of auto-answering.
+					leaf, err := s.TaskByID(row.id)
+					if err != nil {
+						t.Fatal(err)
+					}
+					leaf.OperatingMode = types.ModePlan
+					if err := s.UpdateTask(leaf); err != nil {
+						t.Fatal(err)
+					}
+				}
 			}
 
 			rr := postClick(t, h, projID, tt.route, tt.click)
