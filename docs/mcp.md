@@ -54,7 +54,7 @@ or retry the original request".
 
 - **The ask is not a failed call.** `runMCPTool` (`backend/exec/tool_mcp.go`) holds it and answers the
   turn with the server's own question, naming which server is asking. The turn settles it exactly as an
-  `ask_question`: an auto-started task is answered from the parent's context and the call completes
+  `ask_question`: an auto-started task is answered from the root ancestor's context and the call completes
   inside the turn; any other task lands in Review and waits for the operator. `askQuestionResults` is
   what makes the two shapes one path.
 - **The answer channel is MIKE's own argument.** Every offered MCP tool carries an optional

@@ -79,7 +79,7 @@ func (m *textStopMock) handle(w http.ResponseWriter, r *http.Request) {
 			all += msg.Content
 		}
 		content := "chore: accept both parser shapes"
-		if strings.Contains(all, parentPrompt) {
+		if strings.Contains(all, parentTitle) && strings.Contains(all, parentPrompt) {
 			m.answerCalls.Add(1)
 			content = textStopAnswer
 		}
@@ -132,6 +132,11 @@ type textStopRun struct {
 // row, so provenance and merge flags stay visible.
 func startTextStopRun(t *testing.T, m *textStopMock, mutate func(*types.Task)) *textStopRun {
 	t.Helper()
+	return startTextStopRunWithAncestry(t, m, mutate, false)
+}
+
+func startTextStopRunWithAncestry(t *testing.T, m *textStopMock, mutate func(*types.Task), withIntermediate bool) *textStopRun {
+	t.Helper()
 
 	// automatedAnswers renders prompts/answer_question.tmpl from the working directory; the callers are
 	// serial for the reason at chdirRepoRoot.
@@ -167,6 +172,30 @@ func startTextStopRun(t *testing.T, m *textStopMock, mutate func(*types.Task)) *
 		t.Fatalf("create parent: %v", err)
 	}
 
+	immediateParent := parent
+	if withIntermediate {
+		intermediateServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "intermediate parent cannot answer", http.StatusInternalServerError)
+		}))
+		t.Cleanup(intermediateServer.Close)
+		intermediate := &types.Task{
+			ID:              "intermediate-text-stop",
+			ProjectID:       projectID,
+			Title:           "Intermediate parent",
+			Prompt:          "Intermediate context that must not answer",
+			Status:          types.StatusInProgress,
+			ExecutionState:  types.ExecStateIdle,
+			ParentTaskID:    parent.ID,
+			LlamaServerURL:  intermediateServer.URL,
+			ModelName:       "intermediate-model",
+			CurrentThreadID: "thread-intermediate",
+		}
+		if err := te.store.CreateTask(intermediate); err != nil {
+			t.Fatalf("create intermediate parent: %v", err)
+		}
+		immediateParent = intermediate
+	}
+
 	const taskID = "subtask-text-stop"
 	const branch = "task/" + taskID
 	subtask := &types.Task{
@@ -176,7 +205,7 @@ func startTextStopRun(t *testing.T, m *textStopMock, mutate func(*types.Task)) *
 		Prompt:          "Extend the parser.",
 		Status:          types.StatusInProgress,
 		ExecutionState:  types.ExecStateRunning,
-		ParentTaskID:    parent.ID,
+		ParentTaskID:    immediateParent.ID,
 		Autostarted:     true,
 		LlamaServerURL:  srvURL,
 		ModelName:       "test-model",
@@ -525,6 +554,61 @@ func TestAutoAnswer_AskQuestionUsesParentContext(t *testing.T) {
 	}
 	if row := run.task(t); row.Status != types.StatusInProgress || row.ExecutionState != types.ExecStateRunning {
 		t.Errorf("task after the answer = %s/%s, want in_progress/running", row.Status, row.ExecutionState)
+	}
+
+	close(m.release)
+	select {
+	case <-run.done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("executor did not finish after request_review")
+	}
+}
+
+// TestAutoAnswer_AncestorQuestionUsesRootContext: a nested descendant must not settle in Review
+// when its immediate parent cannot answer; the root context supplies both the prompt and endpoint.
+func TestAutoAnswer_AncestorQuestionUsesRootContext(t *testing.T) {
+	m := newTextStopMock(true)
+	m.askQuestion = true
+	defer m.srv.Close()
+	run := startTextStopRunWithAncestry(t, m, nil, true)
+
+	select {
+	case <-m.reached:
+	case <-time.After(10 * time.Second):
+		row := run.task(t)
+		t.Fatalf("nested ask_question was not answered from the root context: task=%s/%s, streaming calls=%d, answering calls=%d",
+			row.Status, row.ExecutionState, m.streamCalls.Load(), m.answerCalls.Load())
+	}
+	if got := m.answerCalls.Load(); got != 1 {
+		t.Fatalf("root-context answering calls = %d, want 1", got)
+	}
+
+	msgs, err := run.te.store.TaskMessages(run.setup.task.ID, "thread-1")
+	if err != nil {
+		t.Fatalf("read messages: %v", err)
+	}
+	found := false
+	for _, msg := range msgs {
+		if msg.Role != "tool_call" || !strings.Contains(msg.ToolCalls, `"ask_question"`) {
+			continue
+		}
+		found = true
+		var result struct {
+			Output  string `json:"output"`
+			Success bool   `json:"success"`
+		}
+		if err := json.UnmarshalRead(strings.NewReader(msg.ToolResult), &result); err != nil {
+			t.Fatalf("decode ask_question result: %v", err)
+		}
+		if result.Output != textStopAnswer || !result.Success {
+			t.Errorf("ask_question result = %+v, want the root answer with success=true", result)
+		}
+	}
+	if !found {
+		t.Fatal("ask_question tool call was not persisted")
+	}
+	if row := run.task(t); row.Status != types.StatusInProgress || row.ExecutionState != types.ExecStateRunning {
+		t.Errorf("task after the root answer = %s/%s, want in_progress/running", row.Status, row.ExecutionState)
 	}
 
 	close(m.release)

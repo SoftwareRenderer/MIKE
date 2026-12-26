@@ -2,7 +2,7 @@
 
 What the executor starts, and when. It owns the two decisions the scheduler and the routes must agree on:
 a paused branch runs nothing, and a task with unfinished children never runs its own turn. It does not own
-which rows a card draws — that is `docs/subtask-outline.md` — nor which stops a run answers from its parent,
+which rows a card draws — that is `docs/subtask-outline.md` — nor which stops a run answers from its root ancestor,
 which is `docs/auto-answer.md`.
 
 ## What must stay true

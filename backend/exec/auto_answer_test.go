@@ -147,6 +147,82 @@ func TestAutomatedAnswers_NoParent(t *testing.T) {
 	}
 }
 
+func TestRootTaskForAnswer(t *testing.T) {
+	t.Run("walks past the immediate parent", func(t *testing.T) {
+		te, parent, subtask := setupAutoAnswerTasks(t)
+		intermediate := &types.Task{
+			ID: "intermediate-aa", ProjectID: parent.ProjectID, ParentTaskID: parent.ID,
+		}
+		if err := te.store.CreateTask(intermediate); err != nil {
+			t.Fatalf("create intermediate: %v", err)
+		}
+		subtask.ParentTaskID = intermediate.ID
+		if err := te.store.UpdateTask(subtask); err != nil {
+			t.Fatalf("update subtask: %v", err)
+		}
+
+		root, err := te.rootTaskForAnswer(subtask)
+		if err != nil {
+			t.Fatalf("rootTaskForAnswer: %v", err)
+		}
+		if root.ID != parent.ID {
+			t.Errorf("root = %q, want %q", root.ID, parent.ID)
+		}
+	})
+
+	t.Run("rejects a parent cycle", func(t *testing.T) {
+		te, parent, subtask := setupAutoAnswerTasks(t)
+		intermediate := &types.Task{
+			ID: "intermediate-cycle", ProjectID: parent.ProjectID, ParentTaskID: parent.ID,
+		}
+		if err := te.store.CreateTask(intermediate); err != nil {
+			t.Fatalf("create intermediate: %v", err)
+		}
+		subtask.ParentTaskID = intermediate.ID
+		parent.ParentTaskID = subtask.ID
+		if err := te.store.UpdateTask(subtask); err != nil {
+			t.Fatalf("update subtask: %v", err)
+		}
+		if err := te.store.UpdateTask(parent); err != nil {
+			t.Fatalf("update parent: %v", err)
+		}
+
+		if _, err := te.rootTaskForAnswer(subtask); err == nil {
+			t.Error("expected a parent-cycle error")
+		}
+	})
+
+	t.Run("rejects a missing ancestor", func(t *testing.T) {
+		te, parent, subtask := setupAutoAnswerTasks(t)
+		// The schema rejects a dangling parent, so inject one with foreign keys temporarily off.
+		if _, err := te.store.Exec(`PRAGMA foreign_keys = OFF`); err != nil {
+			t.Fatalf("disable foreign keys for fixture: %v", err)
+		}
+		t.Cleanup(func() {
+			if _, err := te.store.Exec(`PRAGMA foreign_keys = ON`); err != nil {
+				t.Errorf("restore foreign keys: %v", err)
+			}
+		})
+		intermediate := &types.Task{
+			ID: "intermediate-missing", ProjectID: parent.ProjectID, ParentTaskID: "missing-aa",
+		}
+		if err := te.store.CreateTask(intermediate); err != nil {
+			t.Fatalf("create intermediate: %v", err)
+		}
+		if _, err := te.store.Exec(`PRAGMA foreign_keys = ON`); err != nil {
+			t.Fatalf("restore foreign keys: %v", err)
+		}
+		subtask.ParentTaskID = intermediate.ID
+		if err := te.store.UpdateTask(subtask); err != nil {
+			t.Fatalf("update subtask: %v", err)
+		}
+
+		if _, err := te.rootTaskForAnswer(subtask); err == nil {
+			t.Error("expected a missing-ancestor error")
+		}
+	})
+}
+
 // mkToolCall builds a ChatToolCall (Function is an anonymous struct, so it
 // cannot be set in a literal).
 func mkToolCall(id, name, args string) types.ChatToolCall {

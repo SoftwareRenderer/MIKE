@@ -2,7 +2,7 @@
 
 Use this guide before modifying `automatedAnswers` (`backend/exec/executor.go`), `ask_question` handling, the text-only stop in `finalizeTextTurn` (`backend/exec/loop_turn.go`), or `autoAnswerTextStop` (`backend/exec/loop_helpers.go`).
 
-Subtasks run on behalf of their parent. When a subtask calls `ask_question`, the system uses the parent's context to generate an answer and continue the run. Only two specific stop conditions are auto-answered.
+Subtasks run on behalf of their parent. When a subtask calls `ask_question`, the system walks to the root ancestor and uses that task's context to generate an answer and continue the run. For a direct child, the root ancestor is its parent. Only two specific stop conditions are auto-answered.
 
 ## Eligibility: The `Autostarted` Flag
 
@@ -22,11 +22,11 @@ The memory supervisor picks tasks to resume based on memory cost, not origin. Th
 
 Starting a parent automatically enables auto-answering for its entire subtree. Tasks started directly by a user are never auto-answered. Note: if a user sends a message to a subtask that was already started automatically, the `Autostarted` flag is not cleared. The task continues to be auto-answered.
 
-Auto-answering requires a parent task and is disabled in `plan` and `explore` modes, where the output is the final deliverable.
+Auto-answering requires a parent chain with a root ancestor and is disabled in `plan` and `explore` modes, where the output is the final deliverable.
 
 ## The Answering Process
 
-The system makes a non-streaming LLM call without tools. It uses `prompts/answer_question.tmpl` (parent's title and prompt) and `answer_question_user.tmpl` (the questions). The call uses the parent's provider and model, falling back to the subtask's, then to the Utility pair (`utilityTarget`).
+The system makes a non-streaming LLM call without tools. It uses `prompts/answer_question.tmpl` (the root ancestor's title and prompt) and `answer_question_user.tmpl` (the questions). Intermediate ancestors do not supply the answering context. The call uses the root ancestor's provider and model, falling back to the subtask's, then to the Utility pair (`utilityTarget`).
 
 The model must answer with numbered options (e.g., `1) … 2) …`). `splitNumberedAnswers` validates these markers; decimals are ignored. Any numbering error, missing segments, or an empty response is treated as a failure, and the question is forwarded to the user.
 
@@ -58,10 +58,10 @@ When `StartTask` finds an assistant-last thread for an eligible autostarted chil
 
 ## Limitations
 
-The answering model only sees the parent's title and prompt; it has no access to the subtask's history, flags, or tools. Merge decisions are handled separately: `auto_commit` and `auto_merge` are only used during `request_review`, which auto-answer does not trigger. `ArmCommitAndDone` remains the only way to authorize a merge. For example, a subtask with `auto_merge=false` will be auto-answered, commit its own branch, and wait in review without affecting the parent's branch.
+The answering model only sees the root ancestor's title and prompt; it has no access to the subtask's history, flags, or tools. Merge decisions are handled separately: `auto_commit` and `auto_merge` are only used during `request_review`, which auto-answer does not trigger. `ArmCommitAndDone` remains the only way to authorize a merge. For example, a subtask with `auto_merge=false` will be auto-answered, commit its own branch, and wait in review without affecting the parent's branch.
 
 Nothing caps the number of answers per run. The bounds are the loop detector (`maxLoopHints` fails the task) and cancellation; a failed merge or an unresolved conflict still waits for a person.
 
 ## Tests
 
-`backend/exec/auto_answer_test.go` — the answering call, the answer grammar, question selection, and the stored-result restart guard. `backend/exec/auto_answer_parent_start_test.go` — a stored question answered for a parent-started child and left unanswered for a person-started child. `backend/exec/auto_answer_text_stop_test.go` — the text-only stop: continued and answered, unanswered when user-started or in plan mode, answered without reaching the merge, and `TestStartTaskAutostartedAssistantLastAnswersFromParent` for an assistant-last `StartTask`. `backend/exec/stop_pause_test.go` — `TestStartTaskAssistantLastSettleIdle` keeps the person-started fallback. `backend/exec/tool_mcp_test.go` — the MCP ask that an auto-answer completes inside the turn. `chat-entries.unit.ts` titles the card. `memory_supervisor_test.go` pins that a resume keeps the provenance the paused run recorded. The executor specs drive real runs, so `make check-race` covers them. `frontend/tests/e2e/auto-answer-card.spec.ts` runs an auto-answered `ask_question` and measures the answer card. Its block carries `.tool-result`, the bash transcript box, so a missing reset hides everything past 120px.
+`backend/exec/auto_answer_test.go` — the root-ancestor walk and broken-chain guards, the answering call, the answer grammar, question selection, and the stored-result restart guard. `backend/exec/auto_answer_parent_start_test.go` — a stored question answered for a parent-started child and left unanswered for a person-started child. `backend/exec/auto_answer_text_stop_test.go` — the text-only stop: continued and answered, unanswered when user-started or in plan mode, answered without reaching the merge, `TestStartTaskAutostartedAssistantLastAnswersFromParent` for an assistant-last `StartTask`, and `TestAutoAnswer_AncestorQuestionUsesRootContext` for a nested child whose intermediate parent cannot answer. `backend/exec/stop_pause_test.go` — `TestStartTaskAssistantLastSettleIdle` keeps the person-started fallback. `backend/exec/tool_mcp_test.go` — the MCP ask that an auto-answer completes inside the turn. `chat-entries.unit.ts` titles the card. `memory_supervisor_test.go` pins that a resume keeps the provenance the paused run recorded. The executor specs drive real runs, so `make check-race` covers them. `frontend/tests/e2e/auto-answer-card.spec.ts` runs an auto-answered `ask_question` and measures the answer card. Its block carries `.tool-result`, the bash transcript box, so a missing reset hides everything past 120px.
