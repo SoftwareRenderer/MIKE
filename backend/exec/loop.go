@@ -235,6 +235,9 @@ type storedQuestion struct {
 	assistant storedRow
 }
 
+// storedQuestionFromMessage reconstructs an unanswered ask_question from a persisted tool_call row.
+// It returns false for other rows, failed or empty results, and already-answered questions. The messages
+// slice supplies the assistant row used to settle the question.
 func storedQuestionFromMessage(messages []types.TaskMessage, msg types.TaskMessage) (*storedQuestion, bool) {
 	if msg.Role != "tool_call" {
 		return nil, false
