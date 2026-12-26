@@ -84,23 +84,29 @@ func TestFitRequestSendsAFittingConversationUnchanged(t *testing.T) {
 	}
 }
 
-func TestFitRequestKeepsHistoricalResultsWithinHardWindowDuringHint(t *testing.T) {
+func TestFitRequestTrimsHistoricalResultsToReserveDuringHint(t *testing.T) {
 	t.Parallel()
 	te, setup, lc := gateSetup(t, 1000)
-	lc.messages = append(convWith(trimRow{id: "old", name: types.ToolReadFile, output: filler(850, "aa")}),
+	lc.messages = append(convWith(trimRow{id: "old", name: types.ToolReadFile, output: filler(875, "aa")}),
 		types.ChatMessage{Role: "assistant", Content: "working"},
 		types.ChatMessage{Role: "user", Content: compactionHintText(setup.task.ID)},
 	)
 	estimated := estimatePromptTokens(lc.messages)
-	if estimated <= promptBudget(1000, defaultSummarizeThreshold) || estimated > 1000 {
-		t.Fatalf("test request = %d tokens, want between the prompt budget and hard window", estimated)
+	if estimated <= outboundPromptBudget(1000, defaultSummarizeThreshold) || estimated > 1000 {
+		t.Fatalf("test request = %d tokens, want between the outbound ceiling and hard window", estimated)
 	}
 	want := lc.messages[3].Content
 
 	sent := te.fitRequestToWindow(setup, lc, "test-model")
 
-	if sent[3].Content != want || strings.Contains(sent[3].Content, "trimmed to") {
-		t.Error("the pending-hint request rewrote a historical result inside the hard window")
+	if sent[3].Content == want || !strings.Contains(sent[3].Content, "trimmed to") {
+		t.Error("the pending-hint request did not trim a historical result to the reserve")
+	}
+	if over := estimatePromptTokens(sent) - outboundPromptBudget(1000, defaultSummarizeThreshold); over > 0 {
+		t.Errorf("the pending-hint request is %d tokens over the outbound ceiling", over)
+	}
+	if lc.messages[3].Content != want {
+		t.Error("the reserve trim reached the stored conversation")
 	}
 	if got := summarizationRows(t, te, setup.task.ID, "thread-1"); got != 0 {
 		t.Errorf("%d summarization rows before the notes turns finish, want 0", got)
@@ -124,8 +130,8 @@ func TestFitRequestTrimsAboveHardWindowDuringHint(t *testing.T) {
 	if !strings.Contains(sent[3].Content, "trimmed to") {
 		t.Error("the pending-hint request above the hard window was sent without trimming")
 	}
-	if over := estimatePromptTokens(sent) - 1000; over > 0 {
-		t.Errorf("the trimmed request is %d tokens over the hard window", over)
+	if over := estimatePromptTokens(sent) - outboundPromptBudget(1000, defaultSummarizeThreshold); over > 0 {
+		t.Errorf("the trimmed request is %d tokens over the outbound ceiling", over)
 	}
 	if lc.messages[3].Content != want {
 		t.Error("the trim reached the stored conversation instead of the sent copy")
@@ -155,7 +161,7 @@ func TestFitRequestTrimsTheBatchAndKeepsTheConversation(t *testing.T) {
 
 	sent := te.fitRequestToWindow(setup, lc, "test-model")
 
-	budget := promptBudget(4000, defaultSummarizeThreshold)
+	budget := outboundPromptBudget(4000, defaultSummarizeThreshold)
 	if over := estimatePromptTokens(sent) - budget; over > 0 {
 		t.Errorf("the request sent is %d tokens over budget", over)
 	}
@@ -207,7 +213,7 @@ func TestFitRequestTrimsADenseResultThatOnlyItsBytesPrice(t *testing.T) {
 	if !strings.Contains(sent[3].Content, "trimmed to") {
 		t.Fatalf("the megabyte went out whole: %d bytes of the %d sent back", len(sent[3].Content), len(blob))
 	}
-	budget := promptBudget(window, defaultSummarizeThreshold)
+	budget := outboundPromptBudget(window, defaultSummarizeThreshold)
 	extra := reportedConversation(lc) - conversationTokens(buildLLMContext(lc.messages))
 	if over := conversationTokens(sent) + extra + toolBatchTokens(sent) - budget; over > 0 {
 		t.Errorf("the request is %d tokens over the budget the provider priced", over)
@@ -248,8 +254,8 @@ func TestFitRequestSummarizesWhenTheConversationIsTheCause(t *testing.T) {
 	if got := summarizationRows(t, te, setup.task.ID, "thread-1"); got != 1 {
 		t.Errorf("%d summarization rows, want 1", got)
 	}
-	if over := estimatePromptTokens(sent) - promptBudget(window, defaultSummarizeThreshold); over > 0 {
-		t.Errorf("the request sent is %d tokens over budget", over)
+	if over := estimatePromptTokens(sent) - outboundPromptBudget(window, defaultSummarizeThreshold); over > 0 {
+		t.Errorf("the request sent is %d tokens over the outbound ceiling", over)
 	}
 }
 
@@ -259,7 +265,7 @@ func TestFitRequestTrimsWhatTheProviderPricedOverBudget(t *testing.T) {
 	t.Parallel()
 	te, setup, lc := gateSetup(t, 4000)
 	lc.messages = convWith(trimRow{id: "c1", name: types.ToolReadFile, output: filler(3000, "aa")})
-	budget := promptBudget(4000, defaultSummarizeThreshold)
+	budget := outboundPromptBudget(4000, defaultSummarizeThreshold)
 	lc.usage = &types.ChatUsage{PromptTokens: budget / 2}
 
 	sent := te.fitRequestToWindow(setup, lc, "test-model")

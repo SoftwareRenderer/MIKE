@@ -17,7 +17,7 @@ This is critical for self-hosted models (e.g., vLLM) where grammar-constrained t
 | Notice Floors | `streamNoticeFirstToken` (15s), `streamNoticeMidResponse` (30s) | Determines when to notify the user of a wait. | No. |
 | `stream_idle_seconds` | `types.Provider` | The operator's defined ceiling for a quiet response. | Yes (default `0` = none). |
 | TCP Keepalive | `httputil.streamTransport` | Detects if the host has vanished. | Yes (approx. 75s). |
-| Retry Window | `backend/exec/loop.go` | The total time allowed for all retry attempts. | Stops retrying. |
+| Retry Window | `backend/exec/loop.go` | The total time allowed for transient retry attempts. | Stops transient retrying. |
 
 ## Streaming Phases
 
@@ -40,6 +40,16 @@ The transport measures silence, but `backend/exec` decides the policy via `SetSi
 When `ErrStreamSilent` occurs, the retry backoff is at least as long as the observed silence. This prevents hammering a stalled provider with the same large request every few seconds. 
 
 In contrast, transport faults use a shorter backoff ladder. All retries are bounded by `llmRetryWindow`. If a turn fails after retries, it is sent to Review for human intervention.
+
+## Context-Window Refusal Recovery
+
+`LlamaError.IsContextWindowExceeded` recognizes a request-rejected response whose structured `error.param` is
+`input_tokens`; it does not classify an error by matching its message text. `streamTurn` then makes one recovery
+call with a request rebuilt from `lc.messages`. The recovery removes oldest complete turns until the estimate
+is below the refused request, applies the known-window reserve, preserves the latest user turn and complete
+tool pairs, and does not invoke summarization. Ordinary 4xx refusals are not recovered. A second context
+refusal, or a refusal where no smaller request exists, is surfaced as `llm_request_rejected`; the transient
+retry ladder remains bounded separately.
 
 ## Socket Health (Keepalives)
 
@@ -68,11 +78,12 @@ that hangs the API under a prefix of its own keeps working. `AnthropicHeaders` c
 beside `anthropic-version`; a gateway that needs no key is a normal deployment, and it is sent the version
 alone.
 
-**One budget, two meanings.** Messages requires `max_tokens`, where the other wire is sent none. The executor
-derives it from the model's `context_window` — `outputBudget` in `backend/exec/model_slot.go`, the sibling of
-the prompt budget measured against the same window. `anthropicMaxTokens` clamps it between
-`anthropicOutputFloor` and `anthropicOutputCeiling`, so a model that reports no window is still handed an
-answer-sized number.
+**One reserve, two meanings.** Messages requires `max_tokens`, where the other wire is sent none. The executor
+derives it from the model's `context_window` — `outputBudget` in `backend/exec/model_slot.go` returns
+`promptReserve`, half of the window outside the summarization threshold. At the default 90% threshold, the
+reserve is 5% and `outboundPromptBudget` leaves a 95% outbound prompt ceiling. `anthropicMaxTokens` clamps the
+answer budget between `anthropicOutputFloor` and `anthropicOutputCeiling`, so a model that reports no window is
+still handed an answer-sized number.
 
 **Thinking, and what it costs.** `reasoning_effort` of `low`, `medium` or `high` sends a `thinking` block
 whose `budget_tokens` comes from `reasoningEffortTokens`; `none`, `off` and an unknown level send no
@@ -143,6 +154,8 @@ sends is contracted in `docs/api-contract.md → A collapsed turn's reasoning ri
 - `backend/llama/client_test.go`: Ceiling enforcement and silence handling.
 - `backend/exec/quiet_stream_test.go`: Wait frames and `llm_stream_silent` error reporting.
 - `backend/exec/llm_crash_test.go` & `llm_request_rejected_test.go`: Transport faults vs. refusals.
+- `backend/exec/context_fit_recovery_test.go`: One smaller recovery request, repeated-refusal bounds and ordinary 4xx handling.
+- `backend/llama/client_errors_test.go`: Structured context-refusal classification without message matching.
 - `backend/config/config_test.go`: `stream_idle_seconds` defaults.
 - `backend/config/sampling_test.go`: Sampler bounds and save validation.
 - `backend/llama/client_sampling_test.go`: Sampler key transmission and nil handling.

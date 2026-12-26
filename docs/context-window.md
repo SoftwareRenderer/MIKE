@@ -2,24 +2,29 @@
 
 A turn's request is assembled in `backend/exec/context_fit.go` and sent from the exec loop. This owns the
 judgement of whether it fits: the budget, what is measured to compare against it, and what happens when the
-answer is no. What a provider does with a request that arrives too large is not covered here — MIKE never
-finds out, because the request was already made to fit.
+answer is no. The reserve is a safety margin, not a tokenizer guarantee. `docs/llm-streaming.md` owns the
+one bounded recovery after a provider still refuses the request.
 
 ## What must stay true
 
 - **The request being sent is the thing measured.** That is what the provider counted for the conversation at
   its last call, plus every message appended since — a read appended after the last answer is exactly the
   bytes that overflow.
-- **A predicted overflow is bounded before the call.** The oldest complete turns are removed and the projected
-  request is measured again. A request that already fits is returned unchanged, including one between
-  `promptBudget` and the hard window.
+- **Every known-window request is bounded before the call.** The outbound ceiling is
+  `outboundPromptBudget`: the window minus half the portion outside the summarization threshold. At the
+  default 90% threshold this is 95% of the window. The oldest complete turns are removed and the projected
+  request is measured again; a request already inside the ceiling is returned unchanged.
+- **A provider refusal gets one smaller recovery request.** The recovery rebuilds the outbound copy from the
+  preserved conversation, keeps the latest user turn and complete tool pairs, and never runs summarization.
+  A second refusal or a request that cannot be made smaller is surfaced.
 - **The provider's own count wins over a guess about it.** The estimate prices message text and tool call
   arguments by words and by bytes; the system prompt, the tool definitions and the provider's tokenizer are in
   no estimate. It decides only where a provider reports no usage.
-- **One budget, read the same way by both triggers.** The prompt ceiling is `promptBudget`: a percentage of
-  the model's window, the rest left for the answer. The same Settings value drives both.
-- **A crossing is answered by its cause.** A conversation already over budget without its newest tool
-  results is summarized; results that do not fit are trimmed. A summary drops everything older than the
+- **The threshold and the outbound ceiling are separate.** `promptBudget` is the summarization trigger;
+  `promptReserve` is half of the window outside that threshold, and `outboundPromptBudget` leaves that reserve
+  for the answer. The same Settings value drives both.
+- **A crossing is answered by its cause.** A conversation already over the summarization threshold without its
+  newest tool results is summarized; results that do not fit are trimmed. A summary drops everything older than the
   marker, so answering a batch overrun with one would delete the read the model just asked for.
 - **A retained tool call keeps its result.** Bounding removes a complete oldest turn rather than leaving half
   a tool pair in the request.
@@ -35,17 +40,22 @@ finds out, because the request was already made to fit.
 
 ## How it is held
 
-`fitRequestToWindow` is the one place a request's size is judged, and the loop builds every call through it.
+`fitRequestToWindow` judges the ordinary request, and the loop builds every initial call through it. Provider
+refusal recovery uses `smallerRequestAfterRefusal` to rebuild a smaller outbound copy without running the
+compaction gate.
 
-`promptBudget` answers the largest prompt this window accepts, and `shouldSummarize` compares against it, so
-the threshold and the ceiling cannot drift apart. `estimatePromptTokens` measures the assembled request as the
+`promptBudget` answers the summarization threshold, and `shouldSummarize` compares against it.
+`promptReserve` takes half of `contextWindow - promptBudget`, rounded up, and `outboundPromptBudget` subtracts
+that reserve from the window. At the default 90% threshold, a 1000-token window has a 900-token threshold, a
+50-token reserve, and a 950-token outbound ceiling. `outputBudget` uses the same reserve for the answer.
+`estimatePromptTokens` measures the assembled request as the
 larger of a word count and a byte count, never as a tokenizer. The byte count is what makes whitespace-poor
 output — a base64 dump, a minified JSON document, a megabyte on one line — cost something at all: priced by
 words alone it reads as free and reaches the provider over its limit. The gate is deliberately pessimistic at
 the margin — cutting too much costs the model one re-read, sending too much costs a refused request.
 
 `classifyOverflow` splits the request with `conversationTokens`: what it would cost without the newest run of
-tool results. Over budget with the batch gone means the conversation is the cause, and the loop emits its
+tool results. Over the summarization threshold with the batch gone means the conversation is the cause, and the loop emits its
 persisted pre-compaction hint instead of compacting immediately. Once that hint has answered, `summarizeNow`
 compacts the resulting conversation. Otherwise `trimToFit` shortens results, oldest first, each to the room
 left, never below `minKeptTokens`, and each keeps a notice naming the route back: `offset` and `limit` for a
@@ -59,15 +69,14 @@ limit anyway. A summarization newer than that answer prices nothing: it replaced
 described. `requestSplit` uses the same latest-assistant boundary, so a historical tool batch followed by a
 text answer remains part of the conversation count.
 
-While a compaction hint is active, the trim fallback uses the reported hard window rather than `promptBudget`.
-The 90% threshold still decides whether to arm or run compaction. A hint request between those limits is sent
-unchanged; tool results are trimmed only when the request exceeds the hard window. Once summarization is
-installed, the ordinary prompt budget applies again.
+While a compaction hint is active, the same `outboundPromptBudget` ceiling applies. The hint changes when
+compaction is armed or run; it does not make the hard window the sending target or add an estimation margin.
 
-`boundRequest` applies the final hard-window bound after tool-result trimming, and `summarizeContext` uses the
-same helper with a measure of the rendered summarization prompt. It measures before cutting, removes oldest
+`boundRequest` applies the final outbound-ceiling bound after tool-result trimming, and `summarizeContext` uses
+the same helper with a measure of the rendered summarization prompt. It measures before cutting, removes oldest
 complete turns first, and re-measures after each removal. If the pinned rows alone cannot fit, the checked fit
-returns `errRequestDoesNotFit`; the loop releases its gate and sends no request.
+returns `errRequestDoesNotFit`; the loop releases its gate and sends no request. Recovery uses the same turn
+removal with the latest user turn preserved, and its limit is below the refused request's estimate.
 
 A resumed run has made no call, so `conversationFromDB` carries over the count stored on the newest assistant
 row. Without it the first call of every resumed run is priced by estimate alone, which is how a task that
@@ -129,13 +138,14 @@ replaced.
 ## The window nobody reported
 
 A provider that reports no window, and answers no discovery request, leaves `contextWindow` nil. Then neither
-trigger fires and a run that outgrows the model is refused by the provider and lands in Review as
-`llm_request_rejected`. That is the accepted cost of inventing nothing: a guessed window would trim output
-the model needed, on a number nothing told us.
+trigger fires and no reserve is invented. If the provider refuses an oversized prompt with its structured
+input-token error, the loop makes one smaller recovery attempt when possible. If no smaller request exists or
+that attempt is refused again, the run lands in Review as `llm_request_rejected`. That is the accepted cost of
+inventing nothing: a guessed window would trim output the model needed, on a number nothing told us.
 
 ## Checking this
 
-`go test ./backend/exec/ -run 'TestPromptBudget|TestTrimToFit|TestFitRequest|TestGate|TestRunTrims|TestRenderRecentContext|TestContextCut|TestCompactionHint'` —
+`go test ./backend/exec/ -run 'TestPromptBudget|TestPromptReserve|TestOutputBudget|TestTrimToFit|TestFitRequest|TestGate|TestRunTrims|TestRenderRecentContext|TestContextCut|TestCompactionHint'` —
 `TestRunTrimsAnOversizedReadBeforeTheProviderSeesIt` runs a task end to end and judges the bytes the provider
 was handed. `TestRunTrimsWhatTheReportedUsagePutOverBudget` runs one against a provider that reported a usage
 leaving no room at all. `TestFitRequestPricesAResumedConversationFromTheStoredCount` covers the resumed run,
@@ -148,5 +158,7 @@ fails if the reproduction of the cut point goes missing from the read a resumed 
 marker. `TestRenderRecentContextDropsTheOldestTurnFirst` fails if the reproduction stops fitting the room it is
 given.
 
-`go test ./backend/exec/ -run 'TestHintProviderBoundary|TestSummarizeContextBoundsOversizedRequest|TestBoundRequest' -count=1`
-covers the exact provider boundary, rendered summarization input and controlled unfitted result.
+`go test ./backend/exec/ -run 'TestHintProviderBoundary|TestSummarizeContextBoundsOversizedRequest|TestBoundRequest|TestContextRefusal|TestSmallerRequestAfterRefusal|TestOrdinaryRefusal' -count=1`
+covers the exact provider boundary, rendered summarization input, controlled unfitted result and bounded refusal
+recovery. `TestContextRefusalDoesNotRetryAfterSecondRefusal` fails if a second refusal causes another request,
+and `TestOrdinaryRefusalDoesNotUseContextRecovery` fails if an ordinary 4xx enters recovery.

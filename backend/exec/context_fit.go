@@ -13,8 +13,7 @@ import (
 // This file decides whether a request fits the model's context window, and what to cut when it does not;
 // whether the conversation has grown too long is summarize.go's decision.
 
-// promptBudget is the largest prompt the loop may send. A window nobody reported answers 0, which every
-// caller reads as no gate.
+// promptBudget is the summarization threshold; an unreported window returns 0.
 func promptBudget(contextWindow, thresholdPct int) int {
 	if contextWindow <= 0 {
 		return 0
@@ -23,6 +22,24 @@ func promptBudget(contextWindow, thresholdPct int) int {
 		thresholdPct = defaultSummarizeThreshold
 	}
 	return contextWindow * thresholdPct / 100
+}
+
+// promptReserve is half the window outside the summarization threshold, rounded up.
+// A positive window retains one token for the prompt.
+func promptReserve(contextWindow, thresholdPct int) int {
+	if contextWindow <= 0 {
+		return 0
+	}
+	remaining := contextWindow - promptBudget(contextWindow, thresholdPct)
+	reserve := (remaining + 1) / 2
+	return min(reserve, contextWindow-1)
+}
+
+func outboundPromptBudget(contextWindow, thresholdPct int) int {
+	if contextWindow <= 0 {
+		return 0
+	}
+	return contextWindow - promptReserve(contextWindow, thresholdPct)
 }
 
 // overflowCause is why a request is too large, which decides what to do about it.
@@ -148,15 +165,17 @@ func (te *TaskExecutor) fitRequestToWindowChecked(setup *taskExecSetup, lc *loop
 		lc.manualCompaction = nil
 	}
 	llmMessages := buildLLMContext(lc.messages)
-	budget := 0
+	thresholdBudget := 0
+	outboundBudget := 0
 	if lc.contextWindow != nil {
-		budget = promptBudget(*lc.contextWindow, te.configStore.AutoSummarizeThreshold())
+		thresholdBudget = promptBudget(*lc.contextWindow, te.configStore.AutoSummarizeThreshold())
+		outboundBudget = outboundPromptBudget(*lc.contextWindow, te.configStore.AutoSummarizeThreshold())
 	}
 	estimated, history := requestSplit(llmMessages)
 	// extra is the part of the conversation the provider counted and the estimate did not.
 	extra := max(reportedConversation(lc)-history, 0)
-	cause := classifyOverflow(estimated+extra, history+extra, budget)
-	if cause == causeFits || cause == causeUnknown {
+	cause := classifyOverflow(estimated+extra, history+extra, thresholdBudget)
+	if cause == causeUnknown {
 		return llmMessages, nil
 	}
 	if cause == causeHistory {
@@ -171,21 +190,16 @@ func (te *TaskExecutor) fitRequestToWindowChecked(setup *taskExecSetup, lc *loop
 			extra = max(reportedConversation(lc)-conversationTokens(llmMessages), 0)
 		}
 	}
-	// An active hint trims only beyond the reported window; the soft budget still triggers compaction.
-	trimBudget := budget
-	if _, pending := compactionHintStatus(lc.messages, setup.task.ID); pending && lc.contextWindow != nil {
-		trimBudget = *lc.contextWindow
-	}
 	// trimToFit measures the request itself, so it is charged the same shortfall. A batch cause leaves the
 	// conversation inside the budget, so this stays positive.
-	trimmed, reports := trimToFit(llmMessages, trimBudget-extra)
+	trimmed, reports := trimToFit(llmMessages, outboundBudget-extra)
 	for _, r := range reports {
 		logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf(
 			"trimmed %s result to %d tokens, dropping %d, to fit a %d token budget",
-			r.toolName, r.keptTokens, r.droppedTokens, trimBudget)
+			r.toolName, r.keptTokens, r.droppedTokens, outboundBudget)
 	}
 	if lc.contextWindow != nil {
-		bounded, err := boundRequest(trimmed, *lc.contextWindow-extra, setup.task.ID, estimateRequestMeasure)
+		bounded, err := boundRequest(trimmed, outboundBudget-extra, setup.task.ID, estimateRequestMeasure)
 		if err != nil {
 			return nil, err
 		}

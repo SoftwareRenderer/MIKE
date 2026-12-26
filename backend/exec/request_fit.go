@@ -90,6 +90,11 @@ func toolPairsPreserved(before, after []types.ChatMessage) bool {
 // boundRequest leaves a fitting request untouched. After a predicted overflow it removes the
 // oldest complete turn and measures again, so a later turn is never cut before an older one.
 func boundRequest(messages []types.ChatMessage, limit int, taskID string, measure requestMeasure) ([]types.ChatMessage, error) {
+	return boundRequestWithPolicy(messages, limit, taskID, measure, false)
+}
+
+// boundRequestWithPolicy optionally preserves the latest user turn for refusal recovery.
+func boundRequestWithPolicy(messages []types.ChatMessage, limit int, taskID string, measure requestMeasure, preserveLatestUser bool) ([]types.ChatMessage, error) {
 	tokens, err := measure(messages)
 	if err != nil {
 		return nil, err
@@ -101,8 +106,12 @@ func boundRequest(messages []types.ChatMessage, limit int, taskID string, measur
 	kept := messages
 	for {
 		dropped := false
-		for _, turn := range requestTurns(kept, taskID) {
-			if turn.pinned {
+		latestUser := -1
+		if preserveLatestUser {
+			latestUser = latestUserTurn(kept, taskID)
+		}
+		for i, turn := range requestTurns(kept, taskID) {
+			if turn.pinned || i == latestUser {
 				continue
 			}
 			next := removeRequestTurn(kept, turn)
@@ -124,4 +133,53 @@ func boundRequest(messages []types.ChatMessage, limit int, taskID string, measur
 			return kept, nil
 		}
 	}
+}
+
+func latestUserTurn(messages []types.ChatMessage, taskID string) int {
+	last := -1
+	for i, message := range messages {
+		if message.Role == "user" {
+			last = i
+		}
+	}
+	if last < 0 {
+		return -1
+	}
+	for i, turn := range requestTurns(messages, taskID) {
+		if last >= turn.start && last < turn.end {
+			return i
+		}
+	}
+	return -1
+}
+
+func requestHasUser(messages []types.ChatMessage) bool {
+	for _, message := range messages {
+		if message.Role == "user" {
+			return true
+		}
+	}
+	return false
+}
+
+// smallerRequestAfterRefusal rebuilds a smaller request without running compaction.
+func (te *TaskExecutor) smallerRequestAfterRefusal(setup *taskExecSetup, lc *loopContext, current []types.ChatMessage) ([]types.ChatMessage, error) {
+	messages := buildLLMContext(lc.messages)
+	currentTokens := estimatePromptTokens(current)
+	limit := currentTokens - 1
+	if lc.contextWindow != nil && *lc.contextWindow > 0 {
+		extra := max(reportedConversation(lc)-conversationTokens(messages), 0)
+		limit = min(limit, outboundPromptBudget(*lc.contextWindow, te.configStore.AutoSummarizeThreshold())-extra)
+	}
+	if limit <= 0 {
+		return nil, errRequestDoesNotFit
+	}
+	bounded, err := boundRequestWithPolicy(messages, limit, setup.task.ID, estimateRequestMeasure, true)
+	if err != nil {
+		return nil, err
+	}
+	if !requestHasUser(bounded) || estimatePromptTokens(bounded) >= currentTokens {
+		return nil, errRequestDoesNotFit
+	}
+	return bounded, nil
 }

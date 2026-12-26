@@ -50,6 +50,22 @@ func (e *LlamaError) IsRequestRejected() bool {
 		e.StatusCode != http.StatusRequestTimeout && e.StatusCode != http.StatusTooManyRequests
 }
 
+// IsContextWindowExceeded reports whether a request refusal has error.param == "input_tokens".
+func (e *LlamaError) IsContextWindowExceeded() bool {
+	if !e.IsRequestRejected() {
+		return false
+	}
+	var payload struct {
+		Error struct {
+			Param string `json:"param"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(e.Body), &payload) != nil {
+		return false
+	}
+	return payload.Error.Param == "input_tokens"
+}
+
 // ErrStreamAborted says the stream ended before its terminal frame (`data: [DONE]`) or a final finish
 // reason.
 var ErrStreamAborted = errors.New("llama stream ended before completion")

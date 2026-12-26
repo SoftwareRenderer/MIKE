@@ -55,8 +55,6 @@ func TestEstimateTokensPricesDenseTextByItsBytes(t *testing.T) {
 	}
 }
 
-// TestPromptBudget holds that both gates cross at the same token count, or a run summarizes at one number
-// and gets refused at another.
 func TestPromptBudget(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -76,6 +74,35 @@ func TestPromptBudget(t *testing.T) {
 	for _, tc := range cases {
 		if got := promptBudget(tc.window, tc.threshold); got != tc.want {
 			t.Errorf("%s: promptBudget(%d, %d) = %d, want %d", tc.name, tc.window, tc.threshold, got, tc.want)
+		}
+	}
+}
+
+func TestPromptReserveAndOutboundBudget(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		window    int
+		threshold int
+		reserve   int
+		outbound  int
+	}{
+		{name: "90 percent leaves a 5 percent reserve", window: 1000, threshold: 90, reserve: 50, outbound: 950},
+		{name: "custom threshold", window: 1000, threshold: 50, reserve: 250, outbound: 750},
+		{name: "100 percent leaves no reserve", window: 1000, threshold: 100, reserve: 0, outbound: 1000},
+		{name: "unset threshold uses the default", window: 1000, threshold: 0, reserve: 50, outbound: 950},
+		{name: "invalid threshold uses the default", window: 1000, threshold: 150, reserve: 50, outbound: 950},
+		{name: "small window rounds the reserve up", window: 10, threshold: 90, reserve: 1, outbound: 9},
+		{name: "one token window keeps a prompt token", window: 1, threshold: 90, reserve: 0, outbound: 1},
+		{name: "no window reported", window: 0, threshold: 90, reserve: 0, outbound: 0},
+		{name: "negative window", window: -1, threshold: 90, reserve: 0, outbound: 0},
+	}
+	for _, tc := range cases {
+		if got := promptReserve(tc.window, tc.threshold); got != tc.reserve {
+			t.Errorf("%s: promptReserve(%d, %d) = %d, want %d", tc.name, tc.window, tc.threshold, got, tc.reserve)
+		}
+		if got := outboundPromptBudget(tc.window, tc.threshold); got != tc.outbound {
+			t.Errorf("%s: outboundPromptBudget(%d, %d) = %d, want %d", tc.name, tc.window, tc.threshold, got, tc.outbound)
 		}
 	}
 }

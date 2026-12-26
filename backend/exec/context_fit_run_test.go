@@ -129,7 +129,7 @@ func TestRunTrimsAnOversizedReadBeforeTheProviderSeesIt(t *testing.T) {
 	if !strings.Contains(sent, "trimmed to") {
 		t.Errorf("the provider was handed the whole read: %d bytes of tool output", len(sent))
 	}
-	budget := promptBudget(window, defaultSummarizeThreshold)
+	budget := outboundPromptBudget(window, defaultSummarizeThreshold)
 	if over := estimatePromptTokens(second.messages()) - budget; over > 0 {
 		t.Errorf("the request the provider received is %d tokens over its budget of %d", over, budget)
 	}
@@ -154,10 +154,10 @@ func TestRunTrimsWhatTheReportedUsagePutOverBudget(t *testing.T) {
 
 	// The file is small enough that the estimate alone says the request fits: only the reported count puts it
 	// over the budget.
-	second, _ := fittedReadRun(t, "fit-run-usage", "long.txt", 2000, window, reportedPrompt)
+	second, _ := fittedReadRun(t, "fit-run-usage", "long.txt", 4000, window, reportedPrompt)
 
 	if sent := second.toolOutput(); !strings.Contains(sent, "trimmed to") {
 		t.Errorf("the provider was handed the whole result: it had priced the conversation at %d of a %d token budget",
-			reportedPrompt, promptBudget(window, defaultSummarizeThreshold))
+			reportedPrompt, outboundPromptBudget(window, defaultSummarizeThreshold))
 	}
 }

@@ -71,6 +71,11 @@ func llmIsRequestRejected(err error) bool {
 	return errors.As(err, &le) && le.IsRequestRejected()
 }
 
+func llmIsContextWindowExceeded(err error) bool {
+	var le *llama.LlamaError
+	return errors.As(err, &le) && le.IsContextWindowExceeded()
+}
+
 // llmFailure pairs a failure code with the sentence a person reads. The codes separate a transient
 // connection problem from a request the provider rejected for good.
 type llmFailure struct {
