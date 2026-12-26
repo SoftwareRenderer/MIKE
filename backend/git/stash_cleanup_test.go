@@ -250,3 +250,79 @@ func TestStashLabelsCarryTheirPrefixAndStayWithinTheCap(t *testing.T) {
 		}
 	}
 }
+
+func TestDropStashByHashReportsListAndDropFailures(t *testing.T) {
+	t.Run("list", func(t *testing.T) {
+		repoDir, _, _, _, _, wm := setupStashTest(t)
+		stubGit(t, `#!/bin/sh
+if [ "$1" = "stash" ] && [ "$2" = "list" ]; then
+	echo 'injected list refusal' >&2
+	exit 1
+fi
+exit 0
+`)
+
+		err := wm.DropStashByHash(repoDir, "abcdef")
+		if err == nil || !strings.Contains(err.Error(), "stash list") {
+			t.Errorf("DropStashByHash error = %v, want a stash list failure", err)
+		}
+	})
+
+	t.Run("drop", func(t *testing.T) {
+		repoDir, _, _, _, _, wm := setupStashTest(t)
+		stubGit(t, `#!/bin/sh
+if [ "$1" = "stash" ] && [ "$2" = "list" ]; then
+	printf 'stash@{0}\000abcdef0123456789\000mike-switch-task\n'
+	exit 0
+fi
+if [ "$1" = "stash" ] && [ "$2" = "drop" ]; then
+	echo 'injected drop refusal' >&2
+	exit 1
+fi
+exit 0
+`)
+
+		err := wm.DropStashByHash(repoDir, "abcdef")
+		if err == nil || !strings.Contains(err.Error(), "injected drop refusal") {
+			t.Errorf("DropStashByHash error = %v, want the drop refusal", err)
+		}
+	})
+}
+
+func TestDropStashEntriesForTaskReportsListAndDropFailures(t *testing.T) {
+	t.Run("list", func(t *testing.T) {
+		_, projectID, taskID, _, _, wm := setupStashTest(t)
+		stubGit(t, `#!/bin/sh
+if [ "$1" = "stash" ] && [ "$2" = "list" ]; then
+	echo 'injected list refusal' >&2
+	exit 1
+fi
+exit 0
+`)
+
+		err := wm.DropStashEntriesForTask(projectID, taskID)
+		if err == nil || !strings.Contains(err.Error(), "stash list") {
+			t.Errorf("DropStashEntriesForTask error = %v, want a stash list failure", err)
+		}
+	})
+
+	t.Run("drop", func(t *testing.T) {
+		_, projectID, taskID, _, _, wm := setupStashTest(t)
+		stubGit(t, fmt.Sprintf(`#!/bin/sh
+if [ "$1" = "stash" ] && [ "$2" = "list" ]; then
+	printf 'stash@{0}\000abcdef0123456789\000mike-switch-%s\n'
+	exit 0
+fi
+if [ "$1" = "stash" ] && [ "$2" = "drop" ]; then
+	echo 'injected drop refusal' >&2
+	exit 1
+fi
+exit 0
+`, taskID))
+
+		err := wm.DropStashEntriesForTask(projectID, taskID)
+		if err == nil || !strings.Contains(err.Error(), "injected drop refusal") {
+			t.Errorf("DropStashEntriesForTask error = %v, want the drop refusal", err)
+		}
+	})
+}

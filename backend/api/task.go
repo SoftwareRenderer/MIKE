@@ -400,7 +400,10 @@ func (h *TaskHandler) HandleByID(w http.ResponseWriter, r *http.Request) {
 			httputil.Fail(w, err, "get task", "task not found")
 			return
 		}
-		h.deleteTaskTrees(projectID, taskID)
+		if err := h.deleteTaskTrees(projectID, taskID); err != nil {
+			httputil.Fault(w, "delete task", err)
+			return
+		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		httputil.MethodNotAllowed(w)
@@ -460,7 +463,10 @@ func (h *TaskHandler) HandleClearDone(w http.ResponseWriter, r *http.Request) {
 		cleared = append(cleared, taskID)
 	}
 
-	h.deleteTaskTrees(projectID, cleared...)
+	if err := h.deleteTaskTrees(projectID, cleared...); err != nil {
+		httputil.Fault(w, "clear done tasks", err)
+		return
+	}
 	httputil.JSONResponse(w, http.StatusOK, map[string]any{"deleted": len(cleared)})
 }
 

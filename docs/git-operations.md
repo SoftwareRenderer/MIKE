@@ -10,10 +10,10 @@ The general rules that reach this subsystem are in `AGENTS.md → Security`. Thi
   cannot be forgotten at a call site. `_test.go` is exempt for a stated reason, not for churn: the
   control-case test must be able to spawn an **unfenced** git.
 - `git.Env()` and `envWithPinned` pin `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.editor=true`,
-  `core.pager=cat` and `core.askPass=` via `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n`, appended *after* the
-  extras so `os/exec`'s last-wins makes it unforgeable. The count is derived from the list, because a
-  `GIT_CONFIG_COUNT` beside a second one decides how many numbered keys git reads — and reads none when the
-  two disagree. `envWithPinned` is the one path that adds a key, taken by a submodule fetch for
+  `core.pager=cat` and `core.askPass=` via `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n`. They first remove every
+  inherited or caller-supplied `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*` and `GIT_CONFIG_VALUE_*` entry, then
+  append one complete fence. The count is derived from the list, so no second count or numbered key can
+  survive beside it. `envWithPinned` is the one path that adds a key, taken by a submodule fetch for
   `http.followRedirects=false`. `--no-verify` is not equivalent — it has no
   effect on `post-checkout`, which `git worktree add` runs. `core.editor` is pinned to `true` and not to
   something that refuses, because `git merge --continue` takes its message from an editor and a refusing

@@ -23,6 +23,8 @@
     import { uiInjector, INJECTION_POINTS } from '$lib/services/ui-injector.svelte';
     import { isExtensionContentSet } from '$lib/extensions/handlers/editor';
     import BinaryPreviewModal from './BinaryPreviewModal.svelte';
+    import PathTooltip from './PathTooltip.svelte';
+    import { usePathTooltip } from '$lib/composables/use-path-tooltip.svelte';
     import { previewableBinary } from '$lib/utils/binary-preview';
     import { formatBytes } from '$lib/utils/format';
     let extAnchorEl = $state<HTMLDivElement | null>(null);
@@ -254,6 +256,15 @@
 
     let displayPath = $state('');
     let showConfirm = $state(false);
+    let filePathSpanEl = $state<HTMLSpanElement | null>(null);
+    let filePathTipEl = $state<HTMLDivElement | null>(null);
+    const fullDisplayPath = $derived(displayPathProp || baseName(filePath) || filePath);
+    const pathTooltip = usePathTooltip({
+        text: () => fullDisplayPath,
+        isMobile: () => mode === 'diff' && isMobile,
+        anchor: () => filePathSpanEl,
+        tooltip: () => filePathTipEl,
+    });
 
     $effect(() => {
         onHasChanges(filePath, hasChanges);
@@ -1831,7 +1842,9 @@
                     <path d="M3 2h6l4 4v8a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
                     <path d="M9 2v4h4" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
                 </svg>
-                <span class="file-path" title={filePath}>{displayPath}</span>
+                <!-- svelte-ignore a11y_click_events_have_key_events — mobile-only tap target; desktop uses the native title tooltip -->
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <span class="file-path" bind:this={filePathSpanEl} title={filePath} aria-describedby={pathTooltip.position ? 'file-editor-path-tooltip' : undefined} onclick={pathTooltip.handleTap}>{displayPath}</span>
             </div>
             <div class="editor-actions">
                 <EditorHistoryButtons history={editorHistory} isMobile={isMobile} />
@@ -1956,6 +1969,17 @@
             </div>
         </div>
     {/if}
+
+{#if pathTooltip.position}
+    <PathTooltip
+        id="file-editor-path-tooltip"
+        text={fullDisplayPath}
+        position={pathTooltip.position}
+        copied={pathTooltip.copied}
+        bind:tooltipEl={filePathTipEl}
+        onCopy={pathTooltip.copy}
+    />
+{/if}
 
 {#if binaryPreviewOpen}
     <BinaryPreviewModal
@@ -2159,6 +2183,8 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+        flex: 1 1 0;
+        min-width: 0;
     }
     .file-editor.diff .btn-back {
         background: none;

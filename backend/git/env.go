@@ -98,12 +98,26 @@ func fenceArgs(configs []pinnedConfig) []string {
 // Env appends policy last so callers cannot weaken the fence (os/exec keeps the last occurrence).
 func Env(extra ...string) []string { return envWithPinned(nil, extra...) }
 
+// stripFenceEnv removes inherited and caller-supplied config entries owned by the fence.
+func stripFenceEnv(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "GIT_CONFIG_COUNT" || strings.HasPrefix(name, "GIT_CONFIG_KEY_") || strings.HasPrefix(name, "GIT_CONFIG_VALUE_") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return out
+}
+
 // envWithPinned is Env() for a family of commands that needs one more thing the repository cannot choose. The
 // pinned configs join the fence's own list rather than trailing it, because a second GIT_CONFIG_COUNT beside
 // the fence's would decide how many of the numbered keys git reads.
 func envWithPinned(pinned []pinnedConfig, extra ...string) []string {
 	env := subproc.Inherit(isGitSafeEnv, subproc.DropEmpty)
 	env = append(env, extra...)
+	env = stripFenceEnv(env)
 	// Policy last. GIT_TERMINAL_PROMPT=0 goes with the fence: an unattended server meeting a credential
 	// prompt would hold the request forever.
 	return append(env, append(fenceArgs(append(append([]pinnedConfig{}, fenceConfigs...), pinned...)), "GIT_TERMINAL_PROMPT=0")...)

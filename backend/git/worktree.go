@@ -354,8 +354,12 @@ func (wm *WorktreeManager) ResetWorktreeTo(taskID, hash string) error {
 		return fmt.Errorf("%w: snapshot %.12s is not in this repository: %w", ErrSnapshotMissing, hash, err)
 	}
 
-	_ = wm.gitRun(worktreePath, "checkout", "-f", "HEAD")
-	_ = wm.gitRun(worktreePath, "clean", "-fd")
+	if out, err := wm.gitRunInGitDir(worktreePath, "checkout", "-f", "HEAD"); err != nil {
+		return fmt.Errorf("restore task %s: checkout HEAD: %s: %w", taskID, gitMessage(out, err), err)
+	}
+	if out, err := wm.gitRunInGitDir(worktreePath, "clean", "-fd"); err != nil {
+		return fmt.Errorf("restore task %s: clean worktree: %s: %w", taskID, gitMessage(out, err), err)
+	}
 
 	// --reset overwrites local changes, so index and working tree match the snapshot exactly.
 	if err := wm.gitRun(worktreePath, "read-tree", "--reset", "-u", hash); err != nil {

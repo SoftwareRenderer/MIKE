@@ -197,6 +197,18 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
+// stubGit replaces the test git executable; tests using it must not call t.Parallel.
+func stubGit(t *testing.T, script string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatalf("write git stub: %v", err)
+	}
+	previous := gitBinary
+	gitBinary = path
+	t.Cleanup(func() { gitBinary = previous })
+}
+
 // writeFile puts content at name under dir, making no directory of its own.
 func writeFile(t *testing.T, dir, name, content string) {
 	t.Helper()

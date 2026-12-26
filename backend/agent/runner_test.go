@@ -535,3 +535,113 @@ func TestAgentRunner_CloseWhileReaderActive(t *testing.T) {
 		runner.Close()
 	}
 }
+
+func TestAgentRunner_ProviderNameConcurrentDispatch(t *testing.T) {
+	r := newTeardownRunner()
+	defer r.closeChannels()
+	ctx := t.Context()
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 100 {
+			r.dispatchEvent(ctx, agent.Event{
+				Type: agent.EventTypePersist,
+				PersistEntries: []agent.PersistEntry{
+					{ProviderName: "test-provider", Cost: 1},
+				},
+			})
+		}
+	})
+	wg.Go(func() {
+		for range 100 {
+			_ = r.ProviderName()
+		}
+	})
+	wg.Wait()
+
+	if got := r.ProviderName(); got != "test-provider" {
+		t.Errorf("ProviderName = %q, want %q", got, "test-provider")
+	}
+}
+
+// shutdownAdapter blocks output parsing until Close starts, then emits a persist event that takes the
+// runner lock. The subprocess fills stdout to keep the reader blocked.
+type shutdownAdapter struct {
+	*mockAdapter
+	parseStarted chan struct{}
+	abortStarted chan struct{}
+	unblockParse chan struct{}
+	parseOnce    sync.Once
+	abortOnce    sync.Once
+}
+
+func (a *shutdownAdapter) ParseOutput(_ context.Context, _ []byte) []agent.Event {
+	a.parseOnce.Do(func() { close(a.parseStarted) })
+	<-a.unblockParse
+	return []agent.Event{{
+		Type: agent.EventTypePersist,
+		PersistEntries: []agent.PersistEntry{
+			{ProviderName: "test-provider", Cost: 1},
+		},
+	}}
+}
+
+func (a *shutdownAdapter) EncodeCommand(ctx context.Context, cmd string, data []byte) []byte {
+	if cmd == agent.CommandAbort {
+		a.abortOnce.Do(func() { close(a.abortStarted) })
+	}
+	return a.mockAdapter.EncodeCommand(ctx, cmd, data)
+}
+
+func TestAgentRunner_CloseDoesNotWaitForBlockedOutput(t *testing.T) {
+	mock := newMockAdapter()
+	mock.SetSubprocessConfig(agent.SubprocessConfig{
+		Binary: "sh",
+		Args:   []string{"-c", "exec dd if=/dev/zero bs=65536 count=16 2>/dev/null"},
+	})
+	adapter := &shutdownAdapter{
+		mockAdapter:  mock,
+		parseStarted: make(chan struct{}),
+		abortStarted: make(chan struct{}),
+		unblockParse: make(chan struct{}),
+	}
+	var unblockOnce sync.Once
+	unblock := func() { unblockOnce.Do(func() { close(adapter.unblockParse) }) }
+	defer unblock()
+
+	ext := &extensions.Extension{
+		Name:     "test-blocked-output",
+		Type:     extensions.ExtensionTypeAgent,
+		Manifest: extensions.ExtensionManifest{Capabilities: &extensions.Capabilities{Agent: &extensions.AgentConfig{}}},
+	}
+	runner := newRunnerWithAdapter(t, adapter, ext, "session")
+
+	select {
+	case <-adapter.parseStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for subprocess output")
+	}
+
+	closeReturned := make(chan struct{})
+	closeStarted := time.Now()
+	go func() {
+		runner.Close()
+		close(closeReturned)
+	}()
+
+	select {
+	case <-adapter.abortStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Close to start")
+	}
+	unblock()
+
+	select {
+	case <-closeReturned:
+		if elapsed := time.Since(closeStarted); elapsed >= 2*time.Second {
+			t.Errorf("Close took %v; blocked output forced the shutdown timeout", elapsed)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not return after blocked output was released")
+	}
+}
