@@ -839,6 +839,12 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 			return nil
 		}
 	}
+	if len(existingMsgs) > 0 && task.Autostarted && task.ParentTaskID != "" {
+		last := existingMsgs[len(existingMsgs)-1]
+		if last.Role == "tool_call" {
+			execSetup.initialAskQuestion, _ = storedQuestionFromMessage(existingMsgs, last)
+		}
+	}
 
 	// An agent sends its own status:running (Pi does it via agent_start).
 	if !te.configStore.IsAgentProvider(execSetup.serverURL) {

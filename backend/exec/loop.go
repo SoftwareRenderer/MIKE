@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -222,6 +223,64 @@ func askQuestionResults(pending []types.ChatToolCall, results []toolResult) map[
 	return m
 }
 
+// storedQuestion holds a persisted question for settleAskQuestion().
+type storedQuestion struct {
+	call      types.ChatToolCall
+	result    toolResult
+	assistant storedRow
+}
+
+func storedQuestionFromMessage(messages []types.TaskMessage, msg types.TaskMessage) (*storedQuestion, bool) {
+	if msg.Role != "tool_call" {
+		return nil, false
+	}
+	toolID, name, rawArgs := parseToolCallRow(msg)
+	if toolID == "" || name != types.ToolAskQuestion {
+		return nil, false
+	}
+	var result struct {
+		Output   string `json:"output"`
+		Success  bool   `json:"success"`
+		Duration int64  `json:"duration"`
+	}
+	if err := json.Unmarshal([]byte(toolResultText(msg.ToolResult)), &result); err != nil || !result.Success || result.Output == "" {
+		return nil, false
+	}
+
+	call := types.ChatToolCall{ID: toolID, Type: "function"}
+	call.Function.Name = name
+	call.Function.Arguments = rawArgs
+	var callData map[string]any
+	_ = json.Unmarshal([]byte(msg.ToolCalls), &callData)
+	args, _ := callData["args"].(map[string]any)
+	if args == nil {
+		args = parseToolArgs(rawArgs)
+	}
+	question := argStr(args, "question")
+	if question != "" && result.Output != question {
+		// An answer replaces the question in the stored result.
+		return nil, false
+	}
+
+	assistant := storedRow{id: msg.AssistantMsgID, at: msg.CreatedAt}
+	for _, candidate := range slices.Backward(messages) {
+		if candidate.Role != "assistant" || assistant.id != "" && candidate.ID != assistant.id {
+			continue
+		}
+		assistant.id = candidate.ID
+		assistant.at = candidate.CreatedAt
+		break
+	}
+	return &storedQuestion{
+		call: call,
+		result: toolResult{
+			toolCallID: toolID, output: result.Output, messageID: msg.ID,
+			args: args, rawArgs: rawArgs, success: true, duration: result.Duration,
+		},
+		assistant: assistant,
+	}, true
+}
+
 // executeTask runs one task's LLM loop. It is launched with `go` and owns the run from there: it ends when
 // the loop returns, and the defer below is the run's exit — done for the message type switch, finished for
 // whoever waits to read this run's last write. It copies the setup because prepareTaskExecution's caller keeps
@@ -267,21 +326,25 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 		te.releaseAssignedPorts(setup)
 	}()
 
-	if setup.initialTextStop != "" && len(setup.userMsgChan) > 0 {
-		// A queued user message takes precedence over the stored stop.
-		setup.initialTextStop = ""
-	}
-	if setup.initialTextStop != "" {
-		if te.answerTextStop(setup, &loopContext{}, setup.initialTextStop) {
-			setup.initialTextStop = ""
-		} else {
-			if setup.ctx.Err() != nil {
-				te.handleCancelledTask(setup.ctx, setup.task.ID)
-			} else {
-				te.settleAssistantLastTask(setup)
-			}
+	// Queued user messages take precedence over stored stops.
+	if question := setup.initialAskQuestion; question != nil && len(setup.userMsgChan) == 0 {
+		if setup.ctx.Err() != nil {
+			te.handleCancelledTask(setup.ctx, setup.task.ID)
 			return
 		}
+		lc := &loopContext{pendingToolCalls: []types.ChatToolCall{question.call}}
+		if te.settleAskQuestion(setup, lc, question.assistant, []toolResult{question.result}, nil, false) {
+			return
+		}
+	}
+	if setup.initialTextStop != "" && len(setup.userMsgChan) == 0 &&
+		!te.answerTextStop(setup, &loopContext{}, setup.initialTextStop) {
+		if setup.ctx.Err() != nil {
+			te.handleCancelledTask(setup.ctx, setup.task.ID)
+		} else {
+			te.settleAssistantLastTask(setup)
+		}
+		return
 	}
 
 	// Both admission gates are taken before the container exists; acquireRunSlots says why.

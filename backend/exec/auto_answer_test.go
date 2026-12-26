@@ -221,6 +221,18 @@ func TestAskQuestionResults(t *testing.T) {
 	}
 }
 
+func TestStoredQuestionFromMessageSkipsAnsweredResult(t *testing.T) {
+	msg := types.TaskMessage{
+		Role: "tool_call",
+		ToolCalls: `{"tool_id":"call-1","tool_name":"ask_question","args":{"question":"Which scope?"},` +
+			`"raw_args":"{\"question\":\"Which scope?\"}"}`,
+		ToolResult: `{"output":"Use OAuth.","success":true}`,
+	}
+	if _, ok := storedQuestionFromMessage(nil, msg); ok {
+		t.Fatal("an already-answered result must not be answered again")
+	}
+}
+
 func TestSplitNumberedAnswers(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

@@ -30,6 +30,7 @@ type textStopMock struct {
 	answerCalls atomic.Int32
 	reached     chan struct{}
 	release     chan struct{}
+	askQuestion bool
 }
 
 func newTextStopMock(park bool) *textStopMock {
@@ -92,7 +93,11 @@ func (m *textStopMock) handle(w http.ResponseWriter, r *http.Request) {
 
 	switch m.streamCalls.Add(1) {
 	case 1:
-		writeSSE(w, `{"choices":[{"delta":{"content":"The parser handles both shapes. Should I also update the docs?"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":9,"total_tokens":19}}`)
+		if m.askQuestion {
+			writeSSE(w, `{"choices":[{"delta":{"content":"I need clarification before I create the plan.","tool_calls":[{"index":0,"id":"call_ask","type":"function","function":{"name":"ask_question","arguments":"{\"question\":\"Should I proceed with the review?\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":9,"total_tokens":19}}`)
+		} else {
+			writeSSE(w, `{"choices":[{"delta":{"content":"The parser handles both shapes. Should I also update the docs?"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":9,"total_tokens":19}}`)
+		}
 	default:
 		if m.reached != nil {
 			close(m.reached)
@@ -477,4 +482,55 @@ func TestStartTaskAutostartedAssistantLastAnswersFromParent(t *testing.T) {
 		t.Errorf("task after the answer = %s/%s, want in_progress/running", row.Status, row.ExecutionState)
 	}
 	close(m.release)
+}
+
+func TestAutoAnswer_AskQuestionUsesParentContext(t *testing.T) {
+	m := newTextStopMock(true)
+	m.askQuestion = true
+	defer m.srv.Close()
+	run := startTextStopRun(t, m, nil)
+
+	select {
+	case <-m.reached:
+	case <-time.After(30 * time.Second):
+		t.Fatalf("streaming calls = %d, answering calls = %d: ask_question must be answered from the parent context", m.streamCalls.Load(), m.answerCalls.Load())
+	}
+	if got := m.answerCalls.Load(); got != 1 {
+		t.Fatalf("parent-context answering calls = %d, want 1", got)
+	}
+
+	msgs, err := run.te.store.TaskMessages(run.setup.task.ID, "thread-1")
+	if err != nil {
+		t.Fatalf("read messages: %v", err)
+	}
+	found := false
+	for _, msg := range msgs {
+		if msg.Role != "tool_call" || !strings.Contains(msg.ToolCalls, `"ask_question"`) {
+			continue
+		}
+		found = true
+		var result struct {
+			Output  string `json:"output"`
+			Success bool   `json:"success"`
+		}
+		if err := json.UnmarshalRead(strings.NewReader(msg.ToolResult), &result); err != nil {
+			t.Fatalf("decode ask_question result: %v", err)
+		}
+		if result.Output != textStopAnswer || !result.Success {
+			t.Errorf("ask_question result = %+v, want the parent answer with success=true", result)
+		}
+	}
+	if !found {
+		t.Fatal("ask_question tool call was not persisted")
+	}
+	if row := run.task(t); row.Status != types.StatusInProgress || row.ExecutionState != types.ExecStateRunning {
+		t.Errorf("task after the answer = %s/%s, want in_progress/running", row.Status, row.ExecutionState)
+	}
+
+	close(m.release)
+	select {
+	case <-run.done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("executor did not finish after request_review")
+	}
 }

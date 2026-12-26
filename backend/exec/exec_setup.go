@@ -128,6 +128,7 @@ type taskExecSetup struct {
 	initialSummarizeRequest *summarizeRequest      // request carried into a run started by the idle DB path
 	initialContent          string                 // user message content for lazy-start (empty for normal start)
 	initialTextStop         string                 // assistant prose to answer before the first LLM call
+	initialAskQuestion      *storedQuestion        // persisted question to settle before the first LLM call
 	regenerate              bool
 	provider                *modelConfig
 	sandboxEnabled          bool

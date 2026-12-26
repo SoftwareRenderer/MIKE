@@ -40,6 +40,11 @@ difference: the sentence is not the answer, it is the *question* a server asked.
 A reply that does not cover what the server declared required is not sent: the question goes to the
 person instead, since guessing at a server's form is theirs to answer, not the parent's.
 
+When `StartTask` finds a successful `ask_question` at the end of an autostarted child's thread, it sends
+that stored row through the same settler before the first LLM call. A queued user message suppresses the
+answer. A result that already differs from `args.question` is left alone, so a restart does not answer the
+same question twice. Person-started children keep their questions for the person.
+
 ## Shape 2: a turn that ends with only a message
 
 `finalizeTextTurn` first settles the turn (marking it as review, releasing the slot, and sending a `complete` frame), runs auto-summarization, and processes any queued user messages. `autoAnswerTextStop` runs last, ensuring that a real user message always takes precedence over an automated answer. On success, it:
@@ -59,4 +64,4 @@ Nothing caps the number of answers per run. The bounds are the loop detector (`m
 
 ## Tests
 
-`backend/exec/auto_answer_test.go` — the answering call, the answer grammar, and which `ask_question` calls and which MCP asks count as questions. `backend/exec/auto_answer_text_stop_test.go` — the text-only stop: continued and answered, unanswered when user-started or in plan mode, answered without reaching the merge, and `TestStartTaskAutostartedAssistantLastAnswersFromParent` for an assistant-last `StartTask`. `backend/exec/stop_pause_test.go` — `TestStartTaskAssistantLastSettleIdle` keeps the person-started fallback. `backend/exec/tool_mcp_test.go` — the MCP ask that an auto-answer completes inside the turn. `chat-entries.unit.ts` titles the card. `memory_supervisor_test.go` pins that a resume keeps the provenance the paused run recorded. Both executor specs drive a real run, so `make check-race` covers them. `frontend/tests/e2e/auto-answer-card.spec.ts` runs an auto-answered `ask_question` and measures the answer card. Its block carries `.tool-result`, the bash transcript box, so a missing reset hides everything past 120px.
+`backend/exec/auto_answer_test.go` — the answering call, the answer grammar, question selection, and the stored-result restart guard. `backend/exec/auto_answer_parent_start_test.go` — a stored question answered for a parent-started child and left unanswered for a person-started child. `backend/exec/auto_answer_text_stop_test.go` — the text-only stop: continued and answered, unanswered when user-started or in plan mode, answered without reaching the merge, and `TestStartTaskAutostartedAssistantLastAnswersFromParent` for an assistant-last `StartTask`. `backend/exec/stop_pause_test.go` — `TestStartTaskAssistantLastSettleIdle` keeps the person-started fallback. `backend/exec/tool_mcp_test.go` — the MCP ask that an auto-answer completes inside the turn. `chat-entries.unit.ts` titles the card. `memory_supervisor_test.go` pins that a resume keeps the provenance the paused run recorded. The executor specs drive real runs, so `make check-race` covers them. `frontend/tests/e2e/auto-answer-card.spec.ts` runs an auto-answered `ask_question` and measures the answer card. Its block carries `.tool-result`, the bash transcript box, so a missing reset hides everything past 120px.
