@@ -153,3 +153,92 @@ func TestAutoAnswer_ParentStartAskQuestionUsesParentContext(t *testing.T) {
 		})
 	}
 }
+
+// TestAutoAnswer_ParentStartWithDeadRootPairStillAnswers: the parent's row keeps the pair it was created
+// against, so it can name a provider that no longer answers. Starting the parent starts the child, whose
+// turn asks: a dead root pair must not park the child in Review awaiting a person.
+func TestAutoAnswer_ParentStartWithDeadRootPairStillAnswers(t *testing.T) {
+	chdirRepoRoot(t)
+	m := newTextStopMock(true)
+	m.askQuestion = true
+	defer m.srv.Close()
+	dead := newAnswerEndpoint(t, "", true)
+	te, _, projectID := setupExecutorWithGitForSubtask(t)
+
+	parent := &types.Task{
+		ID: "parent-dead-root", ProjectID: projectID, Title: parentTitle, Prompt: parentPrompt,
+		Status: types.StatusInProgress, ExecutionState: types.ExecStateIdle,
+		LlamaServerURL: dead.URL(), ModelName: "retired-model",
+		CurrentThreadID: "thread-parent-dead-root",
+	}
+	if err := te.store.CreateTask(parent); err != nil {
+		t.Fatalf("create parent: %v", err)
+	}
+	const childID = "child-dead-root"
+	child := &types.Task{
+		ID: childID, ProjectID: projectID, Title: "Child", Prompt: "Extend the parser.",
+		Status: types.StatusBacklog, ExecutionState: types.ExecStateIdle, ParentTaskID: parent.ID,
+		OperatingMode: types.ModeAct, CurrentThreadID: "thread-child-dead-root",
+		LlamaServerURL: m.srv.URL, ModelName: "test-model",
+	}
+	if err := te.store.CreateTask(child); err != nil {
+		t.Fatalf("create child: %v", err)
+	}
+
+	started, err := te.StartReadySubtasks(projectID, parent.ID)
+	if err != nil {
+		t.Fatalf("StartReadySubtasks: %v", err)
+	}
+	if len(started) != 1 || started[0] != childID {
+		t.Fatalf("the child was not started by its parent: %v", started)
+	}
+	state := liveExecutor(te, childID)
+	if state == nil {
+		t.Fatal("StartReadySubtasks did not register the child executor")
+	}
+	t.Cleanup(func() {
+		select {
+		case <-m.release:
+		default:
+			close(m.release)
+		}
+		_ = te.StopTask(childID)
+	})
+
+	select {
+	case <-m.reached:
+	case <-time.After(30 * time.Second):
+		row, _ := te.store.TaskByID(childID)
+		t.Fatalf("the child's question was handed to a person instead of answered: streaming=%d answering=%d task=%s/%s (the parent's pair was dialled %d times)",
+			m.streamCalls.Load(), m.answerCalls.Load(), row.Status, row.ExecutionState, dead.asked())
+	}
+	if got := m.answerCalls.Load(); got != 1 {
+		t.Errorf("answering calls = %d, want 1 from the child's own pair", got)
+	}
+
+	msgs, err := te.store.TaskMessages(childID, child.CurrentThreadID)
+	if err != nil {
+		t.Fatalf("read messages: %v", err)
+	}
+	found := false
+	for _, msg := range msgs {
+		if msg.Role != "tool_call" || !strings.Contains(msg.ToolCalls, `"ask_question"`) {
+			continue
+		}
+		found = true
+		var result struct {
+			Output  string `json:"output"`
+			Success bool   `json:"success"`
+		}
+		if err := json.UnmarshalRead(strings.NewReader(msg.ToolResult), &result); err != nil {
+			t.Fatalf("decode ask_question result: %v", err)
+		}
+		if result.Output != textStopAnswer || !result.Success {
+			t.Errorf("ask_question result = %+v, want the answer the fallback pair gave", result)
+		}
+	}
+	if !found {
+		t.Fatal("ask_question tool call was not persisted")
+	}
+	close(m.release)
+}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"mike/backend/types"
@@ -93,6 +94,158 @@ func setupAutoAnswerTasks(t *testing.T) (*TaskExecutor, *types.Task, *types.Task
 		t.Fatalf("create subtask: %v", err)
 	}
 	return te, parent, subtask
+}
+
+// answerEndpoint is one LLM endpoint a test names as a task's pair. It answers every chat completion with
+// reply and counts what it was asked, so a test tells which pair answered instead of trusting the preferred
+// one did.
+type answerEndpoint struct {
+	srv  *httptest.Server
+	hits atomic.Int32
+}
+
+// newAnswerEndpoint serves reply as the content of every completion. failing says the endpoint cannot
+// answer, the way a provider the operator removed leaves an old task row dialling.
+func newAnswerEndpoint(t *testing.T, reply string, failing bool) *answerEndpoint {
+	t.Helper()
+	e := &answerEndpoint{}
+	e.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		e.hits.Add(1)
+		if failing {
+			http.Error(w, "no such provider", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		resp := map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"content": reply}}},
+			"usage":   map[string]any{"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
+		}
+		_ = json.MarshalWrite(w, resp)
+	}))
+	t.Cleanup(e.srv.Close)
+	return e
+}
+
+func (e *answerEndpoint) URL() string { return e.srv.URL }
+
+// asked reports how many completions this endpoint was dialled for.
+func (e *answerEndpoint) asked() int32 { return e.hits.Load() }
+
+// TestAutomatedAnswers_UnreachableParentPairFallsToTheSubtasksPair: a task row keeps the pair it was
+// created against, so a parent's row can name a provider that no longer answers. Every question in that
+// subtree then waits in Review while the subtask's own turn dials a pair that works.
+func TestAutomatedAnswers_UnreachableParentPairFallsToTheSubtasksPair(t *testing.T) {
+	te, parent, subtask := setupAutoAnswerTasks(t)
+	dead := newAnswerEndpoint(t, "", true)
+	live := newAnswerEndpoint(t, "1) Use OAuth flow.", false)
+	parent.LlamaServerURL, subtask.LlamaServerURL = dead.URL(), live.URL()
+	if err := te.store.UpdateTask(parent); err != nil {
+		t.Fatalf("update parent: %v", err)
+	}
+	if err := te.store.UpdateTask(subtask); err != nil {
+		t.Fatalf("update subtask: %v", err)
+	}
+
+	answers, err := te.automatedAnswers(t.Context(), subtask, []string{"Which auth flow?"})
+	if err != nil {
+		t.Fatalf("automatedAnswers: %v (asked %d, then %d)", err, dead.asked(), live.asked())
+	}
+	if want := []string{"Use OAuth flow."}; !reflect.DeepEqual(answers, want) {
+		t.Errorf("answers = %#v, want %#v", answers, want)
+	}
+	if live.asked() != 1 {
+		t.Errorf("the subtask's pair was asked %d times, want 1", live.asked())
+	}
+}
+
+// TestAutomatedAnswers_BlankAnswerFallsToTheNextPair: an endpoint that answers with nothing has offered no
+// answer to misread, so the next pair is asked rather than the person.
+func TestAutomatedAnswers_BlankAnswerFallsToTheNextPair(t *testing.T) {
+	te, parent, subtask := setupAutoAnswerTasks(t)
+	silent := newAnswerEndpoint(t, "", false)
+	live := newAnswerEndpoint(t, "1) Use OAuth flow.", false)
+	parent.LlamaServerURL, subtask.LlamaServerURL = silent.URL(), live.URL()
+	if err := te.store.UpdateTask(parent); err != nil {
+		t.Fatalf("update parent: %v", err)
+	}
+	if err := te.store.UpdateTask(subtask); err != nil {
+		t.Fatalf("update subtask: %v", err)
+	}
+
+	answers, err := te.automatedAnswers(t.Context(), subtask, []string{"Which auth flow?"})
+	if err != nil {
+		t.Fatalf("automatedAnswers: %v", err)
+	}
+	if want := []string{"Use OAuth flow."}; !reflect.DeepEqual(answers, want) {
+		t.Errorf("answers = %#v, want %#v", answers, want)
+	}
+}
+
+// TestAutomatedAnswers_AgentParentPairIsNeverAsked: the answering call is a plain chat completion, so an
+// ancestor whose pair is an agent endpoint is skipped rather than dialled.
+func TestAutomatedAnswers_AgentParentPairIsNeverAsked(t *testing.T) {
+	te, parent, subtask := setupAutoAnswerTasks(t)
+	live := newAnswerEndpoint(t, "1) Use OAuth flow.", false)
+	parent.LlamaServerURL, parent.ModelName = "agent://pi", "pi-agent"
+	subtask.LlamaServerURL = live.URL()
+	if err := te.store.UpdateTask(parent); err != nil {
+		t.Fatalf("update parent: %v", err)
+	}
+	if err := te.store.UpdateTask(subtask); err != nil {
+		t.Fatalf("update subtask: %v", err)
+	}
+
+	answers, err := te.automatedAnswers(t.Context(), subtask, []string{"Which auth flow?"})
+	if err != nil {
+		t.Fatalf("automatedAnswers: %v", err)
+	}
+	if want := []string{"Use OAuth flow."}; !reflect.DeepEqual(answers, want) {
+		t.Errorf("answers = %#v, want %#v", answers, want)
+	}
+	if live.asked() != 1 {
+		t.Errorf("the subtask's pair was asked %d times, want 1", live.asked())
+	}
+}
+
+// TestAutomatedAnswers_MalformedAnswerIsNotAskedOfAnotherPair: the numbering rule is judged on the answer
+// the preferred pair gave. A second model guessing at the same question is what the rule refuses, so a
+// malformed answer goes to the person, not to the next endpoint.
+func TestAutomatedAnswers_MalformedAnswerIsNotAskedOfAnotherPair(t *testing.T) {
+	te, parent, subtask := setupAutoAnswerTasks(t)
+	first := newAnswerEndpoint(t, "1) only the first of two", false)
+	second := newAnswerEndpoint(t, "1) only the first of two", false)
+	parent.LlamaServerURL, subtask.LlamaServerURL = first.URL(), second.URL()
+	if err := te.store.UpdateTask(parent); err != nil {
+		t.Fatalf("update parent: %v", err)
+	}
+	if err := te.store.UpdateTask(subtask); err != nil {
+		t.Fatalf("update subtask: %v", err)
+	}
+
+	if _, err := te.automatedAnswers(t.Context(), subtask, []string{"Which auth flow?", "Token expiry?"}); err == nil {
+		t.Fatal("a malformed answer must be a failure the person is asked about")
+	}
+	if got := second.asked(); got != 0 {
+		t.Errorf("the second pair was asked %d times, want 0", got)
+	}
+}
+
+// TestAutomatedAnswers_NoUsablePair: with no pair to ask, the failure names that, and the question reaches
+// the person through the caller's fallback.
+func TestAutomatedAnswers_NoUsablePair(t *testing.T) {
+	te, parent, subtask := setupAutoAnswerTasks(t)
+	parent.LlamaServerURL, parent.ModelName = "", ""
+	subtask.LlamaServerURL, subtask.ModelName = "", ""
+	if err := te.store.UpdateTask(parent); err != nil {
+		t.Fatalf("update parent: %v", err)
+	}
+	if err := te.store.UpdateTask(subtask); err != nil {
+		t.Fatalf("update subtask: %v", err)
+	}
+
+	if _, err := te.automatedAnswers(t.Context(), subtask, []string{"Which auth flow?"}); err == nil {
+		t.Fatal("expected a failure naming the absent pair")
+	}
 }
 
 // TestAutomatedAnswers_AnswersFromTheParentsContext is the answering call: the parent's endpoint and

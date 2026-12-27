@@ -73,7 +73,8 @@ invariants to keep when editing that code.
   branch. A project that takes changes through a review publishes the task's branch instead, and catches the
   base branch up into the task first. **`docs/commit-and-done.md → The push lane`**.
 - A run the operator did not start is not left waiting in Review on a text-only turn. The parent's
-  context answers it, as it answers `ask_question`. **`docs/auto-answer.md`**.
+  context answers it, as it answers `ask_question`; where nothing can answer, the row's output names who
+  was missing. **`docs/auto-answer.md`**.
 
 ## Commands
 

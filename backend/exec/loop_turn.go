@@ -290,6 +290,8 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 	te.refreshAutoAnswerProvenance(setup.task)
 	askResults := askQuestionResults(lc.pendingToolCalls, toolResults)
 	autoAnswered := false
+	// answerCause is why an answer never arrived; the row carries it, not only the log.
+	answerCause := ""
 	if len(askResults) > 0 {
 		// Collect question indexes in call order (map iteration is unordered).
 		questionIdxs := make([]int, 0, len(askResults))
@@ -305,8 +307,10 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 			answers, aerr := te.automatedAnswers(setup.ctx, setup.task, questions)
 			if aerr != nil || len(answers) != len(questionIdxs) {
 				if aerr != nil {
+					answerCause = answerFailureNote(aerr)
 					logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Warnf("auto-answer failed: %v, falling back to user", aerr)
 				} else {
+					answerCause = fmt.Sprintf("the answer covered %d of %d questions", len(answers), len(questionIdxs))
 					logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Infof("auto-answer count mismatch (%d answers, %d questions), falling back to user", len(answers), len(questionIdxs))
 				}
 			} else {
@@ -348,6 +352,9 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 					})})
 				}
 				autoAnswered = !unanswered
+				if unanswered {
+					answerCause = "the answer did not satisfy the question a server asked"
+				}
 				logging.For(logging.Tools).With(logging.TaskID, setup.task.ID).Infof("auto-answered %d question(s) from parent context", len(answers))
 			}
 		}
@@ -358,6 +365,11 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 			// the merge-conflict prompt invites exactly that question.
 			te.merge.clearCommitAndDone(setup.task.ID)
 			tr := toolResults[askResults[questionIdxs[0]]]
+			summary := "Agent has a question"
+			if answerCause != "" {
+				setup.task.Output = waitingForReplyOutput(answerCause)
+				summary = "Agent has a question nobody could answer"
+			}
 			setup.task.ExecutionState = types.ExecStateIdle
 			setup.task.Status = types.StatusReview
 			te.persistTask(setup)
@@ -365,7 +377,7 @@ func (te *TaskExecutor) settleAskQuestion(setup *taskExecSetup, lc *loopContext,
 			te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.StreamEvent{Type: types.WSTypeComplete, Data: map[string]any{
 				"state":                "idle",
 				"question":             tr.output,
-				"summary":              "Agent has a question",
+				"summary":              summary,
 				"assistant_message_id": row.id,
 				"created_at":           frameInstant(row.at),
 			}})
@@ -573,7 +585,7 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 			// The hint is system input, not a person's message. An eligible autonomous child answers
 			// its statement stop before continuing; a queued real message still takes precedence.
 			if len(setup.userMsgChan) == 0 {
-				if out := te.autoAnswerTextStop(setup, lc, assistantText); out != turnWaitIdle {
+				if out, _ := te.autoAnswerTextStop(setup, lc, assistantText); out != turnWaitIdle {
 					return out
 				}
 			}
@@ -627,10 +639,11 @@ func (te *TaskExecutor) finalizeTextTurn(setup *taskExecSetup, lc *loopContext, 
 	default:
 	}
 
-	// Answer from the parent's context
-	if out := te.autoAnswerTextStop(setup, lc, assistantText); out != turnWaitIdle {
+	out, cause := te.autoAnswerTextStop(setup, lc, assistantText)
+	if out != turnWaitIdle {
 		return out
 	}
+	te.explainAutostartedWait(setup, cause)
 
 	if setup.task.ParentTaskID != "" {
 		_ = te.AutoStartNextSibling(setup.projectID, setup.task.ID, setup.task.ParentTaskID)

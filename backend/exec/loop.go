@@ -345,14 +345,15 @@ func (te *TaskExecutor) executeTask(shared *taskExecSetup) {
 			return
 		}
 	}
-	if setup.initialTextStop != "" && len(setup.userMsgChan) == 0 &&
-		!te.answerTextStop(setup, &loopContext{}, setup.initialTextStop) {
-		if setup.ctx.Err() != nil {
-			te.handleCancelledTask(setup.ctx, setup.task.ID)
-		} else {
-			te.settleAssistantLastTask(setup)
+	if setup.initialTextStop != "" && len(setup.userMsgChan) == 0 {
+		if answered, cause := te.answerTextStop(setup, &loopContext{}, setup.initialTextStop); !answered {
+			if setup.ctx.Err() != nil {
+				te.handleCancelledTask(setup.ctx, setup.task.ID)
+			} else {
+				te.settleAssistantLastTask(setup, cause)
+			}
+			return
 		}
-		return
 	}
 
 	// Both admission gates are taken before the container exists; acquireRunSlots says why.

@@ -32,6 +32,9 @@ type textStopMock struct {
 	release       chan struct{}
 	askQuestion   bool
 	statementOnly bool
+	// answerFails makes the parent-context answering call fail, the way a removed provider leaves an old
+	// task row still dialling.
+	answerFails bool
 }
 
 func newTextStopMock(park bool) *textStopMock {
@@ -82,6 +85,10 @@ func (m *textStopMock) handle(w http.ResponseWriter, r *http.Request) {
 		content := "chore: accept both parser shapes"
 		if strings.Contains(all, parentTitle) && strings.Contains(all, parentPrompt) {
 			m.answerCalls.Add(1)
+			if m.answerFails {
+				http.Error(w, "no such provider", http.StatusInternalServerError)
+				return
+			}
 			content = textStopAnswer
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -389,7 +396,7 @@ func TestAutoAnswer_RealUserMessageSuppressesAnswer(t *testing.T) {
 	}
 	setup := &taskExecSetup{task: child, projectID: child.ProjectID, ctx: t.Context()}
 	lc := &loopContext{}
-	if te.answerTextStop(setup, lc, "The parser handles both shapes and the documentation.") {
+	if answered, _ := te.answerTextStop(setup, lc, "The parser handles both shapes and the documentation."); answered {
 		t.Error("answerTextStop answered after a real user message cleared Autostarted")
 	}
 	if got := m.answerCalls.Load(); got != 0 {
@@ -772,5 +779,144 @@ func TestAutoAnswer_AncestorQuestionUsesRootContext(t *testing.T) {
 	case <-run.done:
 	case <-time.After(30 * time.Second):
 		t.Fatal("executor did not finish after request_review")
+	}
+}
+
+// waitForOutputText reads the row until its Output carries want. The text-only stop settles the run as a
+// finish before the answer is tried, so waiting for the status alone would race the explanation.
+func waitForOutputText(t *testing.T, run *textStopRun, want string) *types.Task {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	var last *types.Task
+	for time.Now().Before(deadline) {
+		last = run.task(t)
+		if strings.Contains(last.Output, want) {
+			return last
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("task Output = %q, never carried %q", last.Output, want)
+	return nil
+}
+
+// TestAutoAnswer_TextStopNothingCanAnswerNamesTheCause: a text-only stop whose answering endpoint cannot
+// answer rests in Review, and the row says who was missing.
+func TestAutoAnswer_TextStopNothingCanAnswerNamesTheCause(t *testing.T) {
+	m := newTextStopMock(false)
+	m.answerFails = true
+	defer m.srv.Close()
+	run := startTextStopRun(t, m, nil)
+
+	row := waitForOutputText(t, run, "the parent's context could not answer")
+	if !strings.HasPrefix(row.Output, "Waiting for your reply — ") {
+		t.Errorf("Output = %q, want it to name who was asked and could not answer", row.Output)
+	}
+	if row.Status != types.StatusReview || row.ExecutionState != types.ExecStateIdle {
+		t.Errorf("task = %s/%s, want review/idle", row.Status, row.ExecutionState)
+	}
+	if got := m.answerCalls.Load(); got == 0 {
+		t.Error("the run parked without asking any endpoint")
+	}
+	if rows := run.autoAnswerRows(t); len(rows) != 0 {
+		t.Errorf("advisory rows with kind %q = %d, want 0", advisoryAutoAnswer, len(rows))
+	}
+}
+
+// TestAutoAnswer_AskQuestionNothingCanAnswerNamesTheCause: the same for the question stop, which otherwise
+// reads as a question nobody was ever asked to answer.
+func TestAutoAnswer_AskQuestionNothingCanAnswerNamesTheCause(t *testing.T) {
+	m := newTextStopMock(false)
+	m.askQuestion = true
+	m.answerFails = true
+	defer m.srv.Close()
+	run := startTextStopRun(t, m, nil)
+
+	row := waitForOutputText(t, run, "the parent's context could not answer")
+	if !strings.HasPrefix(row.Output, "Waiting for your reply — ") {
+		t.Errorf("Output = %q, want it to name who was asked and could not answer", row.Output)
+	}
+	if row.Status != types.StatusReview || row.ExecutionState != types.ExecStateIdle {
+		t.Errorf("task = %s/%s, want review/idle", row.Status, row.ExecutionState)
+	}
+}
+
+// TestAutoAnswer_PersonStartedStopKeepsItsOwnWording: the explanation is for a run nobody started. A run
+// begun by a click has its person, and its row says only what it always said.
+func TestAutoAnswer_PersonStartedStopKeepsItsOwnWording(t *testing.T) {
+	m := newTextStopMock(false)
+	m.askQuestion = true
+	m.answerFails = true
+	defer m.srv.Close()
+	run := startTextStopRun(t, m, func(task *types.Task) { task.Autostarted = false })
+
+	if row := waitForStatus(t, run, types.StatusReview); row == nil {
+		t.Fatal("task never reached review")
+	}
+	time.Sleep(500 * time.Millisecond)
+	if got := m.answerCalls.Load(); got != 0 {
+		t.Errorf("answering calls = %d, want 0 for a person-started run", got)
+	}
+	if row := run.task(t); strings.Contains(row.Output, "Waiting for your reply") {
+		t.Errorf("Output = %q, want the plain review wording", row.Output)
+	}
+}
+
+// TestAnswerTextStopCause: the cause beside an unanswered text-only stop, by the reason it went unanswered.
+func TestAnswerTextStopCause(t *testing.T) {
+	const answerableProse = "The parser handles both shapes and the documentation."
+	for _, tc := range []struct {
+		name      string
+		prose     string // answerableProse when empty
+		mutate    func(*types.Task)
+		wantCause string
+	}{
+		{
+			name:      "an endpoint that cannot answer is named",
+			wantCause: "the parent's context could not answer",
+		},
+		{
+			name:      "a run with no ancestor has no context",
+			mutate:    func(task *types.Task) { task.ParentTaskID = "" },
+			wantCause: "this run has no parent context to answer from",
+		},
+		{name: "a person-started run has its person", mutate: func(task *types.Task) { task.Autostarted = false }},
+		{name: "a plan ends for its approval", mutate: func(task *types.Task) { task.OperatingMode = types.ModePlan }},
+		{name: "an exploration ends with its report", mutate: func(task *types.Task) { task.OperatingMode = types.ModeExplore }},
+		{name: "a stop that said nothing has nothing to answer", prose: "   "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prose := tc.prose
+			if prose == "" {
+				prose = answerableProse
+			}
+			te, parent, child := setupAutoAnswerTasks(t)
+			dead := newAnswerEndpoint(t, "", true)
+			parent.LlamaServerURL, parent.ModelName = dead.URL(), "dead-parent-model"
+			child.LlamaServerURL, child.ModelName = dead.URL(), "dead-subtask-model"
+			if tc.mutate != nil {
+				tc.mutate(child)
+			}
+			if err := te.store.UpdateTask(parent); err != nil {
+				t.Fatalf("update parent: %v", err)
+			}
+			if err := te.store.UpdateTask(child); err != nil {
+				t.Fatalf("update child: %v", err)
+			}
+
+			setup := &taskExecSetup{task: child, projectID: child.ProjectID, ctx: t.Context()}
+			answered, cause := te.answerTextStop(setup, &loopContext{}, prose)
+			if answered {
+				t.Fatal("answerTextStop answered with no usable endpoint")
+			}
+			if tc.wantCause == "" {
+				if cause != "" {
+					t.Errorf("cause = %q, want none: a person answers this stop by design", cause)
+				}
+				return
+			}
+			if !strings.Contains(cause, tc.wantCause) {
+				t.Errorf("cause = %q, want it to say %q", cause, tc.wantCause)
+			}
+		})
 	}
 }

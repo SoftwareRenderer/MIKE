@@ -493,11 +493,15 @@ func (te *TaskExecutor) RunWithGate(ctx context.Context, serverURL string, fn fu
 	return fn()
 }
 
+// errNoParentContext says a run has no ancestor whose prompt could answer it. Callers word it differently
+// from an endpoint that failed to reply.
+var errNoParentContext = errors.New("task has no parent; cannot auto-answer")
+
 // rootTaskForAnswer returns the top ancestor whose context answers a descendant's questions.
 // The walk rejects broken parent chains instead of guessing at a context.
 func (te *TaskExecutor) rootTaskForAnswer(task *types.Task) (*types.Task, error) {
 	if task.ParentTaskID == "" {
-		return nil, errors.New("task has no parent; cannot auto-answer")
+		return nil, errNoParentContext
 	}
 
 	seen := map[string]struct{}{task.ID: {}}
@@ -540,25 +544,69 @@ func (te *TaskExecutor) automatedAnswers(ctx context.Context, subtask *types.Tas
 		return nil, fmt.Errorf("render answer prompt: %w", err)
 	}
 
-	// Resolve the endpoint: the root's config first, then the subtask's, then the Utility pair.
-	serverURL, model := root.LlamaServerURL, root.ModelName
-	if serverURL == "" || model == "" {
-		serverURL, model = subtask.LlamaServerURL, subtask.ModelName
-	}
-	if serverURL == "" || model == "" {
-		serverURL, model = te.ResolveUtilityTarget(subtask)
-	}
-
 	messages := []types.ChatMessage{
 		{Role: "system", Content: systemPrompt},
 		{Role: "user", Content: userPrompt},
 	}
-	usage, answer, err := te.ChatCompletion(ctx, serverURL, model, messages, nil)
-	te.PriceCall(subtask.ID, serverURL, model, usage)
-	if err != nil {
-		return nil, fmt.Errorf("automated answer completion: %w", err)
+
+	// Only a failed pair moves to the next one; the loop ends at the first answer, good or malformed.
+	var lastErr error
+	for _, target := range te.answerTargets(root, subtask) {
+		usage, answer, err := te.ChatCompletion(ctx, target.serverURL, target.model, messages, nil)
+		te.PriceCall(subtask.ID, target.serverURL, target.model, usage)
+		if err == nil && strings.TrimSpace(answer) == "" {
+			// Nothing came back: there is no answer to misread, so this pair failed.
+			err = errors.New("the endpoint answered with nothing")
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			lastErr = err
+			logging.For(logging.Generate).With(logging.TaskID, subtask.ID).Warnf("automated answer via %s model %s failed: %v", target.serverURL, target.model, err)
+			continue
+		}
+		// A malformed answer is the person's to read, not another model's to guess.
+		return splitNumberedAnswers(answer, len(questions))
 	}
-	return splitNumberedAnswers(answer, len(questions))
+	if lastErr != nil {
+		return nil, fmt.Errorf("automated answer completion: %w", lastErr)
+	}
+	return nil, errors.New("no LLM pair is configured to answer from the parent context")
+}
+
+// answerTarget is one endpoint the answering call may use.
+type answerTarget struct {
+	serverURL string
+	model     string
+}
+
+// answerTargets lists the endpoints the answering call may try, best first: the root ancestor's pair, the
+// subtask's own pair, then the Utility pair.
+//
+// A task row keeps the pair it was created against, so an ancestor's row can name a provider the operator
+// has since removed, re-pointed, or switched to an agent, while the descendant's own turn dials a pair that
+// still works. Asking only the ancestor's pair leaves every question in that subtree waiting in Review.
+func (te *TaskExecutor) answerTargets(root, subtask *types.Task) []answerTarget {
+	var out []answerTarget
+	seen := make(map[answerTarget]struct{}, 3)
+	add := func(serverURL, model string) {
+		// A half-filled pair answers nothing, and an agent endpoint speaks another wire than the plain
+		// chat completion this call is.
+		if serverURL == "" || model == "" || te.configStore.IsAgentProvider(serverURL) {
+			return
+		}
+		target := answerTarget{serverURL: serverURL, model: model}
+		if _, ok := seen[target]; ok {
+			return
+		}
+		seen[target] = struct{}{}
+		out = append(out, target)
+	}
+	add(root.LlamaServerURL, root.ModelName)
+	add(subtask.LlamaServerURL, subtask.ModelName)
+	add(te.ResolveUtilityTarget(subtask))
+	return out
 }
 
 // numberedMarker matches "N)" markers, in the single-line format after whitespace, and "N." markers at
@@ -871,7 +919,7 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 		} else {
 			logging.For(logging.Startup).With(logging.TaskID, taskID).Infof("last message is from assistant, skipping LLM call -> review (awaiting user)")
 			te.releasePrepared(execSetup)
-			te.settleAssistantLastTask(execSetup)
+			te.settleAssistantLastTask(execSetup, textStopWaitCause(task, last.Content))
 			return nil
 		}
 	}
@@ -888,11 +936,16 @@ func (te *TaskExecutor) StartTask(projectID, taskID string, origin StartOrigin) 
 	return nil
 }
 
-func (te *TaskExecutor) settleAssistantLastTask(setup *taskExecSetup) {
+// settleAssistantLastTask parks a start whose thread already ends with the assistant's words. cause is
+// what a run started without a person was left waiting on, and empty wherever the person is the answerer.
+func (te *TaskExecutor) settleAssistantLastTask(setup *taskExecSetup, cause string) {
 	if fresh, err := te.store.Task(setup.projectID, setup.task.ID); err == nil {
 		fresh.Status = types.StatusReview
 		fresh.ExecutionState = types.ExecStateIdle
 		fresh.Output = "Nothing to run — the agent has the last word and is waiting for your reply"
+		if cause != "" {
+			fresh.Output = waitingForReplyOutput(cause)
+		}
 		fresh.UpdatedAt = time.Now().UTC()
 		_ = te.storeTask(fresh, setup.projectID)
 		te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, fresh)

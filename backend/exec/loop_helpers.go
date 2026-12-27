@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -571,11 +572,56 @@ func (te *TaskExecutor) refreshAutoAnswerProvenance(task *types.Task) {
 	}
 }
 
-// answerTextStop shares the parent-context answer and advisory write between live turns and starts.
-func (te *TaskExecutor) answerTextStop(setup *taskExecSetup, lc *loopContext, assistantText string) bool {
+// noParentContextCause is what both shapes say when there is no ancestor whose prompt could answer the run.
+const noParentContextCause = "this run has no parent context to answer from"
+
+// waitingForReplyOutput is the Output a Review row carries when a run waits there for a person's reply.
+// The cause belongs in it: without one the board reports a turn that finished.
+func waitingForReplyOutput(cause string) string {
+	return "Waiting for your reply — " + cause
+}
+
+// answerFailureNote is the row's sentence for an automated answer that did not happen. A run with no
+// ancestor has no context to answer from; a run whose endpoint failed has one it could not reach.
+func answerFailureNote(err error) string {
+	if errors.Is(err, errNoParentContext) {
+		return noParentContextCause
+	}
+	return "the parent's context could not answer: " + err.Error()
+}
+
+// textStopWaitCause is the row's sentence for a text-only stop auto-answer never attempted. A plan, an
+// exploration and a person-started run each have a person waiting, so only a run started without one and
+// with no ancestor needs it.
+func textStopWaitCause(task *types.Task, assistantText string) string {
+	if task.Autostarted && task.ParentTaskID == "" && !task.IsPlanMode() && !task.IsExploreMode() &&
+		strings.TrimSpace(assistantText) != "" {
+		return noParentContextCause
+	}
+	return ""
+}
+
+// explainAutostartedWait puts the reason nobody answered on the row a run rests in. The turn settled as a
+// finish before the answer was attempted.
+func (te *TaskExecutor) explainAutostartedWait(setup *taskExecSetup, cause string) {
+	if cause == "" {
+		return
+	}
+	setup.task.Output = waitingForReplyOutput(cause)
+	te.persistTask(setup)
+	te.appStreamMgr.BroadcastTaskUpdated(setup.projectID, setup.task)
+}
+
+// answerTextStop shares the parent-context answer and advisory write between live turns and starts. It
+// reports whether the answer landed and, when it did not, the cause for the Review row — empty when the
+// person is the answerer by design.
+func (te *TaskExecutor) answerTextStop(setup *taskExecSetup, lc *loopContext, assistantText string) (bool, string) {
 	te.refreshAutoAnswerProvenance(setup.task)
-	if len(setup.userMsgChan) != 0 || !textStopAutoAnswerEligible(setup.task, assistantText) || setup.ctx.Err() != nil {
-		return false
+	if len(setup.userMsgChan) != 0 || setup.ctx.Err() != nil {
+		return false, ""
+	}
+	if !textStopAutoAnswerEligible(setup.task, assistantText) {
+		return false, textStopWaitCause(setup.task, assistantText)
 	}
 
 	answers, err := te.automatedAnswers(setup.ctx, setup.task, []string{assistantText})
@@ -583,32 +629,33 @@ func (te *TaskExecutor) answerTextStop(setup *taskExecSetup, lc *loopContext, as
 		err = fmt.Errorf("got %d answers for 1 question", len(answers))
 	}
 	if err != nil {
-		// A run nobody is watching still ends where a person can see it.
 		logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf("automated answer to a text-only stop failed: %v, leaving the task for the user", err)
-		return false
+		return false, answerFailureNote(err)
 	}
 
 	// The answer is what the user would have typed, and the user never typed it: an
 	// advisory row is the one representation that says so in both directions.
 	queueAdvisory(lc, advisory{kind: advisoryAutoAnswer, text: answers[0]})
 	te.flushAdvisories(setup, lc)
-	return true
+	return true, ""
 }
 
-// Returns turnNextLLMCall if the answer landed, turnStop if cancelled, and turnWaitIdle otherwise.
-func (te *TaskExecutor) autoAnswerTextStop(setup *taskExecSetup, lc *loopContext, assistantText string) turnOutcome {
-	if !te.answerTextStop(setup, lc, assistantText) {
-		return turnWaitIdle
+// Returns turnNextLLMCall if the answer landed, turnStop if cancelled, and turnWaitIdle with the reason
+// nobody answered.
+func (te *TaskExecutor) autoAnswerTextStop(setup *taskExecSetup, lc *loopContext, assistantText string) (turnOutcome, string) {
+	answered, cause := te.answerTextStop(setup, lc, assistantText)
+	if !answered {
+		return turnWaitIdle, cause
 	}
 
 	// The turn released the running-task slot on its way to idle; reclaim it before
 	// claiming the run again.
 	if te.reclaimRunning(setup, lc) {
-		return turnStop
+		return turnStop, ""
 	}
 	te.appStreamMgr.SendTaskEvent(setup.projectID, setup.task.ID, types.TurnStatusEvent("running", "Automated answer from parent context"))
 	logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Infof("automated answer to a text-only stop from parent context, continuing")
-	return turnNextLLMCall
+	return turnNextLLMCall, ""
 }
 
 // ReviewContextFor reads the task's thread for the merge-conflict prompt.
