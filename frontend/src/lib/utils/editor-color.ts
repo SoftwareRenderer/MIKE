@@ -3,7 +3,7 @@
  * recognizers, because a tree grammar reports a `ColorLiteral` node and a manifest's stream grammar has no
  * tree to ask; `docs/languages.md` owns the rules both follow.
  */
-import { syntaxTree } from '@codemirror/language';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
 import type { EditorState, Text } from '@codemirror/state';
 
 export interface ColorRange {
@@ -100,7 +100,9 @@ export function formatHexColor(original: string, rgb: RGB, alpha?: string | null
  */
 export function treeColorRanges(state: EditorState, from: number, to: number): ColorRange[] {
     const ranges: ColorRange[] = [];
-    syntaxTree(state).iterate({
+    // The initial parse can stop at CodeMirror's viewport; use the tree returned by the bounded parse.
+    const tree = ensureSyntaxTree(state, to, 20) ?? syntaxTree(state);
+    tree.iterate({
         from,
         to,
         enter: (node) => {
