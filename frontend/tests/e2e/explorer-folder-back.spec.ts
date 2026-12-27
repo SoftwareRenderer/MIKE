@@ -109,11 +109,14 @@ test.describe('Browser Back walks the folder trail', () => {
         expect(created.ok, `create task: ${JSON.stringify(created.data)}`).toBe(true);
         const taskId = created.data.id as string;
 
-        await gotoProject(page, `/?project=${projectId}&task=${taskId}&view=task-explorer`);
-        await expect(page.locator(EXPLORER)).toBeVisible({ timeout: 20000 });
-        // The worktree arrives with the explorer's own initTask; the listing asks until it does.
+        // Finish initialization before writing the fixture: `.git` appears while git is still checking out
+        // the worktree, and a seed written in that window can be removed by the rest of the creation.
+        const initialized = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/init`, { method: 'POST' });
+        expect(initialized.ok, `init task: ${JSON.stringify(initialized.data)}`).toBe(true);
         const worktree = await waitForWorktree(projectId, taskId);
         seedFolders(worktree);
+        await gotoProject(page, `/?project=${projectId}&task=${taskId}&view=task-explorer`);
+        await expect(page.locator(EXPLORER)).toBeVisible({ timeout: 20000 });
 
         await expect(dirRow(page, 'alpha')).toBeVisible({ timeout: 20000 });
         expect(fileParam(page)).toBe('');

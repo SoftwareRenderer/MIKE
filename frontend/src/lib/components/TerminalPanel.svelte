@@ -1,4 +1,5 @@
 <script lang="ts">
+    import { untrack } from 'svelte';
     import { Z } from '$lib/constants/z-layers';
     import { terminalTheme } from '$lib/constants/terminal-theme';
     import { Terminal } from '@xterm/xterm';
@@ -305,10 +306,10 @@
         }
     });
 
-    // Mount once: the guard stops the effect re-running when the store values the body reads change;
-    // the body itself is plain setup, not a derivation.
+    // Mount once without reactive dependencies: a store update must not run the cleanup and close the
+    // connecting socket before the guarded body can initialize again.
     let terminalMounted = false;
-    $effect(() => {
+    $effect(() => untrack(() => {
         if (terminalMounted) return;
         terminalMounted = true;
         if (!container) return;
@@ -874,7 +875,7 @@
             try { terminal.dispose(); } catch {}
             term = null;
         };
-    });
+    }));
 </script>
 
 {#snippet mountIcon()}

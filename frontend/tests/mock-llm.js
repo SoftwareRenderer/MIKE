@@ -146,6 +146,24 @@ function bashCallChunks(command, id) {
     ];
 }
 
+/** The compaction hint asks for a notes write; use the path in that hint rather than a worktree file. */
+function compactionNotesChunks(notesPath) {
+    const args = JSON.stringify({ path: notesPath, content: 'Notes for compaction\n' });
+    return [
+        { choices: [{ delta: { tool_calls: [{ id: 'call_compaction_notes', function: { name: 'write_file', arguments: args }, type: 'function' }] }, finish_reason: 'tool_calls' }] },
+        { choices: [{ delta: {}, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 55, completion_tokens: 12, total_tokens: 67, prompt_tokens_details: { cached_tokens: 0 } }, timings: { prompt_ms: 400, predicted_ms: 250, prompt_per_token_ms: 0, predicted_per_second: 0 } },
+    ];
+}
+
+/** An unpinned naming request gets a valid short title; explicit fixture pins are handled above. */
+function taskNamingChunks(prompt) {
+    const title = (prompt.split('\n')[0] || '').trim().slice(0, 50) || 'Generated Title';
+    return [
+        { choices: [{ delta: { content: title }, finish_reason: null }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 30, completion_tokens: 5, total_tokens: 35, prompt_tokens_details: { cached_tokens: 0 } }, timings: { prompt_ms: 150, predicted_ms: 50, prompt_per_token_ms: 0, predicted_per_second: 0 } },
+    ];
+}
+
 /** How many short calls the folded-run probe chains before the one that runs long. */
 const FOLDED_RUN_CALLS = 12;
 /**
@@ -235,10 +253,9 @@ function selectResponse(parsed) {
     // Use only the LAST user message for routing.
     // This avoids false matches from conversation history (e.g., the initial
     // task prompt persisted as a user message in earlier turns).
-    const userMessages = messages
-        .filter(m => m.role === 'user')
-        .map(m => (m.content || '').toLowerCase());
-    const lastUserMsg = userMessages.length > 0 ? userMessages[userMessages.length - 1] : '';
+    const userMessages = messages.filter(m => m.role === 'user');
+    const lastUserContent = userMessages.length > 0 ? userMessages[userMessages.length - 1].content || '' : '';
+    const lastUserMsg = lastUserContent.toLowerCase();
 
     // Whether the conversation already contains tool results (used by plan-mode
     // routing below and by the tool-result routing further down).
@@ -266,6 +283,24 @@ function selectResponse(parsed) {
             return { chunks: pinned[0], chunkDelay: pinned[1] };
         }
         console.error(`[mock-llm] unknown llm-fixture:"${pin[1]}" — falling through to keyword routing`);
+    }
+
+    // The current naming prompt is not the old title.generator marker. Give it a title the backend can
+    // accept instead of routing its prompt through the ordinary slow/long response fixtures.
+    if (messages.some(m => m.role === 'system' && /Name this task in exactly two lines/i.test(m.content || ''))) {
+        return { chunks: taskNamingChunks(lastUserContent), chunkDelay: 1 };
+    }
+
+    // The internal compaction hint is not a plan request. Answer its notes write before the generic
+    // plan-mode route can turn it into create_task and leave the manual summary waiting forever.
+    if (/^context compaction will interrupt this conversation/.test(lastUserMsg)) {
+        if (toolResultsThisTurn(messages) > 0) {
+            return { chunks: textResponse, chunkDelay: 1 };
+        }
+        const notesPath = lastUserContent.match(/\/tmp\/notes_[^\s]+\.md/)?.[0];
+        return notesPath
+            ? { chunks: compactionNotesChunks(notesPath), chunkDelay: 1 }
+            : { chunks: textResponse, chunkDelay: 1 };
     }
 
     // Bash-card reconnect probe: the long-running bash call keeps the tool in

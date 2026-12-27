@@ -398,7 +398,7 @@
         const optimistic = optimisticLifecycle('send');
         stream.state.awaitingResponse = true;
         try {
-            return await sendTaskMessage({
+            const result = await sendTaskMessage({
                 projectId,
                 taskId,
                 content: msg,
@@ -409,6 +409,13 @@
                 regenerate: request.regenerate,
                 replaceMessageId: request.replaceMessageId,
             }, optimistic.scope);
+            if (result?.queued) {
+                // No executor turn started: keep the queued row without the optimistic lifecycle move.
+                optimistic.rollback();
+                noteTaskRow(undefined, readAgainst);
+                stream.state.awaitingResponse = false;
+            }
+            return result;
         } catch {
             optimistic.rollback();
             noteTaskRow(undefined, readAgainst);

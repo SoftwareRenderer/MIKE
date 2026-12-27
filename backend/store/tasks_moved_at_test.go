@@ -75,6 +75,9 @@ func TestUpdateTaskSameStatusKeepsMovedAt(t *testing.T) {
 	if !got.MovedAt.Equal(past) {
 		t.Errorf("expected in-memory moved_at to mirror the stored value %v, got %v", past, got.MovedAt)
 	}
+	if !got.UpdatedAt.Equal(after.UpdatedAt) {
+		t.Errorf("expected in-memory updated_at to mirror the stored value %v, got %v", after.UpdatedAt, got.UpdatedAt)
+	}
 }
 
 // TestUpdateTaskColumnChangeBumpsMovedAt pins that a real move re-ranks the card.

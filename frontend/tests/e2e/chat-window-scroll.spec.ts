@@ -233,13 +233,6 @@ test.describe('Chat history window', () => {
         set(value: number) { state.writes++; scrollTop.set!.call(this, value); },
       });
       list.addEventListener('wheel', (e) => { state.wheels.push({ at: performance.now(), deltaY: e.deltaY }); }, { passive: true });
-      const fetch = window.fetch.bind(window);
-      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-        if (url.includes('/messages') && url.includes('before=')) state.pages++;
-        return fetch(input, init);
-      };
-
       const sample = () => {
         const top = list.getBoundingClientRect().top;
         for (const node of Array.from(list.querySelectorAll<HTMLElement>('.chat-entry[data-entry-id]'))) {
@@ -314,6 +307,11 @@ test.describe('Chat history window', () => {
       await new Promise<void>(resolve => { queued.push(resolve); });
       released++;
       if (released === 1) await markReleased(page);
+      // Count the release, not the request's start: a held request can begin before armFling installs its recorder.
+      await page.evaluate(() => {
+        const w = window as unknown as { __fling?: FlingState };
+        if (w.__fling) w.__fling.pages++;
+      });
       await route.continue();
     });
 

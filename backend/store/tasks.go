@@ -382,6 +382,7 @@ func (s *Store) updateTaskWithBranchNameOnDB(db execer, t *types.Task, claim, pr
 		t.LlamaServerURL, t.ModelName, ptrStr(t.ReasoningEffort), t.MaxConsecutiveFailedTurns, B2I(t.AutoCommit), B2I(t.AutoMerge), B2I(t.SubtasksAutoMerge), t.OperatingMode, ptrStr(t.ParentTaskID), B2I(t.Autostarted), B2I(t.TitleGenerating), B2I(t.TitleLLM), ptrStr(t.CurrentThreadID), assignedPortsJSON, t.SessionCost, now.Format(time.RFC3339), t.ID)
 
 	var movedAt string
+	var storedUpdatedAt string
 	// The row answers with the state it holds; typing the scan target keeps
 	// the assignment below from accepting anything the database happened to contain.
 	var storedExec types.ExecutionState
@@ -391,9 +392,9 @@ func (s *Store) updateTaskWithBranchNameOnDB(db execer, t *types.Task, claim, pr
 	// Same race for the relayed totals: the totals sink may land while this copy lives.
 	var netRx, netTx int64
 	err := db.QueryRow(
-		`UPDATE tasks SET moved_at = CASE WHEN status <> ? THEN ? ELSE moved_at END, title = ?, prompt = ?, status = ?, session_id = ?, branch = ?`+branchNameSet+`, base_ref = ?, base_commit = ?, branch_tip = ?, output = ?, `+execSet+`, has_merge_conflict = ?, llama_server_url = ?, model_name = ?, reasoning_effort = ?, max_consecutive_failed_turns = ?, auto_commit = ?, auto_merge = ?, subtasks_auto_merge = ?, operating_mode = ?, parent_task_id = ?, autostarted = ?, title_generating = ?, title_llm = ?, current_thread_id = ?, assigned_ports = ?, session_cost = ?, updated_at = ? WHERE id = ? RETURNING moved_at, execution_state, sandbox_memory_peak_mb, sandbox_oom_kills, sandbox_net_rx_total, sandbox_net_tx_total, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`,
+		`UPDATE tasks SET moved_at = CASE WHEN status <> ? THEN ? ELSE moved_at END, title = ?, prompt = ?, status = ?, session_id = ?, branch = ?`+branchNameSet+`, base_ref = ?, base_commit = ?, branch_tip = ?, output = ?, `+execSet+`, has_merge_conflict = ?, llama_server_url = ?, model_name = ?, reasoning_effort = ?, max_consecutive_failed_turns = ?, auto_commit = ?, auto_merge = ?, subtasks_auto_merge = ?, operating_mode = ?, parent_task_id = ?, autostarted = ?, title_generating = ?, title_llm = ?, current_thread_id = ?, assigned_ports = ?, session_cost = ?, updated_at = ? WHERE id = ? RETURNING moved_at, updated_at, execution_state, sandbox_memory_peak_mb, sandbox_oom_kills, sandbox_net_rx_total, sandbox_net_tx_total, memory_alert_acked, memory_alert_ack_peak_mb, memory_alert_ack_oom_kills, memory_alert_ack_limit_mb`,
 		args...,
-	).Scan(&movedAt, &storedExec, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &netRx, &netTx, &memAlerted, &ackPeak, &ackKills, &ackLimit)
+	).Scan(&movedAt, &storedUpdatedAt, &storedExec, &t.SandboxMemoryPeakMB, &t.SandboxOOMKills, &netRx, &netTx, &memAlerted, &ackPeak, &ackKills, &ackLimit)
 	if err != nil {
 		// No row matched (task deleted concurrently): the same outcome as 0 rows affected,
 		// which is not an error.
@@ -403,6 +404,7 @@ func (s *Store) updateTaskWithBranchNameOnDB(db execer, t *types.Task, claim, pr
 		return err
 	}
 	t.MovedAt = scanTime(movedAt)
+	t.UpdatedAt = scanTime(storedUpdatedAt)
 	t.ExecutionState = storedExec
 	t.MemoryAlertAck = memoryAlertAck(memAlerted, ackPeak, ackKills, ackLimit)
 	t.SandboxNetRxTotal, t.SandboxNetTxTotal = uint64(netRx), uint64(netTx)

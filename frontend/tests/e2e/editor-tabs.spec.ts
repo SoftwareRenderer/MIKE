@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { writeFileSync, readFileSync, rmSync, readdirSync, statSync, mkdirSync, existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { join } from 'path';
-import { apiGetJson, csrfFetch, getProjectId, gitIn, isolatedProject, gotoProject, ownProjectPath, selectProject } from './helpers';
+import { apiGetJson, csrfFetch, getProjectId, gitIn, isolatedProject, gotoProject, ownProjectPath, readStored, selectProject } from './helpers';
 
 // Each test file gets its own project: see isolatedProject() in helpers.ts.
 isolatedProject();
@@ -530,6 +530,7 @@ test.describe('Editor Tabs', () => {
     });
     expect(created.ok, `create task: ${JSON.stringify(created.data)}`).toBe(true);
     const taskId = created.data.id as string;
+    const recordKey = `${projectId}:task:${taskId}`;
     const inited = await csrfFetch(page, `/api/projects/${projectId}/tasks/${taskId}/init`, { method: 'POST' });
     expect(inited.ok, `init task: ${JSON.stringify(inited.data)}`).toBe(true);
     await expect.poll(() => existsSync(join(workspaceDir, projectId, taskId, file)), { timeout: 20000 }).toBe(true);
@@ -542,7 +543,8 @@ test.describe('Editor Tabs', () => {
       await expect(page.locator('.file-browser-list')).toBeVisible({ timeout: 30000 });
       await page.locator('.file-browser-item', { hasText: file }).dblclick();
       await expect(page.locator('.editor-tab-name').filter({ hasText: file })).toBeVisible({ timeout: 20000 });
-      await page.waitForTimeout(400);   // the write window
+      // The record must exist before the Done move can be measured as its cleanup.
+      await expect.poll(() => readStored(page, 'editor-tabs', recordKey), { timeout: 20000 }).not.toBeNull();
       await page.locator('.explorer-header .close-btn').click();
       await expect(page.locator('.task-detail-page')).toBeVisible({ timeout: 20000 });
 
@@ -559,6 +561,8 @@ test.describe('Editor Tabs', () => {
         expect(moved.ok, `move to ${status}: ${JSON.stringify(moved.data)}`).toBe(true);
       }
       await expect(page.locator('[data-column-id="done"] .card', { hasText: title })).toBeVisible({ timeout: 20000 });
+      // The cleanup is asynchronous; do not let the reload restore a record that is still being deleted.
+      await expect.poll(() => readStored(page, 'editor-tabs', recordKey), { timeout: 20000 }).toBeNull();
 
       // The record alone was holding those tabs: the file is still on disk, and this screen has never seen one.
       await gotoProject(page, `/?project=${projectId}&task=${taskId}&view=task-explorer`);
