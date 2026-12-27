@@ -65,6 +65,11 @@ describe('treeColorRanges', () => {
         expect(tokens('a { color: #f00; background: #11223344 }', 'css')).toEqual(['#f00', '#11223344']);
     });
 
+    it('parses past the initial viewport when asked for the whole document', () => {
+        const doc = 'a { color: #f00; }\n/*' + 'x'.repeat(4_000) + '*/\n#nav { color: #fff }';
+        expect(tokens(doc, 'css')).toEqual(['#f00', '#fff']);
+    });
+
     it('leaves an id selector and a comment alone', () => {
         expect(tokens('#nav { color: #fff } /* #abc */', 'css')).toEqual(['#fff']);
     });
