@@ -129,6 +129,15 @@ func TestHandleMove_ParentWithGatedChildren_KeepsThemInPlace(t *testing.T) {
 	createChainTask(t, s, projID, "child-gate-review", "InReview", "review", "idle", "par-gate", "", false)
 	createChainTask(t, s, projID, "child-gate-done", "Done", "done", "completed", "par-gate", "", false)
 	createChainTask(t, s, projID, "child-gate-backlog", "Backlog", "backlog", "idle", "par-gate", "thread-child-gate-backlog", true)
+	// Keep this scheduling fixture out of auto-answering; the test asserts the move, not the answering path.
+	child, err := s.TaskByID("child-gate-backlog")
+	if err != nil {
+		t.Fatal(err)
+	}
+	child.OperatingMode = types.ModePlan
+	if err := s.UpdateTask(child); err != nil {
+		t.Fatal(err)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/projects/{projectID}/tasks/{taskID}/move", h.HandleMove)
