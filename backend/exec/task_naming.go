@@ -7,6 +7,7 @@ package exec
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,10 +31,22 @@ const (
 // namingSystemPrompt states the title and word limits with the constants parseTaskNames judges the answer
 // by, so what is asked for and what is accepted cannot disagree.
 func namingSystemPrompt() string {
-	return fmt.Sprintf("Provide two labels for the task, delimited by a newline.\n"+
-		"The first label must include a short title, at most %d characters.\n"+
-		"The second label includes the words for its git branch, at most %d words, written in lower-case letters, digits and hyphens.",
-		namingTitleMaxChars, types.BranchNameMaxWords)
+	return fmt.Sprintf(`Return exactly two lines and nothing else.
+Line 1: a short task title, at most %d characters.
+Line 2: a git branch name of at most %d words, using lowercase letters, digits, and hyphens.
+Do not add "Label", "Line", "Title", "Branch", numbering, bullets, quotes, or explanations.
+
+Example:
+Review file for accuracy
+file-accuracy-review`, namingTitleMaxChars, types.BranchNameMaxWords)
+}
+
+// namingPrefixRE removes model-added labels, including numbered forms such as "Label #1:".
+var namingPrefixRE = regexp.MustCompile(`(?i)^(?:label[ \t]*#[ \t]*[0-9]*[ \t]*:?|label[ \t]*:|title[ \t]*:|branch[ \t]*:)[ \t]*`)
+
+func trimNamingPrefix(line string) string {
+	line = strings.TrimSpace(line)
+	return strings.TrimSpace(namingPrefixRE.ReplaceAllString(line, ""))
 }
 
 // parseTaskNames reads the two lines namingSystemPrompt asks for, and judges them apart. A title is accepted
@@ -42,7 +55,8 @@ func namingSystemPrompt() string {
 // Branch lines are accepted or refused by types.BranchNameSlug alone and are never shortened.
 func parseTaskNames(answer string) (title, branchSlug string) {
 	line, rest, found := strings.Cut(strings.TrimSpace(answer), "\n")
-	title = strings.TrimSpace(line)
+	title = trimNamingPrefix(line)
+	rest = trimNamingPrefix(rest)
 	if !found && isKebabCaseTitle(title) {
 		if slug := types.BranchNameSlug(title); slug == title {
 			return "", slug

@@ -20,12 +20,23 @@ import (
 func TestParseTaskNames(t *testing.T) {
 	for answer, want := range map[string][2]string{
 		"Fix the login bug\nfix login bug":                            {"Fix the login bug", "fix-login-bug"},
+		"Label # Fix the login bug\nfix login bug":                    {"Fix the login bug", "fix-login-bug"},
+		"Label #1: Fix the login bug\nLabel #2: fix login bug":        {"Fix the login bug", "fix-login-bug"},
+		"Title: Fix the login bug\nBranch: fix login bug":             {"Fix the login bug", "fix-login-bug"},
+		"Fix the login bug\nLabel # fix login bug":                    {"Fix the login bug", "fix-login-bug"},
+		"label # Fix the login bug\nbranch: fix login bug":            {"Fix the login bug", "fix-login-bug"},
 		"Fix the login bug":                                           {"Fix the login bug", ""},              // no second line: no name asked for
 		"fix-login-bug":                                               {"", "fix-login-bug"},                  // a lone slug names the branch, not the title
 		"Fix the login bug\n\nfix login bug":                          {"Fix the login bug", "fix-login-bug"}, // the blank line between them is spacing
 		"Fix the login bug\nfix login bug now please today right now": {`Fix the login bug`, ``},              // over the limit, refused rather than cut
+		"Fix the login bug\nBranch: fix login bug now please today right now": {
+			"Fix the login bug", "",
+		},
 		"Fix the login bug on the settings page for the billing area\nfix login": {
 			"", "fix-login", // an overlength title falls back without costing the branch name
+		},
+		"Title: Fix the login bug on the settings page for the billing area\nBranch: fix login": {
+			"", "fix-login", // prefix removal happens before the title limit is judged
 		},
 		"fix-login-bug\nfix login bug":         {"", "fix-login-bug"}, // a kebab-case title falls back without costing the branch name
 		"Fix the login bug\n\"Fix Login Bug\"": {"Fix the login bug", "fix-login-bug"},
