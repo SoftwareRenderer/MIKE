@@ -23,10 +23,12 @@
         <span class="sandbox-section-label">{t('sandbox.customMounts')}</span>
         <div class="sandbox-list">
             {#each mounts as mount}
-                <div class="sandbox-item">
-                    <span class="sandbox-item-key sandbox-trunc" title={mount.host_path}>{mount.host_path}</span>
-                    <span class="sandbox-item-text sandbox-trunc" title={mount.container_path}>{mount.container_path}</span>
-                    <span class={["sandbox-mode sandbox-mode-end", (mount.mode === 'rw') && 'sandbox-mode-rw', (mount.mode === 'ro') && 'sandbox-mode-ro']} title={mount.mode === 'rw' ? t('sandbox.readWrite') : t('sandbox.readOnly')}>{mount.mode}</span>
+                <div class="sandbox-item sandbox-item-mount">
+                    <div class="sandbox-mount-paths">
+                        <span class="sandbox-item-key" title={mount.host_path}>{mount.host_path}</span>
+                        <span class="sandbox-item-text" title={mount.container_path}>{mount.container_path}</span>
+                    </div>
+                    <span class={["sandbox-mode", (mount.mode === 'rw') && 'sandbox-mode-rw', (mount.mode === 'ro') && 'sandbox-mode-ro']} title={mount.mode === 'rw' ? t('sandbox.readWrite') : t('sandbox.readOnly')}>{mount.mode}</span>
                 </div>
             {/each}
         </div>

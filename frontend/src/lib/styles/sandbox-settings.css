@@ -132,12 +132,6 @@
     font-weight: 600;
 }
 
-/* -end: the chip has no wrapper of its own, so it holds the right edge itself. */
-:global(.sandbox-mode-end) {
-    margin-left: auto;
-    flex-shrink: 0;
-}
-
 :global(.sandbox-mode-rw) {
     background: var(--color-status-red-bg);
     color: var(--color-status-red);
@@ -162,8 +156,7 @@
     white-space: nowrap;
 }
 
-/* A row with no room for both paths and the mode chip wraps instead of ellipsizing, because the
-   whole path lives only in a `title` a thumb cannot open. */
+/* Narrow rows wrap values instead of hiding them in a title. */
 @container sandbox-list (max-width: 520px) {
     :global(.sandbox-item) {
         flex-wrap: wrap;
@@ -188,4 +181,32 @@
         flex: 0 1 auto;
         white-space: nowrap;
     }
+}
+
+:global(.sandbox-item-mount) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 10px;
+    padding: 8px;
+}
+
+:global(.sandbox-mount-paths) {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+
+:global(.sandbox-item-mount .sandbox-item-key),
+:global(.sandbox-item-mount .sandbox-item-text) {
+    flex: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+}
+
+:global(.sandbox-item-mount .sandbox-mode) {
+    align-self: start;
+    justify-self: end;
 }
