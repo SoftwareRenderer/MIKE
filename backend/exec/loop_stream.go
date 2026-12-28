@@ -78,6 +78,13 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		return streamStopped
 	}
 
+	callEstimator := te.loopRequestEstimator(setup, lc, true)
+	recordCall := func(messages []types.ChatMessage, usage *types.ChatUsage, err error) {
+		if err == nil {
+			callEstimator.record(messages, usage)
+		}
+	}
+
 	// Set status before the LLM call so the frontend picks up streaming tokens.
 	te.markTaskRunning(setup)
 
@@ -185,6 +192,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 		defer lc.silence.clear() // every exit ends the notice, including a cancellation
 
 		lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
+		recordCall(llmMessages, lc.usage, streamErr)
 		lc.addAttemptUsage(lc.usage)
 
 		contextRecoveryAttempted := false
@@ -205,6 +213,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 			llmMessages = smaller
 			lc.callStartTime = time.Now()
 			lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
+			recordCall(llmMessages, lc.usage, streamErr)
 			lc.addAttemptUsage(lc.usage)
 		}
 		recoverContextRefusal()
@@ -238,6 +247,7 @@ func (te *TaskExecutor) streamTurn(setup *taskExecSetup, lc *loopContext, gateUR
 				flusher.reset()
 				lc.callStartTime = time.Now()
 				lc.usage, streamErr = lc.client.ChatStream(callCtx, llmMessages, lc.tools, tokenCb, progressCb, usageCb)
+				recordCall(llmMessages, lc.usage, streamErr)
 				lc.addAttemptUsage(lc.usage)
 				if streamErr == nil {
 					break

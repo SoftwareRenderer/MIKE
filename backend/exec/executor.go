@@ -93,7 +93,9 @@ type TaskExecutor struct {
 	mcpInput serverInputCache
 	// Manages the task's context window and summaries.
 	summarize *summarizeOrchestrator
-	detached  func() (context.Context, context.CancelFunc)
+	// calibration is process-local prompt-size feedback, keyed by provider/model/interface.
+	calibration *promptCalibrator
+	detached    func() (context.Context, context.CancelFunc)
 }
 
 // toolDisplayName names a tool for display. A contributed tool and a tool from a registered MCP server
@@ -371,6 +373,7 @@ func NewTaskExecutor(deps Deps) *TaskExecutor {
 		gate:               NewConcurrencyGate(),
 		taskGate:           NewConcurrencyGate(),
 		memGate:            &MemoryGate{},
+		calibration:        newPromptCalibrator(),
 		tasks:              make(map[string]*executionState),
 	}
 	te.worktreeMu.Configure(taskLockSlowWait, func(taskID string, waited time.Duration) {

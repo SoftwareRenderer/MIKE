@@ -71,26 +71,7 @@ func classifyOverflow(requestTokens, historyTokens, budget int) overflowCause {
 	}
 }
 
-// toolBatchTokens estimates the newest run of tool results: the messages after the last assistant message
-// that asked for tools, which the model has not been offered yet.
-func toolBatchTokens(messages []types.ChatMessage) int {
-	for i, message := range slices.Backward(messages) {
-		if len(message.ToolCalls) == 0 {
-			continue
-		}
-		total := 0
-		for _, m := range messages[i+1:] {
-			if m.Role != "tool" {
-				break
-			}
-			total += estimateTokensFromText(m.Content)
-		}
-		return total
-	}
-	return 0
-}
-
-// lastAssistantIndex is the boundary shared by reportedConversation and requestSplit.
+// lastAssistantIndex is the boundary shared by the request split and the reported-count correction.
 func lastAssistantIndex(messages []types.ChatMessage) int {
 	for i, message := range slices.Backward(messages) {
 		if message.Role == "assistant" {
@@ -100,25 +81,57 @@ func lastAssistantIndex(messages []types.ChatMessage) int {
 	return -1
 }
 
-// requestSplit returns what a request costs, and what the same request costs without the tool batch appended
-// after its latest assistant row. A later text answer makes an older batch part of the conversation.
+// requestSplit returns what a request costs and what the same request costs without the tool batch
+// after its latest assistant row. A later answer makes an older batch part of the conversation.
 func requestSplit(messages []types.ChatMessage) (int, int) {
 	total := estimatePromptTokens(messages)
 	if last := lastAssistantIndex(messages); last >= 0 {
-		return total, total - toolBatchTokens(messages[last:])
+		return total, estimatePromptTokens(requestHistoryMessages(messages, last))
 	}
 	return total, total
 }
 
-// conversationTokens is what a request would cost without its unanswered tool batch, which is also what the
-// usage trigger measures.
+// requestHistoryMessages returns messages without the content of the tool batch following last.
+// The tool rows stay so the provider renderer does not invent a long unanswered-call result.
+func requestHistoryMessages(messages []types.ChatMessage, last int) []types.ChatMessage {
+	if last < 0 {
+		return messages
+	}
+	end := last + 1
+	for end < len(messages) && messages[end].Role == "tool" {
+		end++
+	}
+	if end == last+1 {
+		return messages
+	}
+	history := append([]types.ChatMessage(nil), messages...)
+	for i := last + 1; i < end; i++ {
+		history[i].Content = ""
+		history[i].ContentParts = nil
+	}
+	return history
+}
+
+func requestSplitMeasured(messages []types.ChatMessage, measure requestMeasure) (total, history int, err error) {
+	total, err = measure(messages)
+	if err != nil {
+		return 0, 0, err
+	}
+	history, err = measure(requestHistoryMessages(messages, lastAssistantIndex(messages)))
+	if err != nil {
+		return 0, 0, err
+	}
+	return total, history, nil
+}
+
+// conversationTokens is what a request costs without its newest tool batch.
 func conversationTokens(messages []types.ChatMessage) int {
 	_, history := requestSplit(messages)
 	return history
 }
 
-// lastReportedCount is the provider's own count for this conversation: the one it gave this run's last call,
-// or the one stored on the turn a resumed run rebuilt from. It is 0 only where nothing ever reported one.
+// lastReportedCount is the provider's count for this conversation: from the last call, or from the
+// stored row used when a run resumes.
 func lastReportedCount(lc *loopContext) int {
 	if lc.usage != nil && lc.usage.PromptTokens > 0 {
 		return lc.usage.PromptTokens
@@ -126,26 +139,36 @@ func lastReportedCount(lc *loopContext) int {
 	return lc.reportedPrompt
 }
 
-// reportedConversation is what the provider counted for the conversation at its last call, plus the answer it
-// gave and the results appended since. A word count only reads message text, so it cannot price the system
-// prompt, the tool definitions or the provider's tokenizer.
+// reportedPromptBoundary returns the provider's last prompt count and the index of the assistant
+// answer it priced. It returns zero when no usable count describes the current conversation.
+func reportedPromptBoundary(lc *loopContext) (count, last int) {
+	if lc == nil {
+		return 0, 0
+	}
+	count = lastReportedCount(lc)
+	if count <= 0 {
+		return 0, 0
+	}
+	last = lastAssistantIndex(lc.messages)
+	if last < 0 {
+		return 0, 0
+	}
+	for _, message := range lc.messages[last+1:] {
+		if message.Role == "summarization" {
+			return 0, 0
+		}
+	}
+	return count, last
+}
+
+// reportedConversation is the provider's last prompt count plus the answer and retained tool results
+// added since. The estimate cannot price provider framing, so the provider's count anchors the total.
 func reportedConversation(lc *loopContext) int {
-	counted := lastReportedCount(lc)
+	counted, last := reportedPromptBoundary(lc)
 	if counted <= 0 {
 		return 0
 	}
-	last := lastAssistantIndex(lc.messages)
-	if last < 0 {
-		return 0
-	}
-	for _, m := range lc.messages[last+1:] {
-		if m.Role == "summarization" {
-			// The summary replaced the conversation this count describes.
-			return 0
-		}
-	}
-	appended := estimatePromptTokens(lc.messages[last:])
-	return counted + appended - toolBatchTokens(lc.messages[last:])
+	return counted + estimatePromptTokens(requestHistoryMessages(lc.messages[last:], 0))
 }
 
 // fitRequestToWindow returns the bounded copy, or nil when no copy can fit. The exec loop uses the
@@ -171,9 +194,14 @@ func (te *TaskExecutor) fitRequestToWindowChecked(setup *taskExecSetup, lc *loop
 		thresholdBudget = promptBudget(*lc.contextWindow, te.configStore.AutoSummarizeThreshold())
 		outboundBudget = outboundPromptBudget(*lc.contextWindow, te.configStore.AutoSummarizeThreshold())
 	}
-	estimated, history := requestSplit(llmMessages)
-	// extra is the part of the conversation the provider counted and the estimate did not.
-	extra := max(reportedConversation(lc)-history, 0)
+	estimator := te.loopRequestEstimator(setup, lc, true)
+	measure := estimator.measureProjected
+	estimated, history, err := requestSplitMeasured(llmMessages, measure)
+	if err != nil {
+		return nil, err
+	}
+	// extra carries the provider's prompt count beyond what the estimate prices.
+	extra := estimator.correction(lc)
 	cause := classifyOverflow(estimated+extra, history+extra, thresholdBudget)
 	if cause == causeUnknown {
 		return llmMessages, nil
@@ -187,23 +215,28 @@ func (te *TaskExecutor) fitRequestToWindowChecked(setup *taskExecSetup, lc *loop
 			extra = 0
 		case !pending && !realUserTurnPending(lc.messages, setup.task.ID) && len(lc.messages) != lc.summarizedAtLen && te.summarize.queueCompactionHint(setup, lc, nil):
 			llmMessages = buildLLMContext(lc.messages)
-			extra = max(reportedConversation(lc)-conversationTokens(llmMessages), 0)
+			extra = estimator.correction(lc)
 		}
 	}
-	// trimToFit measures the request itself, so it is charged the same shortfall. A batch cause leaves the
-	// conversation inside the budget, so this stays positive.
-	trimmed, reports := trimToFit(llmMessages, outboundBudget-extra)
+	// trimming uses the final request measure and the same shortfall.
+	trimmed, reports, err := trimToFitMeasured(llmMessages, outboundBudget-extra, measure)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range reports {
 		logging.For(logging.Exec).With(logging.TaskID, setup.task.ID).Warnf(
 			"trimmed %s result to %d tokens, dropping %d, to fit a %d token budget",
 			r.toolName, r.keptTokens, r.droppedTokens, outboundBudget)
 	}
 	if lc.contextWindow != nil {
-		bounded, err := boundRequest(trimmed, outboundBudget-extra, setup.task.ID, estimateRequestMeasure)
+		bounded, err := boundRequest(trimmed, outboundBudget-extra, setup.task.ID, measure)
 		if err != nil {
 			return nil, err
 		}
 		trimmed = bounded
+		if !requestHasUser(trimmed) {
+			return nil, errRequestDoesNotFit
+		}
 	}
 	return trimmed, nil
 }
@@ -218,16 +251,23 @@ type trimReport struct {
 	droppedTokens int
 }
 
-// trimToFit shortens tool results until the request takes limit tokens or fewer, oldest first, cutting each
-// result once and never removing one — its assistant tool_call still has to be answered. The messages handed
-// in are not modified, and once every result sits at minKeptTokens the request comes back as it is.
-func trimToFit(messages []types.ChatMessage, limit int) ([]types.ChatMessage, []trimReport) {
+// trimToFitMeasured shortens tool results using the same request measure that bounds the request.
+// Cutting by text alone can hide provider framing and tool-schema cost until the final bound.
+func trimToFitMeasured(messages []types.ChatMessage, limit int, measure requestMeasure) ([]types.ChatMessage, []trimReport, error) {
 	kept := make([]types.ChatMessage, len(messages))
 	copy(kept, messages)
 	names := toolNamesByID(kept)
 	cut := make(map[int]bool)
 	var reports []trimReport
-	for over := estimatePromptTokens(kept) - limit; over > 0; {
+	for {
+		current, err := measure(kept)
+		if err != nil {
+			return nil, reports, err
+		}
+		if current <= limit {
+			return kept, reports, nil
+		}
+		over := current - limit
 		i := -1
 		for j := range kept {
 			if kept[j].Role == "tool" && !cut[j] && estimateTokensFromText(kept[j].Content) > minKeptTokens {
@@ -236,7 +276,7 @@ func trimToFit(messages []types.ChatMessage, limit int) ([]types.ChatMessage, []
 			}
 		}
 		if i < 0 {
-			return kept, reports
+			return kept, reports, nil
 		}
 		cut[i] = true
 		m := kept[i]
@@ -246,12 +286,36 @@ func trimToFit(messages []types.ChatMessage, limit int) ([]types.ChatMessage, []
 		cost := estimateTokensFromText(trimMarker(name, "", m.Content))
 		room := max(before-over-cost, minKeptTokens)
 		body := cutToTokens(m.Content, room)
-		kept[i].Content = body + trimMarker(name, body, m.Content)
+		for {
+			kept[i].Content = body + trimMarker(name, body, m.Content)
+			afterRequest, err := measure(kept)
+			if err != nil {
+				return nil, reports, err
+			}
+			if afterRequest <= limit {
+				break
+			}
+			bodyTokens := estimateTokensFromText(body)
+			if bodyTokens <= minKeptTokens {
+				break
+			}
+			// Request framing is not additive. Keep re-measuring one cut rather than adding a second notice.
+			nextRoom := max(minKeptTokens, bodyTokens-(afterRequest-limit))
+			if nextRoom >= bodyTokens {
+				nextRoom = bodyTokens - 1
+			}
+			nextBody := cutToTokens(m.Content, nextRoom)
+			if len(nextBody) >= len(body) {
+				nextBody = cutToTokens(m.Content, nextRoom-1)
+				if len(nextBody) >= len(body) {
+					break
+				}
+			}
+			body = nextBody
+		}
 		after := estimateTokensFromText(kept[i].Content)
 		reports = append(reports, trimReport{toolName: name, keptTokens: after, droppedTokens: before - after})
-		over -= before - after
 	}
-	return kept, reports
 }
 
 // toolNamesByID maps each tool result to the tool that produced it, which lives in the assistant

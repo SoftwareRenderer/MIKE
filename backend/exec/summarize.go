@@ -45,8 +45,10 @@ type summarizeOrchestrator struct {
 	// injectAdvisory records and delivers a note the model must see and the person never sent.
 	injectAdvisory func(setup *taskExecSetup, lc *loopContext, a advisory)
 	// Keeps one provider for a summary and for a chat turn, so they cannot disagree.
-	utilityTarget  func(task *types.Task) (serverURL, model string, ok bool)
-	chatCompletion func(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, opts *ChatCompletionOpts) (*types.ChatUsage, string, error)
+	utilityTarget   func(task *types.Task) (serverURL, model string, ok bool)
+	chatCompletion  func(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, opts *ChatCompletionOpts) (*types.ChatUsage, string, error)
+	estimateLoop    func(*taskExecSetup, *loopContext, bool) requestEstimator
+	estimateRequest func(string, string, string, []types.ChatTool, bool) requestEstimator
 	// priceCall charges the task for the summary call. See TaskExecutor.PriceCall.
 	priceCall         func(taskID, serverURL, model string, usage *types.ChatUsage)
 	detached          func() (context.Context, context.CancelFunc)
@@ -84,10 +86,12 @@ func (te *TaskExecutor) newSummarizeOrchestrator(detached func() (context.Contex
 			queueAdvisory(lc, a)
 			te.flushAdvisories(setup, lc)
 		},
-		utilityTarget:  te.utilityTarget,
-		chatCompletion: te.ChatCompletion,
-		priceCall:      te.PriceCall,
-		detached:       detached,
+		utilityTarget:   te.utilityTarget,
+		chatCompletion:  te.ChatCompletion,
+		estimateLoop:    te.loopRequestEstimator,
+		estimateRequest: te.requestEstimatorFor,
+		priceCall:       te.PriceCall,
+		detached:        detached,
 	}
 	s.dbSummarizeCancel.tasks = make(map[string]context.CancelFunc)
 	s.dbSummaryActive.tasks = make(map[string]struct{})
@@ -141,19 +145,41 @@ func shouldSummarize(usedTokens, contextWindow, thresholdPct int) bool {
 	return budget > 0 && usedTokens >= budget
 }
 
-// contextTokensUsed is what the conversation costs the next call: prompt + completion of the last one, or
-// that estimate when usage is unreported. It leaves out the tool results appended since, which
-// fitRequestToWindow judges — counting them here would summarize away a read the model just asked for.
-func contextTokensUsed(lc *loopContext) int {
-	if lc != nil && lc.usage != nil && lc.usage.PromptTokens > 0 {
+// contextTokensUsed is what the conversation costs the next call: the last call's prompt and completion,
+// or the projected conversation without its newest tool batch when usage is unreported.
+func contextTokensUsed(lc *loopContext, measure requestMeasure) int {
+	if lc == nil {
+		return 0
+	}
+	if lc.usage != nil && lc.usage.PromptTokens > 0 {
 		return lc.usage.PromptTokens + lc.usage.CompletionTokens
 	}
-	return conversationTokens(buildLLMContext(lc.messages))
+	messages := buildLLMContext(lc.messages)
+	_, history, err := requestSplitMeasured(messages, measure)
+	if err != nil {
+		return conversationTokens(messages)
+	}
+	return history
+}
+
+func (s *summarizeOrchestrator) summarizeMeasure(serverURL, modelName string) requestMeasure {
+	if s.estimateRequest == nil {
+		return estimateRequestMeasure
+	}
+	return s.estimateRequest(serverURL, modelName, "off", nil, false).measureProjected
+}
+
+func (s *summarizeOrchestrator) loopMeasure(setup *taskExecSetup, lc *loopContext) requestMeasure {
+	if s.estimateLoop == nil {
+		return estimateRequestMeasure
+	}
+	return s.estimateLoop(setup, lc, true).measureProjected
 }
 
 // summarizeContext produces the rolling summary and never modifies the messages slice. cut is what the
 // summary is written to say about where the work stopped — see summarizeCut.
 func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, taskID string, messages []types.ChatMessage, serverURL, modelName, previousSummary string, cut summarizeCut) (summarizeResult, error) {
+	measure := s.summarizeMeasure(serverURL, modelName)
 	render := func(source []types.ChatMessage) ([]types.ChatMessage, error) {
 		chatHistory := formatChatHistory(buildLLMContext(source), previousSummary != "")
 		systemPrompt, userPrompt, err := prompts.RenderSummarizePrompt(prompts.SummarizeData{
@@ -182,7 +208,7 @@ func (s *summarizeOrchestrator) summarizeContext(ctx context.Context, taskID str
 			if err != nil {
 				return 0, err
 			}
-			return estimatePromptTokens(outbound), nil
+			return measure(outbound)
 		})
 		if err != nil {
 			return summarizeResult{}, err
@@ -377,10 +403,14 @@ func setSystemPrompt(messages []types.ChatMessage, prompt string) []types.ChatMe
 // appended and the summary rewritten into the system prompt, its only route to the model — and what
 // that call will consume. The number is estimated: no provider reports usage for a context that has
 // not been sent.
-func installSummary(messages []types.ChatMessage, task *types.Task, worktreePath string, scope promptScope, summary string) ([]types.ChatMessage, int) {
+func installSummary(messages []types.ChatMessage, task *types.Task, worktreePath string, scope promptScope, summary string, measure requestMeasure) ([]types.ChatMessage, int) {
 	messages = append(messages, types.ChatMessage{Role: "summarization", Content: summary})
 	messages = setSystemPrompt(messages, composeSystemPrompt(task, worktreePath, scope, summary))
-	return messages, estimatePromptTokens(buildLLMContext(messages))
+	compressed, err := measure(buildLLMContext(messages))
+	if err != nil {
+		compressed = estimatePromptTokens(buildLLMContext(messages))
+	}
+	return messages, compressed
 }
 
 // injectProceedMessage puts the instruction in front of the run that will be fed the summary: the row
@@ -487,7 +517,7 @@ const (
 // The summary row is persisted before anything is published, so a restart at any point resumes
 // with it. The prompt is rewritten in place rather than rebuilt from the DB, because the
 // in-memory conversation is a superset of the persisted one.
-func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx context.Context, messages []types.ChatMessage, serverURL, modelName string, resultCh chan error, cut summarizeCut) ([]types.ChatMessage, string, time.Time) {
+func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx context.Context, messages []types.ChatMessage, serverURL, modelName string, resultCh chan error, cut summarizeCut, measure requestMeasure) ([]types.ChatMessage, string, time.Time) {
 	task := setup.task
 	taskID := setup.task.ID
 	projectID := setup.projectID
@@ -532,7 +562,7 @@ func (s *summarizeOrchestrator) applySummarization(setup *taskExecSetup, ctx con
 	if updated, err := s.store.TaskByID(taskID); err == nil && updated != nil {
 		task = updated
 	}
-	messages, compressedUsed := installSummary(messages, task, setup.worktreePath, setup.promptScope(), sumResult.summary)
+	messages, compressedUsed := installSummary(messages, task, setup.worktreePath, setup.promptScope(), sumResult.summary, measure)
 	summaryAt := s.recordSummary(projectID, taskID, task.CurrentThreadID, modelName, sumResult, started, compressedUsed)
 
 	logging.For(logging.Summarize).With(logging.TaskID, taskID).Infof("summarized context (messages preserved, LLM context compressed)")
@@ -569,7 +599,8 @@ func (s *summarizeOrchestrator) maybeAutoSummarize(setup *taskExecSetup, lc *loo
 	if len(lc.messages) == lc.summarizedAtLen || lc.contextWindow == nil {
 		return
 	}
-	if !shouldSummarize(contextTokensUsed(lc), *lc.contextWindow, s.configStore.AutoSummarizeThreshold()) {
+	used := contextTokensUsed(lc, s.loopMeasure(setup, lc))
+	if !shouldSummarize(used, *lc.contextWindow, s.configStore.AutoSummarizeThreshold()) {
 		return
 	}
 	s.queueCompactionHint(setup, lc, nil)
@@ -596,7 +627,7 @@ func (s *summarizeOrchestrator) summarizeNow(setup *taskExecSetup, lc *loopConte
 		ctx = req.ctx
 		resultCh = req.resultCh
 	}
-	messages, summary, markerAt := s.applySummarization(setup, ctx, lc.messages, serverURL, activeModel, resultCh, cut)
+	messages, summary, markerAt := s.applySummarization(setup, ctx, lc.messages, serverURL, activeModel, resultCh, cut, s.loopMeasure(setup, lc))
 	if summary != "" {
 		lc.messages = messages
 		// The note belongs to the compaction, so it carries the marker's instant. Anything that arrived

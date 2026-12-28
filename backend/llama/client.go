@@ -297,6 +297,15 @@ func (c *LlamaClient) SetInterface(iface string) {
 	c.iface = iface
 }
 
+// Interface returns the wire this client actually renders, canonicalizing an unset or unknown value
+// to the OpenAI-compatible wire used by the sender.
+func (c *LlamaClient) Interface() string {
+	if c.iface == types.ProviderInterfaceAnthropic {
+		return types.ProviderInterfaceAnthropic
+	}
+	return types.ProviderInterfaceOpenAI
+}
+
 // SetOutputBudget states how many tokens the answer may take. Messages requires a number where the
 // chat-completions wire is sent none; a client given none sends the floor every Claude model accepts.
 func (c *LlamaClient) SetOutputBudget(tokens int) {
@@ -564,23 +573,7 @@ func (c *LlamaClient) ChatStream(ctx context.Context, messages []types.ChatMessa
 }
 
 func (c *LlamaClient) chatStreamOpenAI(ctx context.Context, messages []types.ChatMessage, tools []types.ChatTool, cb types.StreamCallback, onProgress types.PromptProgressCallback, onUsage types.UsageCallback) (*types.ChatUsage, error) {
-	reqBody := map[string]any{
-		"model":           c.modelName,
-		"messages":        requestMessages(messages),
-		"stream":          true,
-		"return_progress": true,
-		// Without this, vLLM omits usage from the stream and all token
-		// stats for the turn are lost. llama.cpp accepts it too (additive).
-		"stream_options": map[string]any{"include_usage": true},
-	}
-	if len(tools) > 0 {
-		reqBody["tools"] = tools
-		reqBody["tool_choice"] = "auto"
-	} else {
-		reqBody["tool_choice"] = "none"
-	}
-	applyReasoningParams(reqBody, c.reasoningEffort)
-	applySamplingParams(reqBody, c.sampling)
+	reqBody := c.openAIRequest(messages, tools, true, 0)
 
 	callStart := time.Now()
 	resp, err := c.postChat(ctx, reqBody)
@@ -748,17 +741,7 @@ func (c *LlamaClient) chatCompletionOpenAI(ctx context.Context, messages []types
 		maxTokens = *opts.MaxTokens
 	}
 
-	reqBody := map[string]any{
-		"model":       c.modelName,
-		"messages":    requestMessages(messages),
-		"stream":      false,
-		"tool_choice": "none",
-	}
-	if maxTokens > 0 {
-		reqBody["max_tokens"] = maxTokens
-	}
-	applyReasoningParams(reqBody, c.reasoningEffort)
-	applySamplingParams(reqBody, c.sampling)
+	reqBody := c.openAIRequest(messages, nil, false, maxTokens)
 
 	callStart := time.Now()
 	resp, err := c.postChat(ctx, reqBody)

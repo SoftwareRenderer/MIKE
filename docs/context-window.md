@@ -7,9 +7,11 @@ one bounded recovery after a provider still refuses the request.
 
 ## What must stay true
 
-- **The request being sent is the thing measured.** That is what the provider counted for the conversation at
-  its last call, plus every message appended since — a read appended after the last answer is exactly the
-  bytes that overflow.
+- **The request being sent is the thing measured.** The estimator renders the same prompt-bearing body as
+  the sender for the active provider wire, including message framing, tools, reasoning and content parts,
+  unfinished-tool-call handling, and provider adapter transformations. Response-only generation and transport
+  fields are excluded. A read appended after the last answer is therefore charged with its rendered wire cost,
+  not just its text.
 - **Every known-window request is bounded before the call.** The outbound ceiling is
   `outboundPromptBudget`: the window minus half the portion outside the summarization threshold. At the
   default 90% threshold this is 95% of the window. The oldest complete turns are removed and the projected
@@ -17,9 +19,9 @@ one bounded recovery after a provider still refuses the request.
 - **A provider refusal gets one smaller recovery request.** The recovery rebuilds the outbound copy from the
   preserved conversation, keeps the latest user turn and complete tool pairs, and never runs summarization.
   A second refusal or a request that cannot be made smaller is surfaced.
-- **The provider's own count wins over a guess about it.** The estimate prices message text and tool call
-  arguments by words and by bytes; the system prompt, the tool definitions and the provider's tokenizer are in
-  no estimate. It decides only where a provider reports no usage.
+- **The provider's own count wins over a guess about it.** The raw estimate is a heuristic over the rendered
+  prompt payload, priced by words and by bytes. Successful normal completions can calibrate that heuristic
+  from their reported `prompt_tokens`; the provider's count still decides where usage was actually reported.
 - **The threshold and the outbound ceiling are separate.** `promptBudget` is the summarization trigger;
   `promptReserve` is half of the window outside that threshold, and `outboundPromptBudget` leaves that reserve
   for the answer. The same Settings value drives both.
@@ -48,35 +50,52 @@ compaction gate.
 `promptReserve` takes half of `contextWindow - promptBudget`, rounded up, and `outboundPromptBudget` subtracts
 that reserve from the window. At the default 90% threshold, a 1000-token window has a 900-token threshold, a
 50-token reserve, and a 950-token outbound ceiling. `outputBudget` uses the same reserve for the answer.
-`estimatePromptTokens` measures the assembled request as the
-larger of a word count and a byte count, never as a tokenizer. The byte count is what makes whitespace-poor
-output — a base64 dump, a minified JSON document, a megabyte on one line — cost something at all: priced by
-words alone it reads as free and reaches the provider over its limit. The gate is deliberately pessimistic at
-the margin — cutting too much costs the model one re-read, sending too much costs a refused request.
+`estimatePromptTokens` remains the text-only fallback for isolated callers without an LLM client. With a
+client, `LlamaClient.EstimatePromptTokens` measures the assembled prompt-bearing request as the larger of a
+word count and a byte count, never as a tokenizer. The byte count is what makes whitespace-poor output — a
+base64 dump, a minified JSON document, a megabyte on one line — cost something at all: priced by words alone
+it reads as free and reaches the provider over its limit. Image data is not charged as base64 text; its
+provider-specific cost is left to calibration. The gate is deliberately pessimistic at the margin — cutting
+too much costs the model one re-read, sending too much costs a refused request.
 
-`classifyOverflow` splits the request with `conversationTokens`: what it would cost without the newest run of
-tool results. Over the summarization threshold with the batch gone means the conversation is the cause, and the loop emits its
-persisted pre-compaction hint instead of compacting immediately. Once that hint has answered, `summarizeNow`
-compacts the resulting conversation. Otherwise `trimToFit` shortens results, oldest first, each to the room
-left, never below `minKeptTokens`, and each keeps a notice naming the route back: `offset` and `limit` for a
-read, a narrowed re-run for a command. A cut ends on a line break, or inside a line too dense to fit one. A
-cut is reported to the log with its `task_id` and the count dropped.
+`classifyOverflow` splits the request with `requestSplitMeasured`: the actual request and the conversation
+without the newest run of tool results. The history projection clears that batch's content while retaining
+its tool rows, so the renderer does not invent a large unanswered-call result. Over the summarization threshold
+with the batch gone means the conversation is the cause, and the loop emits its persisted pre-compaction hint
+instead of compacting immediately. Once that hint has answered, `summarizeNow` compacts the resulting
+conversation. Otherwise `trimToFitMeasured` shortens results, oldest first, each to the room left, never below
+`minKeptTokens`, and each keeps a notice naming the route back: `offset` and `limit` for a read, a narrowed
+re-run for a command. Trimming and the final bound use the same request measure; a cut is re-measured within
+that one cut when wire framing makes the estimate non-additive. A cut ends on a line break, or inside a line
+too dense to fit one. A cut is reported to the log with its `task_id` and the count dropped.
 
-`reportedConversation` is where the provider's count enters. It adds the answer and the results appended
-since that call to what the provider counted. The room `trimToFit` is given shrinks by whatever the estimate
-could not see, because trimming against the estimate alone stops too late and reaches the provider over its
-limit anyway. A summarization newer than that answer prices nothing: it replaced the conversation the number
-described. `requestSplit` uses the same latest-assistant boundary, so a historical tool batch followed by a
-text answer remains part of the conversation count.
+The provider's count enters through `requestEstimator.correction`: it compares the last reported prompt count
+with the projected request before the latest answer, leaving only the unexplained difference to charge against
+the next request. A summarization newer than that answer prices nothing: it replaced the conversation the
+number described. The same latest-assistant boundary is used for a historical tool batch followed by a text
+answer, so that batch remains part of the conversation count.
 
 While a compaction hint is active, the same `outboundPromptBudget` ceiling applies. The hint changes when
 compaction is armed or run; it does not make the hard window the sending target or add an estimation margin.
 
 `boundRequest` applies the final outbound-ceiling bound after tool-result trimming, and `summarizeContext` uses
 the same helper with a measure of the rendered summarization prompt. It measures before cutting, removes oldest
-complete turns first, and re-measures after each removal. If the pinned rows alone cannot fit, the checked fit
-returns `errRequestDoesNotFit`; the loop releases its gate and sends no request. Recovery uses the same turn
-removal with the latest user turn preserved, and its limit is below the refused request's estimate.
+complete turns first, and re-measures after each removal. If the pinned rows alone cannot fit, or bounding
+would leave no user turn, the checked fit returns `errRequestDoesNotFit`; the loop releases its gate and sends
+no request. Recovery uses the same turn removal with the latest user turn preserved, and its limit is below the
+refused request's estimate.
+
+## Process-local calibration
+
+Calibration is held in memory by the executor and is keyed by canonical provider URL, model and the client's
+effective interface. Tool sets, reasoning effort and adapters change the rendered request rather than creating
+separate calibration keys. A sample is recorded only after a successful normal streaming or non-streaming
+completion with positive prompt usage; failed or cancelled attempts and missing usage do not update it. MIKE
+makes no calibration requests and writes no samples or corrections to the database or provider configuration.
+
+The estimate applies the running mean additive correction to the raw rendered-request estimate. If no usable
+sample exists, or a correction would make the projection non-positive, it falls back to the raw estimate. That
+fallback remains subject to the same known-window bound; calibration never disables the safety check.
 
 A resumed run has made no call, so `conversationFromDB` carries over the count stored on the newest assistant
 row. Without it the first call of every resumed run is priced by estimate alone, which is how a task that
@@ -130,7 +149,7 @@ answers it (`docs/reconnection.md → The Replay Buffer`).
 
 `renderRecentContext` bounds it: a reasoning block keeps its end, where the conclusion names the next move,
 and everything else keeps its start, where a call's file and a result's first lines live. A call left
-unanswered when the cut came says so — that is where the work stopped. `trimToFit` never touches the note, so
+unanswered when the cut came says so — that is where the work stopped. `trimToFitMeasured` never touches the note, so
 the cap is applied as it is built. The note is for the run, not for the next summary: `formatChatHistory`
 skips advisories, so a rolling summarization folds forward the summary rather than this echo of what it
 replaced.
@@ -145,7 +164,7 @@ inventing nothing: a guessed window would trim output the model needed, on a num
 
 ## Checking this
 
-`go test ./backend/exec/ -run 'TestPromptBudget|TestPromptReserve|TestOutputBudget|TestTrimToFit|TestFitRequest|TestGate|TestRunTrims|TestRenderRecentContext|TestContextCut|TestCompactionHint'` —
+`go test ./backend/exec/ -run 'TestPromptBudget|TestPromptReserve|TestOutputBudget|TestTrimToFit|TestFitRequest|TestGate|TestRunTrims|TestRenderRecentContext|TestContextCut|TestCompactionHint|TestCompletionCalibration|TestRequestSplitMeasured'` —
 `TestRunTrimsAnOversizedReadBeforeTheProviderSeesIt` runs a task end to end and judges the bytes the provider
 was handed. `TestRunTrimsWhatTheReportedUsagePutOverBudget` runs one against a provider that reported a usage
 leaving no room at all. `TestFitRequestPricesAResumedConversationFromTheStoredCount` covers the resumed run,

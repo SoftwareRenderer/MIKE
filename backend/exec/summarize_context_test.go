@@ -532,7 +532,7 @@ func TestContextTokensUsed_RealUsagePreferred(t *testing.T) {
 	lc := &loopContext{
 		usage: &types.ChatUsage{PromptTokens: 8000, CompletionTokens: 2000},
 	}
-	if got := contextTokensUsed(lc); got != 10000 {
+	if got := contextTokensUsed(lc, estimateRequestMeasure); got != 10000 {
 		t.Errorf("contextTokensUsed should prefer real usage, got %d", got)
 	}
 }
@@ -546,7 +546,7 @@ func TestContextTokensUsed_HeuristicFallback(t *testing.T) {
 			{Role: "user", Content: "hello"},
 		},
 	}
-	got := contextTokensUsed(lc)
+	got := contextTokensUsed(lc, estimateRequestMeasure)
 	if got <= 0 {
 		t.Errorf("contextTokensUsed fallback should estimate > 0 tokens, got %d", got)
 	}

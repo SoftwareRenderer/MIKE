@@ -69,12 +69,21 @@ func toolContents(msgs []types.ChatMessage) []string {
 	return out
 }
 
+func trimToFit(t *testing.T, messages []types.ChatMessage, limit int) ([]types.ChatMessage, []trimReport) {
+	t.Helper()
+	kept, reports, err := trimToFitMeasured(messages, limit, estimateRequestMeasure)
+	if err != nil {
+		t.Fatalf("trimToFitMeasured: %v", err)
+	}
+	return kept, reports
+}
+
 func TestTrimToFitLeavesAFittingRequestAlone(t *testing.T) {
 	t.Parallel()
 	conv := convWith(trimRow{id: "c1", name: types.ToolReadFile, output: filler(500, "aa")})
 	budget := estimatePromptTokens(conv) + 1000
 
-	kept, reports := trimToFit(conv, budget)
+	kept, reports := trimToFit(t, conv, budget)
 
 	if len(reports) != 0 {
 		t.Errorf("%d results trimmed, want none: %v", len(reports), toolContents(kept))
@@ -92,7 +101,7 @@ func TestTrimToFitCutsTheOldestResultFirst(t *testing.T) {
 	)
 	budget := estimatePromptTokens(conv) - 1000
 
-	kept, reports := trimToFit(conv, budget)
+	kept, reports := trimToFit(t, conv, budget)
 
 	if len(reports) != 1 {
 		t.Fatalf("%d results trimmed, want the oldest cut once: %+v", len(reports), reports)
@@ -117,7 +126,7 @@ func TestTrimToFitNeverDropsAToolMessage(t *testing.T) {
 		trimRow{id: "c2", name: types.ToolBash, output: filler(4000, "bb")},
 	)
 
-	kept, _ := trimToFit(conv, 100)
+	kept, _ := trimToFit(t, conv, 100)
 
 	if len(kept) != len(conv) {
 		t.Fatalf("%d messages came back, want %d", len(kept), len(conv))
@@ -162,7 +171,7 @@ func TestTrimToFitKeepsTheFloor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			conv := convWith(trimRow{id: "c1", name: types.ToolBash, output: tc.output})
 
-			kept, reports := trimToFit(conv, tc.budget)
+			kept, reports := trimToFit(t, conv, tc.budget)
 
 			if len(reports) != 1 {
 				t.Fatalf("%d results trimmed, want the one oversized cut: %+v", len(reports), reports)
@@ -192,7 +201,7 @@ func TestTrimToFitCutsEachResultOnce(t *testing.T) {
 	conv := convWith(trimRow{id: "c1", name: types.ToolReadFile, output: filler(4000, "aa")})
 	originalLines := strings.Count(conv[3].Content, "\n") + 1
 
-	kept, _ := trimToFit(conv, 1)
+	kept, _ := trimToFit(t, conv, 1)
 
 	if got := strings.Count(kept[3].Content, "trimmed to "); got != 1 {
 		t.Errorf("%d trim notices on one result, want one", got)
@@ -223,7 +232,7 @@ func TestTrimToFitDoesNotModifyTheConversation(t *testing.T) {
 	conv := convWith(trimRow{id: "c1", name: types.ToolReadFile, output: filler(3000, "aa")})
 	before := toolContents(conv)
 
-	trimToFit(conv, 100)
+	trimToFit(t, conv, 100)
 
 	for i, want := range toolContents(conv) {
 		if want != before[i] {
@@ -335,7 +344,7 @@ func TestTrimToFitShrinksEvenATinyOverrun(t *testing.T) {
 	conv := convWith(trimRow{id: "c1", name: types.ToolBash, output: filler(2000, "aa")})
 	budget := estimatePromptTokens(conv) - 1
 
-	kept, reports := trimToFit(conv, budget)
+	kept, reports := trimToFit(t, conv, budget)
 
 	if len(reports) != 1 {
 		t.Fatalf("%d reports, want one: %+v", len(reports), reports)

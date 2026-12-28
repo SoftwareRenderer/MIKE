@@ -29,22 +29,22 @@ func TestClassifyOverflow(t *testing.T) {
 	}
 }
 
-func TestToolBatchTokens(t *testing.T) {
+func TestRequestSplitSeparatesNewestToolBatch(t *testing.T) {
 	t.Parallel()
 	conv := convWith(
 		trimRow{id: "c1", name: types.ToolReadFile, output: filler(1000, "aa")},
 		trimRow{id: "c2", name: types.ToolReadFile, output: filler(1000, "bb")},
 	)
-	if got, want := toolBatchTokens(conv), estimatePromptTokens(conv[3:]); got != want {
+	total, history := requestSplit(conv)
+	if got, want := total-history, estimatePromptTokens(conv[3:]); got != want {
 		t.Errorf("batch = %d tokens, want the two results at %d", got, want)
 	}
-	plain := []types.ChatMessage{{Role: "system", Content: "prompt"}, {Role: "user", Content: "hello"}}
-	if got := toolBatchTokens(plain); got != 0 {
-		t.Errorf("a conversation with no tool results has a batch of %d", got)
+	if history != estimatePromptTokens(conv[:3]) {
+		t.Errorf("conversation = %d tokens, want the request without its batch at %d", history, estimatePromptTokens(conv[:3]))
 	}
-	// Both gates measure the conversation the same way: the request without its newest batch.
-	if got, want := conversationTokens(conv), estimatePromptTokens(conv[:3]); got != want {
-		t.Errorf("conversation = %d tokens, want the request without its batch at %d", got, want)
+	plain := []types.ChatMessage{{Role: "system", Content: "prompt"}, {Role: "user", Content: "hello"}}
+	if total, history := requestSplit(plain); total != history {
+		t.Errorf("a conversation with no tool results split into %d request tokens and %d conversation tokens", total, history)
 	}
 }
 
@@ -215,7 +215,8 @@ func TestFitRequestTrimsADenseResultThatOnlyItsBytesPrice(t *testing.T) {
 	}
 	budget := outboundPromptBudget(window, defaultSummarizeThreshold)
 	extra := reportedConversation(lc) - conversationTokens(buildLLMContext(lc.messages))
-	if over := conversationTokens(sent) + extra + toolBatchTokens(sent) - budget; over > 0 {
+	sentTotal, _ := requestSplit(sent)
+	if over := sentTotal + extra - budget; over > 0 {
 		t.Errorf("the request is %d tokens over the budget the provider priced", over)
 	}
 	if n := summarizationRows(t, te, setup.task.ID, "thread-1"); n != 0 {
@@ -277,7 +278,8 @@ func TestFitRequestTrimsWhatTheProviderPricedOverBudget(t *testing.T) {
 		t.Errorf("%d summarization rows, want 0: the conversation is inside what the provider priced", n)
 	}
 	extra := reportedConversation(lc) - conversationTokens(buildLLMContext(lc.messages))
-	if over := conversationTokens(sent) + extra + toolBatchTokens(sent) - budget; over > 0 {
+	sentTotal, _ := requestSplit(sent)
+	if over := sentTotal + extra - budget; over > 0 {
 		t.Errorf("the request sent is %d tokens over what the provider priced as the budget", over)
 	}
 }

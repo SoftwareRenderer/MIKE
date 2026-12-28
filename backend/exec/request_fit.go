@@ -165,20 +165,29 @@ func requestHasUser(messages []types.ChatMessage) bool {
 // smallerRequestAfterRefusal rebuilds a smaller request without running compaction.
 func (te *TaskExecutor) smallerRequestAfterRefusal(setup *taskExecSetup, lc *loopContext, current []types.ChatMessage) ([]types.ChatMessage, error) {
 	messages := buildLLMContext(lc.messages)
-	currentTokens := estimatePromptTokens(current)
+	estimator := te.loopRequestEstimator(setup, lc, true)
+	measure := estimator.measureProjected
+	currentTokens, err := measure(current)
+	if err != nil {
+		return nil, err
+	}
 	limit := currentTokens - 1
 	if lc.contextWindow != nil && *lc.contextWindow > 0 {
-		extra := max(reportedConversation(lc)-conversationTokens(messages), 0)
+		extra := estimator.correction(lc)
 		limit = min(limit, outboundPromptBudget(*lc.contextWindow, te.configStore.AutoSummarizeThreshold())-extra)
 	}
 	if limit <= 0 {
 		return nil, errRequestDoesNotFit
 	}
-	bounded, err := boundRequestWithPolicy(messages, limit, setup.task.ID, estimateRequestMeasure, true)
+	bounded, err := boundRequestWithPolicy(messages, limit, setup.task.ID, measure, true)
 	if err != nil {
 		return nil, err
 	}
-	if !requestHasUser(bounded) || estimatePromptTokens(bounded) >= currentTokens {
+	boundedTokens, err := measure(bounded)
+	if err != nil {
+		return nil, err
+	}
+	if !requestHasUser(bounded) || boundedTokens >= currentTokens {
 		return nil, errRequestDoesNotFit
 	}
 	return bounded, nil

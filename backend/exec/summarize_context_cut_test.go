@@ -182,7 +182,7 @@ func TestManualSummarizationRecordsNoCutNote(t *testing.T) {
 	te, setup, lc, _ := summarizeSetup(t, "MANUAL-SUMMARY")
 	lc.messages = append(lc.messages, types.ChatMessage{Role: "assistant", Content: "TURN-IN-PROGRESS"})
 
-	messages, summary, _ := te.summarize.applySummarization(setup, setup.ctx, lc.messages, setup.serverURL, "test-model", nil, conversationIntact)
+	messages, summary, _ := te.summarize.applySummarization(setup, setup.ctx, lc.messages, setup.serverURL, "test-model", nil, conversationIntact, estimateRequestMeasure)
 
 	if summary == "" {
 		t.Fatal("the manual summarization installed nothing")

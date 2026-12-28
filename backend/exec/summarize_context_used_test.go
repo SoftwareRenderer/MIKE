@@ -135,7 +135,7 @@ func TestAutoSummarizePublishesCompressedContextUsed(t *testing.T) {
 
 	conversation := fillerMessage()
 	lc.messages = append(lc.messages, types.ChatMessage{Role: "user", Content: conversation})
-	before := contextTokensUsed(lc)
+	before := contextTokensUsed(lc, estimateRequestMeasure)
 
 	te.summarize.maybeAutoSummarize(setup, lc, "test-model", compactionOnly)
 	answerCompactionHint(t, te, setup, lc, "notes written")

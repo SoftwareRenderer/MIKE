@@ -89,11 +89,15 @@ func (te *TaskExecutor) ChatCompletion(ctx context.Context, serverURL, modelName
 	}
 	apiKey := te.configStore.ProviderAPIKey(serverURL)
 	client := te.newLlamaClient(serverURL, modelName, reasoningEffort, apiKey, nil)
+	estimator := te.requestEstimatorForClient(client, serverURL, modelName, nil, false)
 	var usage *types.ChatUsage
 	var text string
 	err := te.RunWithGate(ctx, serverURL, func() error {
 		var err error
 		usage, text, err = client.ChatCompletion(ctx, messages, llamaOpts)
+		if err == nil {
+			estimator.record(messages, usage)
+		}
 		return err
 	})
 	return usage, text, err
@@ -105,11 +109,15 @@ func (te *TaskExecutor) ChatCompletion(ctx context.Context, serverURL, modelName
 func (te *TaskExecutor) StreamCompletion(ctx context.Context, serverURL, modelName string, messages []types.ChatMessage, cb types.StreamCallback, onProgress types.PromptProgressCallback) (*types.ChatUsage, error) {
 	apiKey := te.configStore.ProviderAPIKey(serverURL)
 	client := te.newLlamaClient(serverURL, modelName, "off", apiKey, nil)
+	estimator := te.requestEstimatorForClient(client, serverURL, modelName, nil, true)
 	var usage *types.ChatUsage
 	err := te.RunWithGate(ctx, serverURL, func() error {
 		var err error
 		// onUsage nil: the only caller streams tokens and ignores usage.
 		usage, err = client.ChatStream(ctx, messages, nil, cb, onProgress, nil)
+		if err == nil {
+			estimator.record(messages, usage)
+		}
 		return err
 	})
 	return usage, err
