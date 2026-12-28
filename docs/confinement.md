@@ -345,8 +345,10 @@ occurrence).
   same for all three: a private remote or registry behind an egress proxy stops resolving without them.
   A proxy variable one family reads and the others do not (`NO_PROXY_HOSTS`, podman) belongs in that
   family's own list, not in the shared one.
-- `os.Environ()` survives in exactly one sanctioned place: `term.hostShellEnv` under `DANGER_ZONE=1`,
-  because there the shell is the operator's own.
+The full environment also appears in `subproc.Inherit` (filtered by the caller), `providerKeys`
+(only `MIKE_PROVIDER_KEY_`), `term.hostShellEnv` (the operator shell under `DANGER_ZONE=1`) and the
+restart re-exec in `main.go` (after cleanup). The terminal's `SHELL` lookup chooses only the default
+shell. None is an unfiltered task-subprocess grant.
 - Tests: `backend/agent/env_test.go`, `backend/git/env_test.go`, `pkg/sandboxruntime/podmanenv_test.go`.
 
 ## The git author identity

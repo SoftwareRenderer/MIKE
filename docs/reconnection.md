@@ -1,6 +1,6 @@
 # Reconnection & Offline Mechanism
 
-This document describes how the application recovers from WebSocket disconnects and handles offline state. Invariants are in `AGENTS.md → Code Style`.
+This document describes how the application recovers from WebSocket disconnects and handles offline state. Invariants are in `AGENTS.md → Project Contracts`.
 
 ## Reconnection Refresh
 

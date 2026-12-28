@@ -12,8 +12,7 @@ the test for every sentence here: does it tell someone what to do, or what to av
   stay true, the mechanism that holds them, and the command that would catch a lie.
 - `docs/adr/` — the decision, with its alternatives and its evidence. Proof lives here and nowhere else.
 
-A rule file that has started arguing is a rule file with a record missing. The same rule holds inside
-source: `AGENTS.md → Comments: one home, plain words, only what the code cannot say`.
+A rule file that has started arguing is a rule file with a record missing.
 
 ## What a doc owes the reader
 
