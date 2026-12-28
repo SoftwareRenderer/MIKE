@@ -46,8 +46,9 @@ func NewSandboxMemoryStats(usage sandboxruntime.MemoryUsageMB) *SandboxMemorySta
 	}
 }
 
-// SandboxNetworkFlow is one TCP connection of a task's sandbox container, named from the guest's side.
+// SandboxNetworkFlow is one network flow, named from the guest's side.
 type SandboxNetworkFlow struct {
+	Proto  byte   `json:"proto"`  // IP protocol: 6 TCP, 17 UDP.
 	State  string `json:"state"`  // "established", "listen", ...
 	Local  string `json:"local"`  // host:port of the relay socket
 	Remote string `json:"remote"` // host:port of the peer
@@ -59,10 +60,10 @@ type SandboxNetworkFlow struct {
 	TxBytes uint64 `json:"tx_bytes"`
 }
 
-// SandboxNetworkBlocked is one destination the container's supervisor refused, folded to its newest
-// attempt.
+// SandboxNetworkBlocked is one refused destination and protocol, folded to its newest attempt.
 type SandboxNetworkBlocked struct {
-	Dest  string `json:"dest"` // "1.2.3.4:80"
+	Proto byte   `json:"proto"` // IP protocol: 6 TCP, 17 UDP.
+	Dest  string `json:"dest"`  // "1.2.3.4:80"
 	Host  string `json:"host,omitempty"`
 	Time  int64  `json:"ts"`
 	Count int    `json:"count"`
@@ -80,8 +81,10 @@ type SandboxNetworkStats struct {
 	// Blocked names what the project's allow-list refused this run. It is filled only for an
 	// enforced container, and the sampler keeps it across ticks.
 	Blocked []SandboxNetworkBlocked `json:"blocked,omitempty"`
-	RxTotal uint64                  `json:"rx_total"`
-	TxTotal uint64                  `json:"tx_total"`
+	// DNSServers lists operator-configured resolver IPs without ports.
+	DNSServers []string `json:"dns_servers,omitempty"`
+	RxTotal    uint64   `json:"rx_total"`
+	TxTotal    uint64   `json:"tx_total"`
 }
 
 // LSPSandboxMemory is the editor footer's view of the container holding a language server: the cgroup

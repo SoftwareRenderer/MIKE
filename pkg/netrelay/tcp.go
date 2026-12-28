@@ -194,7 +194,7 @@ func (r *TCPRelay) seg(key FlowKey) injectFunc {
 func (r *TCPRelay) open(key FlowKey, p Packet, tcp TCPHeader) {
 	if r.Decide != nil && !r.Decide(p.Dst, tcp.Dst) {
 		if r.Table != nil {
-			r.Table.Block(p.Dst, tcp.Dst)
+			r.Table.Block(ProtoTCP, p.Dst, tcp.Dst)
 		}
 		r.injectTCP(key, tcp.Seq+1, tcp.Ack, TCPRst|TCPAck, 0, nil)
 		return

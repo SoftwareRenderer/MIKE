@@ -54,8 +54,10 @@ export interface SandboxMemoryStats {
     oom_kills: number;
 }
 
-/** SandboxNetworkFlow is one TCP connection of a task's sandbox container, named from the guest's side: rx is what the guest received. */
+/** One network flow, named from the guest's side; rx is what the guest received. */
 export interface SandboxNetworkFlow {
+    /** IP protocol: 6 TCP, 17 UDP; absent on frames from older servers. */
+    proto?: number;
     state: string;
     local: string;
     remote: string;
@@ -66,8 +68,10 @@ export interface SandboxNetworkFlow {
     tx_bytes: number;
 }
 
-/** SandboxNetworkBlocked is one destination the project's allow-list refused; count folds repeats. */
+/** One refused destination and protocol; count folds repeats. */
 export interface SandboxNetworkBlocked {
+    /** IP protocol: 6 TCP, 17 UDP; absent on frames from older servers. */
+    proto?: number;
     dest: string;
     host?: string;
     ts: number;
@@ -82,6 +86,8 @@ export interface SandboxNetworkStats {
     flows?: SandboxNetworkFlow[];
     closed?: SandboxNetworkFlow[];
     blocked?: SandboxNetworkBlocked[];
+    /** Operator-configured resolver IPs without ports. */
+    dns_servers?: string[];
     rx_total: number;
     tx_total: number;
 }

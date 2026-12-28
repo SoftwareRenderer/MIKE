@@ -31,11 +31,12 @@ type Event struct {
 	Mapped []MappedPort `json:"mapped,omitzero"`
 
 	// Snapshot fields.
-	Flows   []FlowRow  `json:"flows,omitempty"`
-	Closed  []FlowRow  `json:"closed,omitempty"`
-	Blocked []BlockRow `json:"blocked,omitempty"`
-	RxTotal uint64     `json:"rx_total"`
-	TxTotal uint64     `json:"tx_total"`
+	Flows      []FlowRow  `json:"flows,omitempty"`
+	Closed     []FlowRow  `json:"closed,omitempty"`
+	Blocked    []BlockRow `json:"blocked,omitempty"`
+	DNSServers []string   `json:"dns_servers,omitempty"`
+	RxTotal    uint64     `json:"rx_total"`
+	TxTotal    uint64     `json:"tx_total"`
 	// Bound counters: what the caps refused — a truncated list reports itself.
 	Frames          uint64 `json:"frames,omitzero"`
 	OverflowFlows   uint64 `json:"overflow_flows,omitzero"`
@@ -69,8 +70,9 @@ type FlowRow struct {
 	Tx     uint64 `json:"tx"`
 }
 
-// BlockRow is one refused destination with its repeat count.
+// BlockRow is one refused destination and protocol with its repeat count.
 type BlockRow struct {
+	Proto byte   `json:"proto"`
 	Dest  string `json:"dest"`
 	Host  string `json:"host,omitempty"`
 	TS    int64  `json:"ts"`
@@ -274,7 +276,7 @@ func deadEvent(r *Relay, reason string) Event {
 func ledgerEvent(r *Relay) Event {
 	open, closed, blocked, rx, tx, overflow := r.Table.Snapshot()
 	frames, malformed, fragOverflow, tcpConns, sessOverflow, _, inboundOverflow := r.Counters()
-	ev := Event{Frames: frames, RxTotal: rx, TxTotal: tx, OverflowFlows: overflow, OverflowFrag: fragOverflow, OverflowSess: sessOverflow, OpenTCP: tcpConns, Malformed: malformed, OverflowInbound: inboundOverflow}
+	ev := Event{Frames: frames, RxTotal: rx, TxTotal: tx, OverflowFlows: overflow, OverflowFrag: fragOverflow, OverflowSess: sessOverflow, OpenTCP: tcpConns, Malformed: malformed, OverflowInbound: inboundOverflow, DNSServers: dnsServerAddrs(r.DNS)}
 	for _, f := range open {
 		ev.Flows = append(ev.Flows, rowOf(f))
 	}
@@ -282,9 +284,20 @@ func ledgerEvent(r *Relay) Event {
 		ev.Closed = append(ev.Closed, rowOf(f))
 	}
 	for _, b := range blocked {
-		ev.Blocked = append(ev.Blocked, BlockRow{Dest: b.Dest, Host: b.Host, TS: b.TS.Unix(), Count: b.Count})
+		ev.Blocked = append(ev.Blocked, BlockRow{Proto: b.Proto, Dest: b.Dest, Host: b.Host, TS: b.TS.Unix(), Count: b.Count})
 	}
 	return ev
+}
+
+func dnsServerAddrs(d *DNS) []string {
+	if d == nil {
+		return nil
+	}
+	out := make([]string, 0, len(d.Servers))
+	for _, server := range d.Servers {
+		out = append(out, server.Addr().String())
+	}
+	return out
 }
 
 func rowOf(f Flow) FlowRow {

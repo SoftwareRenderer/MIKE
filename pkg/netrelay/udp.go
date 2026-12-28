@@ -79,7 +79,7 @@ func (r *UDPRelay) HandleGuest(p Packet, frameLen int, now time.Time) {
 	}
 	if r.Decide != nil && !r.Decide(p.Dst, dst) {
 		if r.Table != nil {
-			r.Table.Block(p.Dst, dst)
+			r.Table.Block(ProtoUDP, p.Dst, dst)
 		}
 		return
 	}

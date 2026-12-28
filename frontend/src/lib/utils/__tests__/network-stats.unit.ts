@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { groupFlowsByPeer, isDNSPeer, sandboxNetworkSummary, sandboxNetworkTotals } from '../network-stats';
+import { dnsBadgeTone, groupFlowsByPeer, sandboxNetworkSummary, sandboxNetworkTotals } from '../network-stats';
 import type { SandboxNetworkFlow, SandboxNetworkStats } from '$lib/types';
 
 function flow(remote: string, rx: number, tx: number): SandboxNetworkFlow {
@@ -99,25 +99,40 @@ describe('groupFlowsByPeer', () => {
         expect(groups).toHaveLength(1);
         expect(groups[0]?.host).toBe('example.org');
     });
+
+    it('keeps DNS and non-DNS protocols to one peer and port in separate rows', () => {
+        const groups = groupFlowsByPeer([
+            { ...guestFlow(50000, '192.0.2.1:53', 10, 5), proto: 17 },
+            { ...guestFlow(50001, '192.0.2.1:53', 20, 6), proto: 6 },
+        ]);
+        expect(groups).toHaveLength(2);
+        expect(groups.map(group => group.proto)).toEqual([17, 6]);
+        expect(groups.map(group => group.txBytes)).toEqual([5, 6]);
+    });
 });
 
-describe('isDNSPeer', () => {
-    it('names the relay\'s resolver as the peer of a lookup row', () => {
-        expect(isDNSPeer('169.254.1.1:53')).toBe(true);
+describe('dnsBadgeTone', () => {
+    it('uses the configured tone for operator-configured DNS servers', () => {
+        expect(dnsBadgeTone('169.254.1.1:53', 17, ['169.254.1.1'])).toBe('configured');
+        expect(dnsBadgeTone('192.168.1.1:53', 17, ['169.254.1.1:53', '192.168.1.1'])).toBe('configured');
     });
 
-    it('keeps a port that only looks like the resolver port apart, because 5353 is mDNS', () => {
-        expect(isDNSPeer('169.254.1.1:5353')).toBe(false);
-        expect(isDNSPeer('169.254.1.1:153')).toBe(false);
-        expect(isDNSPeer('1.2.3.4:443')).toBe(false);
+    it('uses the other tone for DNS activity to any other server', () => {
+        expect(dnsBadgeTone('8.8.8.8:53', 17, ['169.254.1.1'])).toBe('other');
+        expect(dnsBadgeTone('8.8.8.8:53', 17, [])).toBe('other');
     });
 
-    it('reads the port of a bracketed address rather than its last hextet', () => {
-        expect(isDNSPeer('[2001:db8::1]:53')).toBe(true);
-        expect(isDNSPeer('[2001:db8::53]:443')).toBe(false);
+    it('does not badge TCP/53, missing protocol, other ports, or a peer without a port', () => {
+        expect(dnsBadgeTone('169.254.1.1:53', 6, ['169.254.1.1'])).toBeNull();
+        expect(dnsBadgeTone('169.254.1.1:53', undefined, ['169.254.1.1'])).toBeNull();
+        expect(dnsBadgeTone('169.254.1.1:5353', 17, ['169.254.1.1'])).toBeNull();
+        expect(dnsBadgeTone('1.2.3.4:443', 17, [])).toBeNull();
+        expect(dnsBadgeTone('example.org', 17, [])).toBeNull();
     });
 
-    it('says nothing about a peer with no port', () => {
-        expect(isDNSPeer('example.org')).toBe(false);
+    it('reads bracketed IPv6 peers and configured addresses', () => {
+        expect(dnsBadgeTone('[2001:db8::1]:53', 17, ['2001:db8::1'])).toBe('configured');
+        expect(dnsBadgeTone('[2001:db8::53]:53', 17, ['2001:db8::1'])).toBe('other');
+        expect(dnsBadgeTone('[2001:db8::53]:443', 17, [])).toBeNull();
     });
 });

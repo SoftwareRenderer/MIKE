@@ -5,7 +5,7 @@
     import Icon from '$lib/components/Icon.svelte';
     import shieldIcon from '$lib/assets/icons/shield.svg?raw';
     import { isNearMemoryLimit, isMemoryLimitReached, formatSandboxMemory, formatMemoryLimitMB, memoryAlertAction, memoryAlertSentences, projectMemoryLimitMB, taskSandboxMemoryFallback } from '$lib/utils/memory-stats';
-    import { groupFlowsByPeer, isDNSPeer, sandboxNetworkTotals, taskSandboxNetFallback, type FlowPeerGroup } from '$lib/utils/network-stats';
+    import { dnsBadgeTone, groupFlowsByPeer, sandboxNetworkTotals, taskSandboxNetFallback, type DNSBadgeTone, type FlowPeerGroup } from '$lib/utils/network-stats';
     import { formatBytes } from '$lib/utils/format';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { formatAssignedHost } from '$lib/utils/sandbox-ports';
@@ -78,17 +78,17 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
 {/snippet}
 
-{#snippet peerCell(host: string | undefined, dest: string)}
-    {#if host}<span class="net-peer-host">{host}</span> <span class="net-peer-addr">{dest}</span>{:else}{dest}{/if}{#if isDNSPeer(dest)}<span class="net-dns-pill">{t('sandbox.net.dns')}</span>{/if}
+{#snippet peerCell(host: string | undefined, dest: string, tone: DNSBadgeTone)}
+    {#if host}<span class="net-peer-host">{host}</span> <span class="net-peer-addr">{dest}</span>{:else}{dest}{/if}{#if tone}<span class={["net-dns-pill", tone]}>{t('sandbox.net.dns')}</span>{/if}
 {/snippet}
 
 {#snippet flowTable(groups: FlowPeerGroup[], tone: 'live' | 'closed')}
     <table class={["net-flows", (tone === 'live') && 'net-live-flows', (tone === 'closed') && 'net-closed-flows']}>
         <thead>{@render netHead()}</thead>
         <tbody>
-            {#each groups as group (`${group.state}:${group.remote}`)}
+            {#each groups as group (`${group.state}:${group.proto ?? ''}:${group.remote}`)}
                 <tr>
-                    <td class="net-peer">{@render peerCell(group.host, group.remote)}</td>
+                    <td class="net-peer">{@render peerCell(group.host, group.remote, dnsBadgeTone(group.remote, group.proto, shownNet?.dns_servers))}</td>
                     <td>{group.state}</td>
                     <td class="net-bytes">↓ {formatBytes(group.rxBytes)}</td>
                     <td class="net-bytes">↑ {formatBytes(group.txBytes)}</td>
@@ -104,9 +104,9 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     <table class="net-flows net-blocked-flows">
         <thead>{@render netHead()}</thead>
         <tbody>
-            {#each blocked as row (row.dest)}
+            {#each blocked as row (`${row.proto ?? ''}:${row.dest}`)}
                 <tr>
-                    <td class="net-peer">{@render peerCell(row.host, row.dest)}</td>
+                    <td class="net-peer">{@render peerCell(row.host, row.dest, dnsBadgeTone(row.dest, row.proto, shownNet?.dns_servers))}</td>
                     <td></td>
                     <td class="net-bytes"></td>
                     <td class="net-bytes"></td>
@@ -372,10 +372,18 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         margin-left: 6px;
         padding: 0 6px;
         border-radius: var(--radius-pill);
-        background: rgb(from var(--color-status-green) r g b / 0.15);
-        color: var(--color-status-green);
         font-size: 0.9em;
         white-space: nowrap;
+    }
+
+    .net-dns-pill.configured {
+        background: rgb(from var(--color-status-green) r g b / 0.15);
+        color: var(--color-status-green);
+    }
+
+    .net-dns-pill.other {
+        background: rgb(from var(--color-status-orange) r g b / 0.15);
+        color: var(--color-status-orange);
     }
 
     .net-closed-flows {

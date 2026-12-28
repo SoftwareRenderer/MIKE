@@ -113,18 +113,17 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
   `tool_progress` never carries a write count; failed and interrupted calls omit it, while a confirmed
   zero-byte write carries an explicit zero.
 - `sandbox_network_stats` is one of those frames: `flows` and `closed` carry the task container's relay
-  ledger (`local`, `remote`, `state`, `rx_bytes`, `tx_bytes`). The relay meters each frame at the instant
-  it moves, and `rx_bytes` is what the guest received. `blocked` carries folded relay refusals, and
-  `run_id` resets per container run. A `host` beside a flow or a refusal is the name the container's own
-  resolver answered that address with — display
-  text only, absent when no DNS exchange was seen; the client shows it beside the address, which
-  stays the row's identity. The client folds the rows it is given to one row per peer address and
-  `state`, summing their bytes and counting the connections the row stands for. The relay's key
-  includes the guest's socket too, so one peer reached from several sockets arrives as several rows.
-  `local` is never displayed. The client keys a row by that peer-and-state pair, never by array index,
-  and a container nobody measured emits no frame at all. `groupFlowsByPeer` folds it, and
-  `frontend/src/lib/utils/__tests__/network-stats.unit.ts` holds the rule.
-  `docs/sandbox-runtime.md → A container's network record` owns the measurement.
+  ledger (`proto`, `local`, `remote`, `state`, `rx_bytes`, `tx_bytes`). `proto` is the IP protocol number
+  (6 TCP, 17 UDP). `dns_servers` carries the operator-configured upstream resolver IPs without ports;
+  `blocked` rows carry `proto` as well. The relay meters each frame at the instant it moves, and `rx_bytes`
+  is what the guest received. `run_id` resets per container run. A `host` beside a flow or a refusal is the
+  name the container's own resolver answered that address with — display text only, absent when no DNS
+  exchange was seen; the client shows it beside the address, which stays the row's identity. The client
+  folds rows by peer, protocol and `state`, summing their bytes. The relay's key includes the guest's socket
+  too, so one peer reached from several sockets arrives as several rows. `local` is never displayed. The
+  client keys a row by that peer-protocol-state pair, never by array index, and a container nobody measured
+  emits no frame at all. `groupFlowsByPeer` folds it, and `frontend/src/lib/utils/__tests__/network-stats.unit.ts`
+  holds the rule. `docs/sandbox-runtime.md → A container's network record` owns the measurement.
 - `subscribe_task` carries `no_rows`: this connection holds no conversation rows of its own, so the task's
   replay buffer is kept whole for it. `docs/reconnection.md → The Replay Buffer` owns that
   rule and what clears the claim.

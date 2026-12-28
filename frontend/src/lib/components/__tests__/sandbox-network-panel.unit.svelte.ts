@@ -144,27 +144,34 @@ describe('SandboxPanel network section', () => {
         expect(container.querySelector('.net-live-flows')?.textContent).not.toContain('×');
     });
 
-    it('badges the rows whose peer is the relay\'s resolver, in every list, so a lookup reads apart from a connection', () => {
+    it('badges configured DNS green, other DNS orange, and leaves non-DNS port 53 unbadged', () => {
         const { container } = renderPanel(netStats({
+            dns_servers: ['169.254.1.1', '192.168.1.1'],
             flows: [
-                { state: 'open', local: '10.0.2.100:50000', remote: '169.254.1.1:53', rx_bytes: 512, tx_bytes: 64 },
-                { state: 'open', local: '10.0.2.100:50001', remote: '169.254.1.1:5353', rx_bytes: 10, tx_bytes: 10 },
-                { state: 'open', local: '10.0.2.100:50002', remote: '1.2.3.4:443', rx_bytes: 10, tx_bytes: 10 },
+                { proto: 17, state: 'open', local: '10.0.2.100:50000', remote: '169.254.1.1:53', rx_bytes: 512, tx_bytes: 64 },
+                { proto: 17, state: 'open', local: '10.0.2.100:50001', remote: '8.8.8.8:53', rx_bytes: 10, tx_bytes: 10 },
+                { proto: 6, state: 'open', local: '10.0.2.100:50002', remote: '192.0.2.10:53', rx_bytes: 10, tx_bytes: 10 },
+                { proto: 17, state: 'open', local: '10.0.2.100:50003', remote: '169.254.1.1:5353', rx_bytes: 10, tx_bytes: 10 },
             ],
-            closed: [{ state: 'closed', local: '10.0.2.100:50003', remote: '169.254.1.1:53', rx_bytes: 512, tx_bytes: 64 }],
-            blocked: [{ dest: '8.8.8.8:53', ts: 1, count: 1 }],
+            closed: [{ proto: 17, state: 'closed', local: '10.0.2.100:50004', remote: '192.168.1.1:53', rx_bytes: 512, tx_bytes: 64 }],
+            blocked: [
+                { proto: 17, dest: '8.8.8.8:53', ts: 1, count: 1 },
+                { proto: 6, dest: '192.0.2.20:53', ts: 2, count: 1 },
+            ],
             rx_total: 1044,
             tx_total: 148,
         }));
         const rows = (selector: string) => Array.from(container.querySelectorAll(`${selector} tbody tr`));
-        expect(rows('.net-live-flows')[0]?.textContent).toContain(t('sandbox.net.dns'));
-        // Port 5353 is mDNS: a peer only the digits share with the resolver is not a lookup.
-        expect(rows('.net-live-flows')[1]?.textContent).not.toContain(t('sandbox.net.dns'));
-        expect(rows('.net-live-flows')[2]?.textContent).not.toContain(t('sandbox.net.dns'));
-        expect(rows('.net-closed-flows')[0]?.textContent).toContain(t('sandbox.net.dns'));
-        expect(rows('.net-blocked-flows')[0]?.textContent).toContain(t('sandbox.net.dns'));
-        // The badge is the peer cell's own, so the addresses stay left-aligned.
-        expect(container.querySelectorAll('.net-peer .net-dns-pill')).toHaveLength(3);
+        const tones = (selector: string) => rows(selector).map(row => {
+            const badge = row.querySelector('.net-dns-pill');
+            if (badge?.classList.contains('configured')) return 'configured';
+            if (badge?.classList.contains('other')) return 'other';
+            return null;
+        });
+        expect(tones('.net-live-flows')).toEqual(['configured', 'other', null, null]);
+        expect(tones('.net-closed-flows')).toEqual(['configured']);
+        expect(tones('.net-blocked-flows')).toEqual(['other', null]);
+        expect(container.querySelectorAll('.net-peer .net-dns-pill')).toHaveLength(4);
     });
 
     it('keeps live rows, closed rows and refusals in one activity region', () => {

@@ -41,13 +41,18 @@ type Flow struct {
 	LastSeen  time.Time
 }
 
-// Blocked records one refused destination with its repeat count (the panel's
-// SandboxNetworkBlocked shape).
+// Blocked is one refused destination and protocol with its repeat count.
 type Blocked struct {
+	Proto byte
 	Dest  string
 	Host  string
 	TS    time.Time
 	Count uint64
+}
+
+type blockedKey struct {
+	proto byte
+	dest  string
 }
 
 // Table is the container's whole flow ledger: open flows, closed history, refusals, and the totals
@@ -60,7 +65,7 @@ type Table struct {
 	open      map[FlowKey]*Flow
 	closed    []*Flow
 	closedIdx map[FlowKey]*Flow
-	blocked   map[string]*Blocked
+	blocked   map[blockedKey]*Blocked
 	// labels maps a remote address to the name the container's resolver saw, from the relay's own
 	// DNS path.
 	labels map[netip.Addr]string
@@ -78,7 +83,7 @@ func NewTable() *Table {
 	return &Table{
 		open:      map[FlowKey]*Flow{},
 		closedIdx: map[FlowKey]*Flow{},
-		blocked:   map[string]*Blocked{},
+		blocked:   map[blockedKey]*Blocked{},
 		labels:    map[netip.Addr]string{},
 	}
 }
@@ -203,19 +208,20 @@ func (t *Table) CloseIdle(idle time.Duration) {
 	}
 }
 
-// Block records one refusal of dest, labeled with its DNS name when the container had resolved one.
-func (t *Table) Block(dest netip.Addr, port uint16) {
+// Block records one refusal and folds repeats by destination and protocol.
+func (t *Table) Block(proto byte, dest netip.Addr, port uint16) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	key := dest.String()
 	if port != 0 {
 		key = netip.AddrPortFrom(dest, port).String()
 	}
+	id := blockedKey{proto: proto, dest: key}
 	now := t.now()
-	b := t.blocked[key]
+	b := t.blocked[id]
 	if b == nil {
-		b = &Blocked{Dest: key, Host: t.labels[dest], TS: now}
-		t.blocked[key] = b
+		b = &Blocked{Proto: proto, Dest: key, Host: t.labels[dest], TS: now}
+		t.blocked[id] = b
 	}
 	b.Count++
 	b.TS = now

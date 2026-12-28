@@ -314,8 +314,7 @@ func defaultRelayStart(exe, socketPath, policyPath, runscPath string, forwards [
 	return subproc.Bind(cmd, subproc.Inherit(func(name string) bool { return name == "MIKE_NETRELAY_DEBUG" }, subproc.KeepEmpty), relayWaitDelay), nil
 }
 
-// BlockedAttempts answers the destinations this task's container tried and the policy refused,
-// newest last, folded to one entry per destination. The relay's own ledger is the only source.
+// BlockedAttempts returns refused destinations and protocols from the relay ledger, newest last.
 func (sm *SandboxManager) BlockedAttempts(taskID string) []types.SandboxNetworkBlocked {
 	sm.mu.Lock()
 	ev, ok := sm.netSnap[taskID]
@@ -325,7 +324,7 @@ func (sm *SandboxManager) BlockedAttempts(taskID string) []types.SandboxNetworkB
 	}
 	var out []types.SandboxNetworkBlocked
 	for _, b := range ev.Blocked {
-		out = append(out, types.SandboxNetworkBlocked{Dest: b.Dest, Host: b.Host, Time: b.TS, Count: int(b.Count)})
+		out = append(out, types.SandboxNetworkBlocked{Proto: b.Proto, Dest: b.Dest, Host: b.Host, Time: b.TS, Count: int(b.Count)})
 	}
 	return out
 }

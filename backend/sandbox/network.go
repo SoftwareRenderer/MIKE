@@ -26,6 +26,7 @@ func (sm *SandboxManager) NetworkStats(taskID string) *types.SandboxNetworkStats
 		return stats
 	}
 	stats.RunID = runID
+	stats.DNSServers = ev.DNSServers
 	for _, f := range ev.Flows {
 		stats.Flows = append(stats.Flows, flowToType(f))
 	}
@@ -40,6 +41,7 @@ func (sm *SandboxManager) NetworkStats(taskID string) *types.SandboxNetworkStats
 
 func flowToType(f netrelay.FlowRow) types.SandboxNetworkFlow {
 	return types.SandboxNetworkFlow{
+		Proto:   f.Proto,
 		State:   f.State,
 		Local:   f.Local,
 		Remote:  f.Remote,

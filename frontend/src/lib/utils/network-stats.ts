@@ -32,34 +32,28 @@ export function taskSandboxNetFallback(task: Task): SandboxNetworkStats | null {
     return { running: false, rx_total: rx, tx_total: tx };
 }
 
-/**
- * FlowPeerGroup is one row of the panel's flow table: the flows the relay reported toward one peer in
- * one state, with their bytes summed.
- */
+/** Flows grouped by peer, protocol, and state, with summed bytes. */
 export interface FlowPeerGroup {
     remote: string;
     host?: string;
+    proto?: number;
     state: string;
     rxBytes: number;
     txBytes: number;
 }
 
 /**
- * groupFlowsByPeer folds a flow list to one row per peer. The relay keys a flow by the guest's socket
- * as well as the peer's, so one peer reached from several sockets arrives as several rows — a DNS
- * server repeats one address per query. The port and the state stay in the key: the port names which
- * service was reached, and the state keeps a peer's live rows apart from its closed ones. Only the peer
- * and the summed bytes reach the screen, so no socket count is kept. Groups come back in first-appearance
- * order, which is the relay's own ordering.
+ * groupFlowsByPeer folds socket-level relay rows by state, protocol, and remote address,
+ * summing bytes and preserving first-appearance order.
  */
 export function groupFlowsByPeer(flows: SandboxNetworkFlow[]): FlowPeerGroup[] {
     const groups = new Map<string, FlowPeerGroup>();
     for (const f of flows) {
-        const key = `${f.state}\u0000${f.remote}`;
+        const key = `${f.state}\u0000${f.proto ?? ''}\u0000${f.remote}`;
         const existing = groups.get(key);
         if (!existing) {
             groups.set(key, {
-                remote: f.remote, host: f.host, state: f.state,
+                remote: f.remote, host: f.host, proto: f.proto, state: f.state,
                 rxBytes: f.rx_bytes, txBytes: f.tx_bytes,
             });
             continue;
@@ -72,13 +66,34 @@ export function groupFlowsByPeer(flows: SandboxNetworkFlow[]): FlowPeerGroup[] {
     return [...groups.values()];
 }
 
+export type DNSBadgeTone = 'configured' | 'other' | null;
+
+interface RemoteParts {
+    host: string;
+    port: string;
+}
+
+function remoteParts(remote: string): RemoteParts | null {
+    const match = /^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/.exec(remote);
+    if (!match) return null;
+    return { host: match[1] ?? match[2], port: match[3] };
+}
+
+function addressHost(address: string): string {
+    const parts = remoteParts(address);
+    if (parts) return parts.host.toLowerCase();
+    return address.replace(/^\[|\]$/g, '').toLowerCase();
+}
+
 /**
- * isDNSPeer says whether a peer is the relay's own resolver service: every name the container resolved
- * was a flow toward port 53, so that row is name resolution rather than something the task connected to
- * on purpose. The wire form is "ip:port", an IPv6 bracketed, so the port follows the last colon.
+ * dnsBadgeTone returns 'configured' for operator resolvers and 'other' for other UDP/53 peers.
+ * TCP/53 and unknown protocols return null.
  */
-export function isDNSPeer(remote: string): boolean {
-    return remote.slice(remote.lastIndexOf(':') + 1) === '53';
+export function dnsBadgeTone(remote: string, proto: number | undefined, dnsServers: readonly string[] = []): DNSBadgeTone {
+    const parts = remoteParts(remote);
+    if (proto !== 17 || parts?.port !== '53') return null;
+    const host = parts.host.toLowerCase();
+    return dnsServers.some(server => addressHost(server) === host) ? 'configured' : 'other';
 }
 
 /**

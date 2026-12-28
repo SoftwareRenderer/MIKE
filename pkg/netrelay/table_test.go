@@ -143,9 +143,9 @@ func TestReopenSupersedesClosedRow(t *testing.T) {
 func TestBlockFoldsRepeats(t *testing.T) {
 	tab, _ := fixedClock()
 	dest := netip.MustParseAddr("203.0.113.9")
-	tab.Block(dest, 443)
-	tab.Block(dest, 443)
-	tab.Block(dest, 0)
+	tab.Block(ProtoTCP, dest, 443)
+	tab.Block(ProtoTCP, dest, 443)
+	tab.Block(ProtoTCP, dest, 0)
 	_, _, blocked, _, _, _ := tab.Snapshot()
 	if len(blocked) != 2 {
 		t.Fatalf("blocked rows = %d, want 443-folded and portless", len(blocked))
