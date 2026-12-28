@@ -226,6 +226,11 @@ var (
 		get: func(c *types.Config) string { return c.UtilityModel },
 		set: func(c *types.Config, v string) { c.UtilityModel = v },
 	}
+	prefPWAName = stringPref{
+		key: "pwa_name",
+		get: func(c *types.Config) string { return c.PWAName },
+		set: func(c *types.Config, v string) { c.PWAName = v },
+	}
 	prefDefaultAutoCommit = flagPref{
 		key: "default_auto_commit",
 		get: func(c *types.Config) *bool { return c.DefaultAutoCommit },
@@ -317,7 +322,7 @@ var (
 	// TestPreferenceTableCoversEveryPreference fails when a preference joins types.Config and is left
 	// out here.
 	configPrefs = []configPref{
-		prefWorkerProvider, prefWorkerModel, prefUtilityProvider, prefUtilityModel,
+		prefWorkerProvider, prefWorkerModel, prefUtilityProvider, prefUtilityModel, prefPWAName,
 		prefDefaultAutoCommit, prefDefaultAutoMerge, prefDefaultSubtasksAutoMerge,
 		prefDefaultOperatingMode, prefDefaultMaxFailedTurns, prefDefaultAutoSummarizeThreshold,
 		prefHideModelBadge, prefUpdateCheckEnabled, prefRunSiblingsParallel, prefSortOldestFirst,

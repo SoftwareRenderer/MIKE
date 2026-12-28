@@ -247,7 +247,7 @@ func TestMeasuredNumbersAgreeWithTheReview(t *testing.T) {
 	// What `grep -c 's\.mux\.Handle' backend/server/routes.go` answers: the verb-carrying routes plus
 	// the extensions file subtree. The frontend is served behind this mux, so it is no longer a subtree.
 	// A new registration moves this number and nothing else here.
-	const routeRegistrations = 144
+	const routeRegistrations = 145
 	if routes, checked, err := scanRoutes(root); err != nil {
 		t.Fatalf("scanRoutes: %v", err)
 	} else if checked != routeRegistrations {
@@ -292,13 +292,14 @@ func TestMeasuredNumbersAgreeWithTheReview(t *testing.T) {
 	}
 
 	// The HTTP twin of the check above: no registered /api route is uncalled. Its population is the
-	// routes carrying a verb — every registration above but the 1 file subtree.
+	// routes carrying a verb — every registration above but the 1 file subtree and the public,
+	// non-API manifest route.
 	uncalled, apiRoutes, err := scanAPIRoutes(root)
 	if err != nil {
 		t.Fatalf("apiroutes: %v", err)
 	}
-	if apiRoutes != routeRegistrations-1 {
-		t.Fatalf("apiroutes examined %d routes; the route table registers %d and 1 is a file subtree",
+	if apiRoutes != routeRegistrations-2 {
+		t.Fatalf("apiroutes examined %d routes; the route table registers %d and 2 are non-API routes",
 			apiRoutes, routeRegistrations)
 	}
 	if len(uncalled) != 0 {

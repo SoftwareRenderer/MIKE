@@ -79,6 +79,7 @@
     // null means "nobody has answered yet", which is not false: the first-run question is owed until this
     // holds an answer, so an unrelated Save must not write a false of its own.
     let updateCheckEnabled = $state<boolean | null>(null);
+    let pwaName = $state('');
     let sortOldestFirst = $state(false);
     let autoMaximizeChat = $state(true);
     let autoMaximizeCodeViewer = $state(true);
@@ -261,6 +262,7 @@
             keyboardHideHints = config.keyboard_shortcuts?.hide_hints === true;
             hideModelBadge = config.hide_model_badge === true;
             updateCheckEnabled = config.update_check_enabled ?? null;
+            pwaName = config.pwa_name ?? '';
             sortOldestFirst = config.sort_oldest_first === true;
             autoMaximizeChat = config.auto_maximize_chat_mobile !== false;
             collapseReasoning = config.collapse_reasoning !== false;
@@ -779,6 +781,7 @@
                 auto_maximize_chat_mobile: autoMaximizeChat,
                 collapse_reasoning: collapseReasoning,
                 focus_on_messages: focusOnMessages,
+                pwa_name: pwaName,
                 keyboard_shortcuts: { create_task: keyboardCreateTask, create_task_submit: keyboardCreateTaskSubmit, open_terminal: keyboardOpenTerminal, start_task: keyboardStartTask, toggle_fullscreen: keyboardToggleFullscreen, multi_select_click: keyboardMultiSelectClick, hide_hints: keyboardHideHints },
                 // The whole registry on every save: a server missing from this body is a deleted one. Under
                 // the operator's lock nothing is sent, so nothing is claimed.
@@ -1130,17 +1133,32 @@
                  this browser's assets), and the only place the update answers are given. -->
             <UpdatesSection bind:enabled={updateCheckEnabled} onDirty={markDirty} />
 
-            {#if appStore.pwaInstallPrompt}
             <div class="settings-section">
                 <h3 class="settings-section-title">{t('settings.pwa')}</h3>
-                <button type="button" class="btn-pwa-install" onclick={handlePwaInstall} title={t('settings.pwaInstallHint')}>
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                        <path d="M8 2v9M5 8l3 3 3-3M3 12v2h10v-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
-                    {t('settings.pwaInstall')}
-                </button>
+                <label class="field-label" for="pwa-name">
+                    <span class="field-label-inline">{t('settings.pwaName')}</span>
+                    <input
+                        id="pwa-name"
+                        type="text"
+                        class="settings-text-input"
+                        bind:value={pwaName}
+                        maxlength={100}
+                        autocomplete="off"
+                        spellcheck="false"
+                        aria-describedby="pwa-name-help"
+                        oninput={markDirty}
+                    />
+                    <span id="pwa-name-help" class="field-help">{t('settings.pwaNameHelp')}</span>
+                </label>
+                {#if appStore.pwaInstallPrompt}
+                    <button type="button" class="btn-pwa-install" onclick={handlePwaInstall} title={t('settings.pwaInstallHint')}>
+                        <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
+                            <path d="M8 2v9M5 8l3 3 3-3M3 12v2h10v-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        {t('settings.pwaInstall')}
+                    </button>
+                {/if}
             </div>
-            {/if}
 
             <div class="settings-section">
                 <h3 class="settings-section-title">{t('settings.systemInfo')}</h3>

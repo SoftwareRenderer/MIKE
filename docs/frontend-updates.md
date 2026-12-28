@@ -192,3 +192,14 @@ nothing ever queues behind anything, which reads exactly like the feature being 
 ## Checking this
 
 `cd frontend && npm test` covers the stale-asset probe and the day gate in `app-update.unit.ts`.
+
+## PWA manifest name
+
+`GET /manifest.webmanifest` is served by the backend from the built manifest. The server-wide
+`pwa_name` preference changes its `name` and `short_name`; blank preserves the built defaults. The
+route stays public for installation and answers `Cache-Control: no-store` so a name change is not
+hidden by an HTTP cache. It does not change MIKE's in-app branding or the WebAuthn relying-party name.
+
+Browsers do not guarantee that an already installed PWA picks up a manifest rename. Its metadata may
+be cached, so reinstalling the app may be necessary. The focused checks are
+`go test ./backend/config -run PWA` and `go test ./backend/server -run TestPWA`.

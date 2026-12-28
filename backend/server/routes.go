@@ -18,6 +18,7 @@ func (s *Server) setupRoutes() {
 
 	s.mux.HandleFunc("GET /api/health", s.handleHealth)
 	s.mux.HandleFunc("GET /api/version", s.handleVersion)
+	s.mux.HandleFunc("GET /manifest.webmanifest", s.handlePWAManifest)
 
 	// Server release updates (docs/auto-update.md): what is known, a check on demand, then the two
 	// separate clicks that change anything. Session + CSRF, and out of tokenScope: a bearer token must
@@ -255,7 +256,7 @@ func (s *Server) setupRoutes() {
 }
 
 // spaBehind serves the SPA where the API mux claimed nothing. A verb mismatch and anything under the
-// API prefix stay the mux's answer.
+// API prefix stay the mux's answer; the manifest's method-specific route does too.
 type spaBehind struct {
 	api *http.ServeMux
 	spa http.Handler
@@ -263,7 +264,8 @@ type spaBehind struct {
 
 func (b spaBehind) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// An empty pattern is the mux's "nothing registered here": no route, or a route for another verb.
-	if _, pattern := b.api.Handler(r); pattern == "" && !strings.HasPrefix(r.URL.Path, "/api/") {
+	if _, pattern := b.api.Handler(r); pattern == "" &&
+		!strings.HasPrefix(r.URL.Path, "/api/") && r.URL.Path != "/manifest.webmanifest" {
 		b.spa.ServeHTTP(w, r)
 		return
 	}

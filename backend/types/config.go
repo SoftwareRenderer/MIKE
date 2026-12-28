@@ -10,6 +10,7 @@ type Config struct {
 	WorkerModel                   string         `json:"worker_model"`
 	UtilityProvider               string         `json:"utility_provider"`
 	UtilityModel                  string         `json:"utility_model"`
+	PWAName                       string         `json:"pwa_name"`
 	DefaultAutoCommit             *bool          `json:"default_auto_commit"`
 	DefaultAutoMerge              *bool          `json:"default_auto_merge"`
 	DefaultSubtasksAutoMerge      *bool          `json:"default_subtasks_auto_merge"`

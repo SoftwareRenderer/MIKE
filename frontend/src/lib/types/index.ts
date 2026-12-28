@@ -377,6 +377,7 @@ export interface Config {
     worker_model: string;
     utility_provider: string;
     utility_model: string;
+    pwa_name?: string; // server-wide PWA manifest name; empty keeps the MIKE default
     default_auto_commit?: boolean;
     default_auto_merge?: boolean;
     default_subtasks_auto_merge?: boolean;

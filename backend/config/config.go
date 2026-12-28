@@ -325,6 +325,11 @@ func normalizeKeyboardShortcuts(ks *types.KeyboardShortcuts) *types.KeyboardShor
 // UpdateConfig persists the full server configuration. API keys are encrypted before they reach the
 // database.
 func (cs *ConfigStore) UpdateConfig(c *types.Config) error {
+	pwaName, err := normalizePWAName(c.PWAName)
+	if err != nil {
+		return err
+	}
+	c.PWAName = pwaName
 	c.Providers = filterPersistedProviders(c.Providers)
 	assignProviderIDs(c.Providers)
 	// Refused before any row is written, so a rejected save leaves the config as it was.
@@ -506,6 +511,7 @@ type configResponse struct {
 	WorkerModel                   string                   `json:"worker_model"`
 	UtilityProvider               string                   `json:"utility_provider"`
 	UtilityModel                  string                   `json:"utility_model"`
+	PWAName                       string                   `json:"pwa_name"`
 	DefaultAutoCommit             *bool                    `json:"default_auto_commit"`
 	DefaultAutoMerge              *bool                    `json:"default_auto_merge"`
 	DefaultSubtasksAutoMerge      *bool                    `json:"default_subtasks_auto_merge"`
@@ -597,6 +603,7 @@ func (cs *ConfigStore) buildConfigResponse(cfg *types.Config) configResponse {
 		WorkerModel:                   cfg.WorkerModel,
 		UtilityProvider:               cfg.UtilityProvider,
 		UtilityModel:                  cfg.UtilityModel,
+		PWAName:                       cfg.PWAName,
 		DefaultAutoCommit:             cfg.DefaultAutoCommit,
 		DefaultAutoMerge:              cfg.DefaultAutoMerge,
 		DefaultSubtasksAutoMerge:      cfg.DefaultSubtasksAutoMerge,

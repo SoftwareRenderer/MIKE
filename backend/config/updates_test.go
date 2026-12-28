@@ -31,6 +31,7 @@ func TestPUTConfig_FieldWrongTypeIsRejectedWithoutPanicOrSilence(t *testing.T) {
 		{"worker_model is an object", `{"worker_model":{"a":1}}`},
 		{"utility_provider is a bool", `{"utility_provider":true}`},
 		{"utility_model is an array", `{"utility_model":[]}`},
+		{"pwa_name is a number", `{"pwa_name":5}`},
 		{"default_auto_commit is a string", `{"default_auto_commit":"on"}`},
 		{"default_auto_merge is a string", `{"default_auto_merge":"yes"}`},
 		{"default_subtasks_auto_merge is a string", `{"default_subtasks_auto_merge":"1"}`},
