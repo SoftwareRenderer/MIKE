@@ -432,6 +432,17 @@ func TestChildProxiesAPublishedPortEndToEnd(t *testing.T) {
 	}
 }
 
+func TestRowOfOmitsPortForPortlessProtocols(t *testing.T) {
+	row := rowOf(Flow{Key: FlowKey{Proto: ProtoICMP, LocalIP: netip.MustParseAddr("192.168.1.76"), RemoteIP: netip.MustParseAddr("169.254.1.1")}, State: "closed"})
+	if row.Local != "192.168.1.76" || row.Remote != "169.254.1.1" {
+		t.Errorf("ICMP row = local %q remote %q, want bare addresses", row.Local, row.Remote)
+	}
+	row = rowOf(Flow{Key: FlowKey{Proto: ProtoTCP, LocalIP: netip.MustParseAddr("192.168.1.76"), LocalPort: 40000, RemoteIP: netip.MustParseAddr("203.0.113.9"), RemotePort: 443}, State: "open"})
+	if row.Local != "192.168.1.76:40000" || row.Remote != "203.0.113.9:443" {
+		t.Errorf("TCP row = local %q remote %q, want host:port", row.Local, row.Remote)
+	}
+}
+
 func writeObservePolicy(t *testing.T, dir string) string {
 	t.Helper()
 	path := filepath.Join(dir, "policy.json")

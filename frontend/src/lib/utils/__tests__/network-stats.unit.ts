@@ -141,6 +141,11 @@ describe('dnsBadgeTone', () => {
         expect(dnsBadgeTone('192.168.1.1:53', 17, ['169.254.1.1:53', '192.168.1.1'])).toBe('configured');
     });
 
+    it('uses the configured tone for the relay guest resolver, which is not an upstream', () => {
+        expect(dnsBadgeTone('169.254.1.1:53', 17, [])).toBe('configured');
+        expect(dnsBadgeTone('169.254.1.1:53', 17, ['192.168.1.1', '8.8.8.8'])).toBe('configured');
+    });
+
     it('uses the other tone for DNS activity to any other server', () => {
         expect(dnsBadgeTone('8.8.8.8:53', 17, ['169.254.1.1'])).toBe('other');
         expect(dnsBadgeTone('8.8.8.8:53', 17, [])).toBe('other');

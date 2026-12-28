@@ -65,6 +65,11 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         return runID;
     }
 
+    // ICMP has no ports; persisted runs may still carry ip:0, so strip the port.
+    function peerDest(dest: string, proto: number | undefined): string {
+        return proto === 1 ? dest.replace(/:\d+$/, '') : dest;
+    }
+
     $effect(() => {
         async function load() {
             try {
@@ -85,8 +90,8 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
 {/snippet}
 
-{#snippet peerCell(host: string | undefined, dest: string, tone: DNSBadgeTone, runId: number | undefined)}
-    {#if host}<span class="net-peer-host">{host}</span> <span class="net-peer-addr">{dest}</span>{:else}{dest}{/if}{#if runId}<span class="net-run">{t('sandbox.net.run', { id: runId })}</span>{/if}{#if tone}<span class={["net-dns-pill", tone]}>{t('sandbox.net.dns')}</span>{/if}
+{#snippet peerCell(host: string | undefined, dest: string, proto: number | undefined, tone: DNSBadgeTone, runId: number | undefined)}
+    {#if host}<span class="net-peer-host">{host}</span> <span class="net-peer-addr">{peerDest(dest, proto)}</span>{:else}{peerDest(dest, proto)}{/if}{#if runId}<span class="net-run">{t('sandbox.net.run', { id: runId })}</span>{/if}{#if tone}<span class={["net-dns-pill", tone]}>{t('sandbox.net.dns')}</span>{/if}{#if proto === 1}<span class="net-icmp-pill">{t('sandbox.net.icmp')}</span>{/if}
 {/snippet}
 
 {#snippet flowTable(groups: FlowPeerGroup[], tone: 'live' | 'closed')}
@@ -95,7 +100,7 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         <tbody>
             {#each groups as group (`${group.state}:${group.proto ?? ''}:${group.remote}:${group.runId ?? ''}`)}
                 <tr>
-                    <td class="net-peer">{@render peerCell(group.host, group.remote, dnsBadgeTone(group.remote, group.proto, shownNet?.dns_servers), rowRunID(shownNet, group.runId))}</td>
+                    <td class="net-peer">{@render peerCell(group.host, group.remote, group.proto, dnsBadgeTone(group.remote, group.proto, shownNet?.dns_servers), rowRunID(shownNet, group.runId))}</td>
                     <td>{group.state}</td>
                     <td class="net-bytes">↓ {formatBytes(group.rxBytes)}</td>
                     <td class="net-bytes">↑ {formatBytes(group.txBytes)}</td>
@@ -113,7 +118,7 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
         <tbody>
             {#each blocked as row (`${row.proto ?? ''}:${row.dest}:${row.run_id ?? ''}`)}
                 <tr>
-                    <td class="net-peer">{@render peerCell(row.host, row.dest, dnsBadgeTone(row.dest, row.proto, shownNet?.dns_servers), rowRunID(shownNet, row.run_id))}</td>
+                    <td class="net-peer">{@render peerCell(row.host, row.dest, row.proto, dnsBadgeTone(row.dest, row.proto, shownNet?.dns_servers), rowRunID(shownNet, row.run_id))}</td>
                     <td></td>
                     <td class="net-bytes"></td>
                     <td class="net-bytes"></td>
@@ -382,7 +387,8 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     }
 
     /* A margin, not a space: Svelte keeps no space in front of a pill that follows a block boundary. */
-    .net-dns-pill {
+    .net-dns-pill,
+    .net-icmp-pill {
         margin-left: 6px;
         padding: 0 6px;
         border-radius: var(--radius-pill);
@@ -398,6 +404,11 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     .net-dns-pill.other {
         background: rgb(from var(--color-status-orange) r g b / 0.15);
         color: var(--color-status-orange);
+    }
+
+    .net-icmp-pill {
+        background: rgb(from var(--color-status-blue) r g b / 0.15);
+        color: var(--color-status-blue);
     }
 
     .net-closed-flows {

@@ -87,15 +87,19 @@ function addressHost(address: string): string {
     return address.replace(/^\[|\]$/g, '').toLowerCase();
 }
 
+// Guest resolver handed to the guest; the relay answers it and forwards to the
+// `dns_servers` upstreams (pkg/netrelay.GuestResolverAddr).
+const GUEST_RESOLVER_ADDR = '169.254.1.1';
+
 /**
- * dnsBadgeTone returns 'configured' for operator resolvers and 'other' for other UDP/53 peers.
- * TCP/53 and unknown protocols return null.
+ * dnsBadgeTone returns 'configured' for the guest resolver or a peer in `dns_servers`,
+ * 'other' for any other UDP/53 peer, and null for TCP/53 and unknown protocols.
  */
 export function dnsBadgeTone(remote: string, proto: number | undefined, dnsServers: readonly string[] = []): DNSBadgeTone {
     const parts = remoteParts(remote);
     if (proto !== 17 || parts?.port !== '53') return null;
     const host = parts.host.toLowerCase();
-    return dnsServers.some(server => addressHost(server) === host) ? 'configured' : 'other';
+    return host === GUEST_RESOLVER_ADDR || dnsServers.some(server => addressHost(server) === host) ? 'configured' : 'other';
 }
 
 /**

@@ -315,11 +315,19 @@ func dnsServerAddrs(d *DNS) []string {
 	return out
 }
 
+// addrPort renders host:port, or the bare host when port is 0 (ICMP has no ports).
+func addrPort(addr netip.Addr, port uint16) string {
+	if port == 0 {
+		return addr.String()
+	}
+	return netip.AddrPortFrom(addr, port).String()
+}
+
 func rowOf(f Flow) FlowRow {
 	return FlowRow{
 		Proto:  f.Key.Proto,
-		Local:  netip.AddrPortFrom(f.Key.LocalIP, f.Key.LocalPort).String(),
-		Remote: netip.AddrPortFrom(f.Key.RemoteIP, f.Key.RemotePort).String(),
+		Local:  addrPort(f.Key.LocalIP, f.Key.LocalPort),
+		Remote: addrPort(f.Key.RemoteIP, f.Key.RemotePort),
 		Host:   f.Host,
 		State:  f.State,
 		Rx:     f.RxBytes,

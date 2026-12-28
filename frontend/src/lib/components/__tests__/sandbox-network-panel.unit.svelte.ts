@@ -165,7 +165,8 @@ describe('SandboxPanel network section', () => {
 
     it('badges configured DNS green, other DNS orange, and leaves non-DNS port 53 unbadged', () => {
         const { container } = renderPanel(netStats({
-            dns_servers: ['169.254.1.1', '192.168.1.1'],
+            // 169.254.1.1 is not an upstream here: it is the relay guest resolver, still configured.
+            dns_servers: ['192.168.1.1'],
             flows: [
                 { proto: 17, state: 'open', local: '10.0.2.100:50000', remote: '169.254.1.1:53', rx_bytes: 512, tx_bytes: 64 },
                 { proto: 17, state: 'open', local: '10.0.2.100:50001', remote: '8.8.8.8:53', rx_bytes: 10, tx_bytes: 10 },
@@ -191,6 +192,20 @@ describe('SandboxPanel network section', () => {
         expect(tones('.net-closed-flows')).toEqual(['configured']);
         expect(tones('.net-blocked-flows')).toEqual(['other', null]);
         expect(container.querySelectorAll('.net-peer .net-dns-pill')).toHaveLength(4);
+    });
+
+    it('shows ICMP rows as a bare address with an ICMP pill, never ip:0', () => {
+        // A run persisted before the relay stopped formatting port-less flows as ip:0.
+        const { container } = renderPanel(netStats({
+            closed: [{ proto: 1, state: 'closed', local: '192.168.1.76:0', remote: '169.254.1.1:0', rx_bytes: 0, tx_bytes: 178 }],
+            rx_total: 0,
+            tx_total: 178,
+        }));
+        const row = container.querySelector('.net-closed-flows tbody tr');
+        expect(row?.textContent).toContain('169.254.1.1');
+        expect(row?.textContent).not.toContain(':0');
+        expect(row?.querySelector('.net-icmp-pill')?.textContent).toBe('ICMP');
+        expect(row?.querySelector('.net-dns-pill')).toBeNull();
     });
 
     it('keeps live rows, closed rows and refusals in one activity region', () => {

@@ -348,7 +348,7 @@ const catalog = {
     'settings.upToDate': 'Up to date',
     'settings.updateApplying': 'Update available — reloading',
     'settings.updateCheckFailed': 'Could not determine',
-    'settings.pwa': 'Progress Web App',
+    'settings.pwa': 'Progressive Web App',
     'settings.pwaName': 'PWA display name',
     'settings.pwaNameHelp': 'App name when installed as a Progressive Web App. Previously installed apps may need to be reinstalled for the rename to take effect.',
     'settings.pwaInstall': 'Install as PWA',
@@ -1569,6 +1569,7 @@ const catalog = {
     // The peer of every name the container resolved is the relay's own resolver, so the row is lookups,
     // not a connection the task chose.
     'sandbox.net.dns': 'DNS',
+    'sandbox.net.icmp': 'ICMP',
     'sandbox.net.closed': 'Closed ({count})',
     'sandbox.net.blocked': 'Blocked by allow-list ({count})',
     'sandbox.net.run': 'run {id}',

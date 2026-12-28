@@ -48,10 +48,10 @@ func NewSandboxMemoryStats(usage sandboxruntime.MemoryUsageMB) *SandboxMemorySta
 
 // SandboxNetworkFlow is one network flow, named from the guest's side.
 type SandboxNetworkFlow struct {
-	Proto  byte   `json:"proto"`           // IP protocol: 6 TCP, 17 UDP.
+	Proto  byte   `json:"proto"`           // IP protocol: 1 ICMP, 6 TCP, 17 UDP.
 	State  string `json:"state"`           // "established", "listen", ...
-	Local  string `json:"local"`           // host:port of the relay socket
-	Remote string `json:"remote"`          // host:port of the peer
+	Local  string `json:"local"`           // host:port of the relay socket, bare host for ICMP
+	Remote string `json:"remote"`          // host:port of the peer, bare host for ICMP
 	RunID  int64  `json:"run_id,omitzero"` // container run that produced this row
 	// Host is the name the container's own resolver answered this address with — display only,
 	// empty when no DNS exchange was seen (a literal address, or encrypted DNS). Matching and
