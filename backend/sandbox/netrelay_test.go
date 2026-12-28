@@ -5,8 +5,10 @@ package sandbox
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
+	"mike/backend/types"
 	"mike/pkg/netrelay"
 )
 
@@ -46,7 +48,102 @@ func TestStopNetRelaySinksTheLastLedgerTotals(t *testing.T) {
 	}
 }
 
-// A run that never touched the network must not erase the run before it: no bytes, no write.
+func TestStopNetRelayPersistsTheFinalLedger(t *testing.T) {
+	sm := newSandboxForTest(t)
+	done := make(chan struct{})
+	readDone := make(chan struct{})
+	close(done)
+	close(readDone)
+	sm.mu.Lock()
+	if sm.netRelays == nil {
+		sm.netRelays = map[string]*netRelayProc{}
+	}
+	if sm.netSnap == nil {
+		sm.netSnap = map[string]netrelay.Event{}
+	}
+	sm.netRelays["task-final"] = &netRelayProc{done: done, readDone: readDone, runID: 7}
+	sm.netRunID["task-final"] = 7
+	sm.netSnap["task-final"] = netrelay.Event{
+		Flows:   []netrelay.FlowRow{{Proto: 6, State: "open", Remote: "192.0.2.1:443", Rx: 12, Tx: 3}},
+		RxTotal: 12,
+		TxTotal: 3,
+	}
+	sm.mu.Unlock()
+
+	var got types.SandboxNetworkStats
+	var gotTask string
+	sm.SetNetworkSnapshotSink(func(taskID string, stats types.SandboxNetworkStats) {
+		gotTask, got = taskID, stats
+	})
+	var gotRx, gotTx uint64
+	sm.SetNetworkTotalsSink(func(_ string, rx, tx uint64) { gotRx, gotTx = rx, tx })
+
+	sm.stopNetRelay("task-final", "kanban-sandbox-task-final")
+	if gotTask != "task-final" || got.RunID != 7 || len(got.Flows) != 1 || got.RxTotal != 12 || got.TxTotal != 3 {
+		t.Fatalf("persisted snapshot = %q %+v, want the final run ledger", gotTask, got)
+	}
+	if gotRx != 12 || gotTx != 3 {
+		t.Errorf("totals sink = %d/%d, want 12/3", gotRx, gotTx)
+	}
+	sm.mu.Lock()
+	_, stillProc := sm.netRelays["task-final"]
+	_, stillSnap := sm.netSnap["task-final"]
+	sm.mu.Unlock()
+	if stillProc || stillSnap {
+		t.Error("stop left the final relay or snapshot registered")
+	}
+}
+
+func TestStopNetRelayFinalizesOneRunOnce(t *testing.T) {
+	sm := newSandboxForTest(t)
+	done := make(chan struct{})
+	readDone := make(chan struct{})
+	close(done)
+	close(readDone)
+	proc := &netRelayProc{done: done, readDone: readDone, runID: 7}
+	sm.mu.Lock()
+	if sm.netRelays == nil {
+		sm.netRelays = map[string]*netRelayProc{}
+	}
+	if sm.netSnap == nil {
+		sm.netSnap = map[string]netrelay.Event{}
+	}
+	sm.netRelays["task-concurrent"] = proc
+	sm.netRunID["task-concurrent"] = 7
+	sm.netSnap["task-concurrent"] = netrelay.Event{RxTotal: 12, TxTotal: 3}
+	sm.mu.Unlock()
+
+	var mu sync.Mutex
+	snapshotCalls, totalsCalls := 0, 0
+	sm.SetNetworkSnapshotSink(func(string, types.SandboxNetworkStats) {
+		mu.Lock()
+		snapshotCalls++
+		mu.Unlock()
+	})
+	sm.SetNetworkTotalsSink(func(string, uint64, uint64) {
+		mu.Lock()
+		totalsCalls++
+		mu.Unlock()
+	})
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		sm.stopNetRelay("task-concurrent", "kanban-sandbox-task-concurrent")
+	}()
+	go func() {
+		defer wg.Done()
+		sm.stopNetRelay("task-concurrent", "kanban-sandbox-task-concurrent")
+	}()
+	wg.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if snapshotCalls != 1 || totalsCalls != 1 {
+		t.Fatalf("final sinks = %d snapshots and %d totals calls, want one each", snapshotCalls, totalsCalls)
+	}
+}
+
+// A relay with no process and no ledger has nothing to finalize.
 func TestStopNetRelayWithoutTrafficSinksNothing(t *testing.T) {
 	sm := newSandboxForTest(t)
 	var calls int

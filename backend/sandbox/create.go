@@ -224,10 +224,11 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	// the child's socket during start, so the child must hold the socket first and every failure
 	// here is a container that is not created. An isolated container has no network to carry.
 	proxySocket := relaySocketFor(opts, containerName)
+	networkRunID := time.Now().UnixNano()
 	if proxySocket != "" {
 		// The child has bound the published ports by the time it reports ready; its answer is the
 		// task's port table, because the relay — not podman — is what listens.
-		mapped, err := sm.startNetRelay(taskID, containerName, opts.NetworkAllowlist, opts.NetworkEnforce, forwards)
+		mapped, err := sm.startNetRelay(taskID, containerName, networkRunID, opts.NetworkAllowlist, opts.NetworkEnforce, forwards)
 		if err != nil {
 			_, _ = sm.podmanExec("rm", "-f", containerName)
 			return nil, fmt.Errorf("the task network relay could not start: %w", err)
@@ -281,7 +282,7 @@ func (sm *SandboxManager) Create(taskID, worktreePath string, project *types.Pro
 	if sm.netRunID == nil {
 		sm.netRunID = map[string]int64{}
 	}
-	sm.netRunID[taskID] = time.Now().UnixNano() // must differ per run: the sampler keys its flow history on it
+	sm.netRunID[taskID] = networkRunID // must differ per run: durable history keys each ledger by it
 	if sm.capsMB == nil {
 		sm.capsMB = map[string]int64{}
 	}

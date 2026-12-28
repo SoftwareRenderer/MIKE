@@ -341,12 +341,42 @@ func TestSandboxStatsSampler_NetworkClosedFlowsKeepCounting(t *testing.T) {
 		t.Fatalf("unchanged net tick pushed %d events, want 0", after-before)
 	}
 
-	// A new run's ledger replaces the last one outright: the child is new, so its history is new.
-	source.net["task-1"] = &types.SandboxNetworkStats{Running: true, RunID: 8, Flows: []types.SandboxNetworkFlow{flowA}, RxTotal: 100, TxTotal: 10}
+	// The manager combines a new run with the durable runs before the sampler sees it. The sampler
+	// forwards that complete frame rather than owning a second, different history.
+	source.net["task-1"] = &types.SandboxNetworkStats{
+		Running: true, RunID: 8, Flows: []types.SandboxNetworkFlow{flowA},
+		Closed: []types.SandboxNetworkFlow{flowB}, RxTotal: 400, TxTotal: 40,
+	}
 	s.SampleNetworkOnce()
 	latest := s.LatestNetwork("task-1")
-	if latest == nil || len(latest.Closed) != 0 || latest.RxTotal != 100 || latest.TxTotal != 10 {
-		t.Fatalf("new run = %+v, want only the new ledger", latest)
+	if latest == nil || len(latest.Closed) != 1 || latest.RxTotal != 400 || latest.TxTotal != 40 {
+		t.Fatalf("new run = %+v, want the manager's accumulated ledger", latest)
+	}
+}
+
+func TestSandboxStatsSampler_NetworkProviderRestoresDoneHistory(t *testing.T) {
+	closed := types.SandboxNetworkFlow{State: "closed", Remote: "192.0.2.1:443", RxBytes: 30, TxBytes: 4, RunID: 1}
+	source := &fakeStatsSource{net: map[string]*types.SandboxNetworkStats{
+		"task-1": {Running: false, Closed: []types.SandboxNetworkFlow{closed}, RxTotal: 30, TxTotal: 4},
+	}}
+	tasks := fakeTaskLookup{"task-1": {ID: "task-1", ProjectID: "proj-1", Status: types.StatusDone}}
+	b := &fakeBroadcaster{}
+	s := newTestSampler(source, tasks, b)
+
+	provider := s.LatestNetworkStatsProvider()
+	got := provider("proj-1", "task-1")
+	if got == nil || got.Running || len(got.Closed) != 1 || got.Closed[0].RunID != 1 || got.RxTotal != 30 {
+		t.Fatalf("restored provider stats = %+v, want the Done task's durable rows", got)
+	}
+
+	s.RefreshNetwork("task-1")
+	events := b.eventsSnapshot()
+	if len(events) != 1 || events[0].event.Type != types.WSTypeSandboxNetStats {
+		t.Fatalf("refresh events = %+v, want one network frame", events)
+	}
+	published := events[0].event.Data.(*types.SandboxNetworkStats)
+	if published.Running || len(published.Closed) != 1 || published.RxTotal != 30 {
+		t.Fatalf("published refresh = %+v, want historical rows and totals", published)
 	}
 }
 

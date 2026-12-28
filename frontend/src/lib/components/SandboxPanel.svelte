@@ -57,6 +57,13 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     const shownNet = $derived(netStats ?? taskSandboxNetFallback(task));
     const liveGroups = $derived(shownNet ? groupFlowsByPeer(shownNet.flows ?? []) : []);
     const closedGroups = $derived(shownNet ? groupFlowsByPeer(shownNet.closed ?? []) : []);
+    const hasNetRows = $derived(liveGroups.length > 0 || closedGroups.length > 0 || (shownNet?.blocked?.length ?? 0) > 0);
+
+    // Label historical runs; the current live run needs no label.
+    function rowRunID(stats: SandboxNetworkStats | null, runID: number | undefined): number | undefined {
+        if (runID === undefined || (stats?.running && runID === stats.run_id)) return undefined;
+        return runID;
+    }
 
     $effect(() => {
         async function load() {
@@ -78,17 +85,17 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     <tr><th>{t('sandbox.net.peer')}</th><th>{t('sandbox.net.state')}</th><th></th><th></th></tr>
 {/snippet}
 
-{#snippet peerCell(host: string | undefined, dest: string, tone: DNSBadgeTone)}
-    {#if host}<span class="net-peer-host">{host}</span> <span class="net-peer-addr">{dest}</span>{:else}{dest}{/if}{#if tone}<span class={["net-dns-pill", tone]}>{t('sandbox.net.dns')}</span>{/if}
+{#snippet peerCell(host: string | undefined, dest: string, tone: DNSBadgeTone, runId: number | undefined)}
+    {#if host}<span class="net-peer-host">{host}</span> <span class="net-peer-addr">{dest}</span>{:else}{dest}{/if}{#if runId}<span class="net-run">{t('sandbox.net.run', { id: runId })}</span>{/if}{#if tone}<span class={["net-dns-pill", tone]}>{t('sandbox.net.dns')}</span>{/if}
 {/snippet}
 
 {#snippet flowTable(groups: FlowPeerGroup[], tone: 'live' | 'closed')}
     <table class={["net-flows", (tone === 'live') && 'net-live-flows', (tone === 'closed') && 'net-closed-flows']}>
         <thead>{@render netHead()}</thead>
         <tbody>
-            {#each groups as group (`${group.state}:${group.proto ?? ''}:${group.remote}`)}
+            {#each groups as group (`${group.state}:${group.proto ?? ''}:${group.remote}:${group.runId ?? ''}`)}
                 <tr>
-                    <td class="net-peer">{@render peerCell(group.host, group.remote, dnsBadgeTone(group.remote, group.proto, shownNet?.dns_servers))}</td>
+                    <td class="net-peer">{@render peerCell(group.host, group.remote, dnsBadgeTone(group.remote, group.proto, shownNet?.dns_servers), rowRunID(shownNet, group.runId))}</td>
                     <td>{group.state}</td>
                     <td class="net-bytes">↓ {formatBytes(group.rxBytes)}</td>
                     <td class="net-bytes">↑ {formatBytes(group.txBytes)}</td>
@@ -104,9 +111,9 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     <table class="net-flows net-blocked-flows">
         <thead>{@render netHead()}</thead>
         <tbody>
-            {#each blocked as row (`${row.proto ?? ''}:${row.dest}`)}
+            {#each blocked as row (`${row.proto ?? ''}:${row.dest}:${row.run_id ?? ''}`)}
                 <tr>
-                    <td class="net-peer">{@render peerCell(row.host, row.dest, dnsBadgeTone(row.dest, row.proto, shownNet?.dns_servers))}</td>
+                    <td class="net-peer">{@render peerCell(row.host, row.dest, dnsBadgeTone(row.dest, row.proto, shownNet?.dns_servers), rowRunID(shownNet, row.run_id))}</td>
                     <td></td>
                     <td class="net-bytes"></td>
                     <td class="net-bytes"></td>
@@ -175,7 +182,7 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
                     <div class="net-activity">
                         {#if liveGroups.length}
                             {@render flowTable(liveGroups, 'live')}
-                        {:else}
+                        {:else if !hasNetRows}
                             <div class="net-none">{t('sandbox.networkNone')}</div>
                         {/if}
                         {#if closedGroups.length}
@@ -337,6 +344,13 @@ import { formatNetworkedExtensions, serverToolExtensions, serverToolMCPServers }
     .net-peer-addr {
         opacity: 0.65;
         font-size: 0.9em;
+    }
+
+    .net-run {
+        margin-left: 6px;
+        color: var(--color-text-tertiary);
+        font-size: 0.9em;
+        white-space: nowrap;
     }
 
     .net-bytes {

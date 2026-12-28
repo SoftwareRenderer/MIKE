@@ -295,14 +295,32 @@ func sandboxMemoryPeakSink(st *store.Store) func(taskID string, peakMB int64, oo
 	}
 }
 
-// The task row outlives the relay child exactly as it outlives the cgroup: the totals are the last
-// words of a run the panel can still read after a restart.
+// sandboxNetTotalsSink accumulates stopped-run totals for the restart fallback.
 func sandboxNetTotalsSink(st *store.Store) func(taskID string, rxTotal, txTotal uint64) {
 	return func(taskID string, rxTotal, txTotal uint64) {
 		if err := st.RecordTaskSandboxNetTotals(taskID, rxTotal, txTotal); err != nil {
 			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("recording relayed run totals %d/%d bytes: %v", rxTotal, txTotal, err)
 		}
 	}
+}
+
+// wireSandboxNetworkPersistence connects durable network history and stopped-run refreshes to the store.
+func (s *Server) wireSandboxNetworkPersistence(st *store.Store) {
+	s.sandboxMgr.SetNetworkRunsLoader(st.NetworkRuns)
+	s.sandboxMgr.SetNetworkSnapshotSink(func(taskID string, stats types.SandboxNetworkStats) {
+		if sandbox.IsProjectKey(taskID) {
+			// A project terminal has no task row; only task network history is durable.
+			return
+		}
+		if err := st.RecordNetworkRun(taskID, stats); err != nil {
+			logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("recording durable network run: %v", err)
+		}
+	})
+	totalsSink := sandboxNetTotalsSink(st)
+	s.sandboxMgr.SetNetworkTotalsSink(func(taskID string, rxTotal, txTotal uint64) {
+		totalsSink(taskID, rxTotal, txTotal)
+		s.sandboxStatsSampler.RefreshNetwork(taskID)
+	})
 }
 
 // reg attaches a shutdown step and rejects invalid, nil, or duplicate registrations.
@@ -620,10 +638,9 @@ func NewServer(settings startup.Config, tlsCfg *tls.Config, assets fs.FS, author
 	}
 	s.appStreamMgr.SetSandboxStatsProvider(s.sandboxStatsSampler.LatestStatsProvider())
 	s.appStreamMgr.SetSandboxNetworkStatsProvider(s.sandboxStatsSampler.LatestNetworkStatsProvider())
-	s.sandboxStatsSampler.Start()
-	// The sampler only sees a live container; this sink is what outlives it.
 	s.sandboxMgr.SetMemoryPeakSink(sandboxMemoryPeakSink(store))
-	s.sandboxMgr.SetNetworkTotalsSink(sandboxNetTotalsSink(store))
+	s.wireSandboxNetworkPersistence(store)
+	s.sandboxStatsSampler.Start()
 	s.boardHandler = api.NewBoardHandler(store, cfgStore, s.sandboxMgr)
 	s.terminalMgr = term.NewTerminalManager(store, cfgStore, s.sandboxMgr, nil, sandbox.DangerZone(settings.DangerZone)) // agentRegistry wired after creation
 	// Before the sandbox containers: killing a session's shell after its container is gone leaves the

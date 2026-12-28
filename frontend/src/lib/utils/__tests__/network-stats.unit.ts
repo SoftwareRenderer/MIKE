@@ -45,6 +45,18 @@ describe('sandboxNetworkSummary', () => {
         const title = sandboxNetworkSummary(stats({ flows: [], rx_total: 30, tx_total: 11 }));
         expect(title).toContain('0 connections');
     });
+
+    it('reports durable rows after the container has stopped', () => {
+        const title = sandboxNetworkSummary(stats({
+            running: false,
+            closed: [flow('1.2.3.4:443', 30, 11)],
+            rx_total: 30,
+            tx_total: 11,
+        }));
+        expect(title).toContain('1 connection');
+        expect(title).toContain('↓30 B');
+        expect(title).toContain('↑11 B');
+    });
 });
 
 describe('sandboxNetworkTotals', () => {
@@ -98,6 +110,18 @@ describe('groupFlowsByPeer', () => {
         ]);
         expect(groups).toHaveLength(1);
         expect(groups[0]?.host).toBe('example.org');
+    });
+
+    it('keeps equal peers from different runs apart while folding repeated sockets within one run', () => {
+        const groups = groupFlowsByPeer([
+            { ...guestFlow(50000, '1.2.3.4:443', 10, 5), run_id: 1 },
+            { ...guestFlow(50001, '1.2.3.4:443', 20, 6), run_id: 2 },
+            { ...guestFlow(50002, '1.2.3.4:443', 30, 7), run_id: 1 },
+        ]);
+        expect(groups).toHaveLength(2);
+        expect(groups.map(group => group.runId)).toEqual([1, 2]);
+        expect(groups[0]).toMatchObject({ rxBytes: 40, txBytes: 12 });
+        expect(groups[1]).toMatchObject({ rxBytes: 20, txBytes: 6 });
     });
 
     it('keeps DNS and non-DNS protocols to one peer and port in separate rows', () => {

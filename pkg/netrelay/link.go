@@ -107,7 +107,12 @@ func (c *ProxyConn) PeerCred() (*syscall.Ucred, error) {
 	return cred, nil
 }
 
-func (c *ProxyConn) Close() error { return syscall.Close(c.fd) }
+// Close shuts down the link before closing its descriptor so a goroutine blocked in ReadFrame
+// wakes up instead of remaining in recvmsg after the descriptor has been closed.
+func (c *ProxyConn) Close() error {
+	_ = syscall.Shutdown(c.fd, syscall.SHUT_RDWR)
+	return syscall.Close(c.fd)
+}
 
 // ExpectedPeer is what the attached process must prove before a single frame is honoured.
 type ExpectedPeer struct {

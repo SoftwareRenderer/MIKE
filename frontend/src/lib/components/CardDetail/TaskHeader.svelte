@@ -10,7 +10,7 @@
     import { appStore } from '$lib/stores';
     import { sandboxStatsStore } from '$lib/stores/sandbox-stats.svelte';
     import { sandboxNetworkStore } from '$lib/stores/sandbox-network.svelte';
-    import { sandboxNetworkSummary } from '$lib/utils/network-stats';
+    import { sandboxNetworkSummary, taskSandboxNetFallback } from '$lib/utils/network-stats';
     import { isNearMemoryLimit, isMemoryLimitReached, memoryAlertSentences, projectMemoryLimitMB, taskMemoryStats } from '$lib/utils/memory-stats';
     import { useMemoryAlert } from '$lib/composables/use-memory-alert.svelte';
     import { openTerminalTitle, handleLinkClick, handleLinkKeydown } from '$lib/utils/keyboard';
@@ -54,7 +54,7 @@
     const project = $derived(appStore.projects.find(p => p.id === task.project_id));
     const limitMB = $derived(projectMemoryLimitMB(project));
     const stats = $derived(taskMemoryStats(task, limitMB, sandboxStatsStore.get(task.id)));
-    const netStats = $derived(sandboxNetworkStore.get(task.id));
+    const netStats = $derived(sandboxNetworkStore.get(task.id) ?? taskSandboxNetFallback(task));
     const memory = useMemoryAlert(() => task, () => limitMB);
     const memAlert = $derived(memory.alert);
     // Red means act or dismiss; orange is live pressure, which ends with the number.

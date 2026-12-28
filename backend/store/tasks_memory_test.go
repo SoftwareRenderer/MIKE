@@ -306,3 +306,25 @@ func TestSandboxNetTotalsSurviveFullRowUpdate(t *testing.T) {
 		t.Errorf("the totals columns must not block the rest of UpdateTask, title = %q", got.Title)
 	}
 }
+
+func TestSandboxNetTotalsAccumulateAcrossRuns(t *testing.T) {
+	s := testStore(t)
+	if err := s.CreateProject(newProject("proj-net-accumulate", "net", "/tmp/net-accumulate")); err != nil {
+		t.Fatalf("create project: %v", err)
+	}
+	if err := s.CreateTask(newTask("task-net-accumulate", "proj-net-accumulate")); err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+	for _, totals := range [][2]uint64{{10, 3}, {20, 4}, {0, 0}} {
+		if err := s.RecordTaskSandboxNetTotals("task-net-accumulate", totals[0], totals[1]); err != nil {
+			t.Fatalf("record run totals %v: %v", totals, err)
+		}
+	}
+	got, err := s.TaskByID("task-net-accumulate")
+	if err != nil {
+		t.Fatalf("get task: %v", err)
+	}
+	if got.SandboxNetRxTotal != 30 || got.SandboxNetTxTotal != 7 {
+		t.Errorf("totals = %d/%d, want 30/7 after two runs and a quiet refresh", got.SandboxNetRxTotal, got.SandboxNetTxTotal)
+	}
+}

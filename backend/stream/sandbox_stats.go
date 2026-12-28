@@ -274,11 +274,42 @@ func (s *SandboxStatsSampler) LatestNetwork(taskID string) *types.SandboxNetwork
 	return &stats
 }
 
-// LatestNetworkStatsProvider returns the function AppStreamManager.SetSandboxNetworkStatsProvider takes.
-func (s *SandboxStatsSampler) LatestNetworkStatsProvider() func(projectID, taskID string) *types.SandboxNetworkStats {
-	return func(projectID, taskID string) *types.SandboxNetworkStats {
-		return s.LatestNetwork(taskID)
+// RefreshNetwork reloads and publishes one task's network history after relay teardown.
+func (s *SandboxStatsSampler) RefreshNetwork(taskID string) {
+	task, err := s.tasks.TaskByID(taskID)
+	if err != nil || task == nil {
+		return
 	}
+	stats := presentNetworkStats(s.source.NetworkStats(taskID))
+	if stats == nil {
+		return
+	}
+	s.mu.Lock()
+	s.latestNet[taskID] = *stats
+	s.projectOf[taskID] = task.ProjectID
+	s.mu.Unlock()
+	s.publishNet()
+}
+
+// LatestNetworkStatsProvider returns the function AppStreamManager.SetSandboxNetworkStatsProvider takes.
+// It reads durable history from the source and falls back to the last sample when the source is nil.
+func (s *SandboxStatsSampler) LatestNetworkStatsProvider() func(projectID, taskID string) *types.SandboxNetworkStats {
+	return func(_ string, taskID string) *types.SandboxNetworkStats {
+		stats := s.source.NetworkStats(taskID)
+		if stats == nil {
+			return presentNetworkStats(s.LatestNetwork(taskID))
+		}
+		return presentNetworkStats(stats)
+	}
+}
+
+// presentNetworkStats suppresses empty, non-running history.
+func presentNetworkStats(stats *types.SandboxNetworkStats) *types.SandboxNetworkStats {
+	if stats == nil || (!stats.Running && len(stats.Flows) == 0 && len(stats.Closed) == 0 &&
+		len(stats.Blocked) == 0 && stats.RxTotal == 0 && stats.TxTotal == 0) {
+		return nil
+	}
+	return stats
 }
 
 // LatestStatsProvider returns the function AppStreamManager.SetSandboxStatsProvider takes, so a client

@@ -690,28 +690,33 @@ This section is the mechanism.
 - **The ledger is the record.** `pkg/netrelay/table.go` keys one flow by
   `(proto, guest ip:port, peer ip:port)`. A row is born at its first byte, never at a bind: a
   listener with no traffic produces no rows. `rx_bytes` is what the guest received and `tx_bytes`
-  what the guest sent, counted at packet time; run totals are the sum of live and closed rows.
-  Closed flows stay in a bounded history and refusals in a blocked list (folded per destination by
-  `BlockedAttempts`). Every cap that bites — flow-table, fragment, session, pending-open, malformed
+  what the guest sent, counted at packet time; each run's totals are the sum of its live and closed
+  rows, and the combined task frame adds those run totals. Closed flows stay in a bounded history and
+  refusals in a blocked list (folded per destination within a run by `foldNetworkBlocked`). Every cap that bites — flow-table,
+  fragment, session, pending-open, malformed
   — carries an overflow counter in the snapshot, and `stopNetRelay` logs them at stop so a
   truncated list reports itself twice.
 - **The child pushes, the server forwards.** One JSON line per event on the child's stdout:
   `ready` (the create may start the container only after it), `snapshot` every
-  `netrelay.SnapshotInterval` with the whole ledger, `dead` with the reason. The server keeps the
-  newest snapshot per task (`NetworkStats` reads it; the run token `Create` stamps still resets the
-  panel per container run), and the sampler
-  (`backend/stream/sandbox_stats.go`, `DefaultSandboxNetworkSampleInterval`) forwards whole ledgers
-  and publishes only what changed. The frame is `sandbox_network_stats`; a subscriber gets the
-  latest frame beside the memory one. A relay that dies while its container is expected to run is
+  `netrelay.SnapshotInterval` with the whole ledger, `dead` with the reason. The server persists each
+  snapshot in `task_network_runs`, keyed by task and run ID, including the terminal `dead` ledger; a
+  killed child falls back to its last snapshot at stop. `NetworkStats` merges those durable runs with
+  the current live ledger: a matching run ID replaces its stored snapshot, earlier runs become closed
+  history, and totals add without counting a snapshot twice. The sampler
+  (`backend/stream/sandbox_stats.go`, `DefaultSandboxNetworkSampleInterval`) forwards that combined
+  frame and publishes only what changed. A subscriber gets the latest durable frame beside the memory
+  one, including after a reload or server restart. A relay that dies while its container is expected to run is
   logged and stops that container — a killed relay leaves the guest up with silently dark
   networking, which the server refuses to present as a quiet container.
-- **No data, no section.** An isolated container, or a task that never touched the network, shows an
-  empty network panel; a zero is never emitted for a flow nobody measured.
-- **The panel paints the whole ledger.** One row per peer address and state: the rows one peer was
-  reached over become a single row with their bytes summed, and the row states the peer and the bytes —
-  never how many sockets it folded. Nothing is dropped for the screen's sake — live rows, closed rows
-  and refusals share one scroll region — so the table caps above are the only bound on the list.
-  `groupFlowsByPeer` in `frontend/src/lib/utils/network-stats.ts` folds rows by peer, protocol and state;
+- **No data, no section.** An isolated container, or a task that never touched the network, shows no
+  network section; a zero is never emitted for a flow nobody measured. Rows and totals already
+  persisted for an earlier run remain visible after Done and after a restart.
+- **The panel paints the whole ledger.** One row per run, peer address and state. Rows one peer was
+  reached over within one run become a single row with their bytes summed. Equal peers from different
+  runs stay separate and carry a run label. Nothing is dropped for the screen's sake — live
+  rows, closed rows and refusals share one scroll region — so the table caps above are the only bound
+  on the list. `groupFlowsByPeer` in `frontend/src/lib/utils/network-stats.ts` folds rows by run, peer,
+  protocol and state;
   `make test-frontend-diff` fails when the folding stops holding. Live rows, closed rows and refusals are
   one table shape — one header, one column grid — and a refusal's state and byte cells stay blank. A UDP/53
   row wears a `DNS` pill: green when its peer is in `dns_servers`, the operator-configured upstream resolver
@@ -794,6 +799,6 @@ This section is the mechanism.
 - Tests: `pkg/netguard/policy_test.go` covers observe refusal and allow-all; `pkg/netguard/dns_test.go`
   the captured wire payloads, malformed sets, and 4000 random bytes that must not panic.
   `pkg/netrelay/` holds the refusal, labelling, flow-control and supervision cases; `backend/sandbox/netrelay.go`
-  owns the child lifecycle and `BlockedAttempts`; `frontend/tests/e2e/sandbox-network-relay.spec.ts`
+  owns the child lifecycle and durable snapshot hand-off; `frontend/tests/e2e/sandbox-network-relay.spec.ts`
   carries a real container session through the relay and reads its rows back in the panel. Gate:
   `go test ./pkg/netguard/ ./pkg/netrelay/ ./backend/sandbox/`.

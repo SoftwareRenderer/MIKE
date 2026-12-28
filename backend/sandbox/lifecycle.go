@@ -26,10 +26,10 @@ func (sm *SandboxManager) retainContainer(taskID, containerName string) {
 func (sm *SandboxManager) Stop(taskID string) error {
 	sm.mu.Lock()
 	containerName, ok := sm.active[taskID]
+	runID := sm.netRunID[taskID]
 	if ok {
 		delete(sm.active, taskID)
 		delete(sm.capsMB, taskID)
-		delete(sm.netRunID, taskID)
 	}
 	client := sm.clients[taskID]
 	if client != nil {
@@ -41,6 +41,17 @@ func (sm *SandboxManager) Stop(taskID string) error {
 	}
 	delete(sm.livenessCache, taskID)
 	sm.mu.Unlock()
+	// stopNetRelay still needs the run ID to persist the final ledger. Do not let an older stop
+	// delete the ID of a newer run that may already have replaced this one.
+	defer func() {
+		sm.mu.Lock()
+		if sm.netRunID[taskID] == runID {
+			if _, active := sm.active[taskID]; !active {
+				delete(sm.netRunID, taskID)
+			}
+		}
+		sm.mu.Unlock()
+	}()
 	if ok {
 		sm.recordFinalPeak(taskID, containerName)
 		sm.stopNetRelay(taskID, containerName)

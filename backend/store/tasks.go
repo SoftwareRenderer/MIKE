@@ -211,12 +211,14 @@ func (s *Store) RecordTaskSandboxMemory(taskID string, peakMB int64, oomKills in
 	return err
 }
 
-// RecordTaskSandboxNetTotals is the only writer of a relayed run's byte totals. An unknown ID is a
-// no-op. updated_at stays out, as in the memory sink: a teardown must not reorder the pending queue.
+// RecordTaskSandboxNetTotals is the fallback totals writer. It adds each stopped run, including
+// zero for a quiet run; unknown IDs are no-ops and updated_at stays unchanged.
 func (s *Store) RecordTaskSandboxNetTotals(taskID string, rxTotal, txTotal uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`UPDATE tasks SET sandbox_net_rx_total = ?, sandbox_net_tx_total = ? WHERE id = ?`, int64(rxTotal), int64(txTotal), taskID)
+	_, err := s.db.Exec(`UPDATE tasks
+		SET sandbox_net_rx_total = sandbox_net_rx_total + ?, sandbox_net_tx_total = sandbox_net_tx_total + ?
+		WHERE id = ?`, int64(rxTotal), int64(txTotal), taskID)
 	return err
 }
 

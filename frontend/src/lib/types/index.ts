@@ -64,6 +64,8 @@ export interface SandboxNetworkFlow {
     /** The name the container's own resolver answered this address with — display only, absent
      *  when no DNS exchange was seen; the address stays shown beside it. */
     host?: string;
+    /** Container run that produced this row; absent on frames from older servers. */
+    run_id?: number;
     rx_bytes: number;
     tx_bytes: number;
 }
@@ -76,10 +78,13 @@ export interface SandboxNetworkBlocked {
     host?: string;
     ts: number;
     count: number;
+    /** Container run that produced this refusal; absent on frames from older servers. */
+    run_id?: number;
 }
 
-/** SandboxNetworkStats is the `sandbox_network_stats` task event: the container's live flows plus the
- *  closed-flow history of the current run. rx_total and tx_total cover both lists. */
+/** SandboxNetworkStats is the `sandbox_network_stats` task event: live flows plus the closed-flow
+ *  history of all runs. rx_total and tx_total cover every run; row run_id values keep equal peers
+ *  from separate runs distinct. */
 export interface SandboxNetworkStats {
     running: boolean;
     run_id?: number;

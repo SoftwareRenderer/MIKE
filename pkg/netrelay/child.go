@@ -98,6 +98,9 @@ type ChildConfig struct {
 	ListenForward func(ForwardSpec) (net.Listener, error)
 	// Emit receives one event per send; stdout in production, a pipe in tests.
 	Emit func(Event) error
+	// Stop closes the sandbox link when the server asks the relay to end. RunChild then emits its
+	// final dead ledger before returning, so the server does not have to guess at the last counters.
+	Stop <-chan struct{}
 	// Test seams.
 	NewRelay func(cfg Config) *Relay
 	Now      func() time.Time
@@ -194,6 +197,18 @@ func RunChild(cfg ChildConfig) error {
 	if err := VerifyPeer(conn, cfg.Expect); err != nil {
 		_ = emit(Event{Type: "dead", Reason: err.Error()})
 		return err
+	}
+
+	if cfg.Stop != nil {
+		done := make(chan struct{})
+		defer close(done)
+		go func() {
+			select {
+			case <-cfg.Stop:
+				_ = conn.Close()
+			case <-done:
+			}
+		}()
 	}
 
 	newRelay := cfg.NewRelay

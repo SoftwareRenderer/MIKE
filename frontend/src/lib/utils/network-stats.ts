@@ -7,9 +7,9 @@ import { t } from '$lib/i18n';
  * holds and what its run has moved, or null while nothing can be said about it.
  */
 export function sandboxNetworkSummary(stats: SandboxNetworkStats | null | undefined): string | null {
-    if (!stats?.running) return null;
-    const count = stats.flows?.length ?? 0;
-    if (count === 0 && stats.rx_total <= 0 && stats.tx_total <= 0) return null;
+    if (!stats) return null;
+    const count = (stats.flows?.length ?? 0) + (stats.closed?.length ?? 0);
+    if (count === 0 && stats.rx_total <= 0 && stats.tx_total <= 0 && (stats.blocked?.length ?? 0) === 0) return null;
     return t('task.sandboxTip.network', { count, down: formatBytes(stats.rx_total), up: formatBytes(stats.tx_total) });
 }
 
@@ -21,9 +21,9 @@ export function sandboxNetworkTotals(stats: SandboxNetworkStats): string {
 }
 
 /**
- * taskSandboxNetFallback is the panel's last-run network record after a server restart: the two
- * totals the relay's stop sink banked on the task row. The flow ledger itself was live and is
- * gone — the same shape a memory bar keeps when its container is.
+ * taskSandboxNetFallback is the panel's cumulative network record after a server restart: the two
+ * totals the relay's stop sink banked on the task row. The durable panel supplies the rows; this
+ * fallback keeps the totals visible while that frame is loading.
  */
 export function taskSandboxNetFallback(task: Task): SandboxNetworkStats | null {
     const rx = task.sandbox_net_rx_total ?? 0;
@@ -38,22 +38,24 @@ export interface FlowPeerGroup {
     host?: string;
     proto?: number;
     state: string;
+    runId?: number;
     rxBytes: number;
     txBytes: number;
 }
 
 /**
- * groupFlowsByPeer folds socket-level relay rows by state, protocol, and remote address,
- * summing bytes and preserving first-appearance order.
+ * groupFlowsByPeer folds socket-level relay rows by run, state, protocol, and remote address,
+ * summing bytes and preserving first-appearance order. Run identity prevents equal peers from
+ * different container runs being folded into one historical row.
  */
 export function groupFlowsByPeer(flows: SandboxNetworkFlow[]): FlowPeerGroup[] {
     const groups = new Map<string, FlowPeerGroup>();
     for (const f of flows) {
-        const key = `${f.state}\u0000${f.proto ?? ''}\u0000${f.remote}`;
+        const key = `${f.run_id ?? 0}\u0000${f.state}\u0000${f.proto ?? ''}\u0000${f.remote}`;
         const existing = groups.get(key);
         if (!existing) {
             groups.set(key, {
-                remote: f.remote, host: f.host, proto: f.proto, state: f.state,
+                remote: f.remote, host: f.host, proto: f.proto, state: f.state, runId: f.run_id,
                 rxBytes: f.rx_bytes, txBytes: f.tx_bytes,
             });
             continue;

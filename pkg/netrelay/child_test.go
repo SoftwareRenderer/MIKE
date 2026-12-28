@@ -105,6 +105,56 @@ func TestChildRelaysOneAttachedSandbox(t *testing.T) {
 	}
 }
 
+func TestChildStopEmitsTheFinalLedger(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, "sbx.sock")
+	policy := writeObservePolicy(t, dir)
+	events := make(chan Event, 16)
+	done := make(chan error, 1)
+	stop := make(chan struct{})
+	go func() {
+		done <- RunChild(ChildConfig{
+			SocketPath: sock, PolicyPath: policy,
+			ResolvConf: "/nonexistent-resolv-conf", AttachTimeout: 5 * time.Second,
+			Expect: ExpectedPeer{UID: os.Getuid(), SocketPath: sock, RunscPath: "/usr/bin/runsc"},
+			Emit:   func(ev Event) error { events <- ev; return nil },
+			Stop:   stop,
+		})
+	}()
+	waitEvent(t, events, "ready", 5*time.Second)
+
+	restore := stubCmdline(t, []string{"/usr/bin/runsc", "--network-proxy-path=" + sock, "create", "containerid"})
+	defer restore()
+	guest := fakeGuest(t, sock)
+	defer syscall.Close(guest)
+	// A snapshot is emitted only after the peer is verified and the relay's read loop is running.
+	// Closing Stop before that point would leave the test racing the attachment handshake.
+	waitEvent(t, events, "snapshot", 6*time.Second)
+	close(stop)
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("child stopped with %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("child did not stop when Stop closed")
+	}
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type == "dead" {
+				return
+			}
+		case <-time.After(time.Second):
+			t.Fatal("child did not emit its final dead ledger")
+		}
+	}
+}
+
 func TestChildRefusesAnImpostorPeer(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {

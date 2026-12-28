@@ -108,6 +108,25 @@ describe('SandboxPanel network section', () => {
         expect(container.querySelector('.net-blocked-flows')?.textContent).not.toContain('×');
     });
 
+    it('restores historical rows after Done without claiming there are no connections', () => {
+        const { container } = renderPanel(netStats({
+            running: false,
+            closed: [
+                { state: 'closed', local: '10.0.2.100:5000', remote: '1.2.3.4:443', run_id: 11, rx_bytes: 1024, tx_bytes: 256 },
+                { state: 'closed', local: '10.0.2.100:5001', remote: '1.2.3.4:443', run_id: 12, rx_bytes: 512, tx_bytes: 128 },
+            ],
+            blocked: [{ dest: '9.9.9.9:443', ts: 1, count: 1, run_id: 12 }],
+            rx_total: 1536,
+            tx_total: 384,
+        }));
+        const rows = Array.from(container.querySelectorAll('.net-closed-flows tbody tr'));
+        expect(rows).toHaveLength(2);
+        expect(rows[0].textContent).toContain(t('sandbox.net.run', { id: 11 }));
+        expect(rows[1].textContent).toContain(t('sandbox.net.run', { id: 12 }));
+        expect(container.querySelector('.net-none')).toBeNull();
+        expect(container.querySelector('.net-blocked-flows tbody tr')?.textContent).toContain(t('sandbox.net.run', { id: 12 }));
+    });
+
     it('draws no network section before the first frame', () => {
         const { container } = renderPanel(null);
         expect(container.querySelector('.network-section')).toBeNull();

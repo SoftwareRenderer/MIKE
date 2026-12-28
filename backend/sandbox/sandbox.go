@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"mike/backend/types"
 	"mike/pkg/bridge"
 	"mike/pkg/logging"
 	"mike/pkg/netrelay"
@@ -68,8 +69,10 @@ type SandboxManager struct {
 	// netRelays is one relay child per networked container, and netSnap the newest ledger each
 	// child pushed. The host's socket table is read nowhere: the relay is the only network path, so
 	// it is also the only meter (docs/sandbox-runtime.md).
-	netRelays map[string]*netRelayProc
-	netSnap   map[string]netrelay.Event
+	netRelays       map[string]*netRelayProc
+	netSnap         map[string]netrelay.Event
+	netRuns         func(taskID string) ([]types.SandboxNetworkStats, error)
+	netSnapshotSink func(taskID string, stats types.SandboxNetworkStats)
 	// exePath is this server's own binary: netrelay is a mode of it. relayStart is the
 	// test seam of startNetRelay.
 	exePath    string

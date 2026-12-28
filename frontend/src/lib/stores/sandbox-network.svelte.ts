@@ -1,10 +1,10 @@
 import type { SandboxNetworkStats } from '$lib/types';
 
 /**
- * SandboxNetworkStore holds the most recent sandbox network stats per task, written by
+ * SandboxNetworkStore holds the latest combined sandbox network history per task, written by
  * `sandbox_network_stats` task events on the app stream. Entries persist for the session: when a task
- * goes idle the server stops pushing, and the screen keeps the last flow table it received. Only task
- * deletion removes an entry.
+ * goes idle the server stops pushing, and the screen keeps the last combined flow table it received.
+ * A subscription after a reload replaces it with the durable history; only task deletion removes it.
  *
  * @knipignore The tests build their own instance.
  */

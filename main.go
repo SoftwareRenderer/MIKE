@@ -287,12 +287,27 @@ func runNetRelay(socketPath, policyPath, runscPath string, forwards []netrelay.F
 		fmt.Fprintln(os.Stderr, "--netrelay requires --netrelay-socket, --netrelay-policy and --netrelay-runsc")
 		return 2
 	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	go func() {
+		select {
+		case <-signals:
+			close(stop)
+		case <-done:
+		}
+	}()
+	defer close(done)
+
 	if err := netrelay.RunChild(netrelay.ChildConfig{
 		SocketPath: socketPath,
 		PolicyPath: policyPath,
 		ResolvConf: "/etc/resolv.conf",
 		Forwards:   forwards,
 		Expect:     netrelay.ExpectedPeer{UID: os.Getuid(), SocketPath: socketPath, RunscPath: runscPath},
+		Stop:       stop,
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

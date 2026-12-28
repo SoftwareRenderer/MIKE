@@ -117,6 +117,10 @@ Tests: `backend/api/project_delete_data_test.go` (the refusals and the removal),
 - `task_branch_renames` records automatic old-to-new branch edges for one task. It is written inside the same
   transaction as the task and task-named thread reconciliation, and its task/project foreign keys remove the
   provenance with the rows. It is evidence for stale-copy recovery, not a second branch owner.
+- `task_network_runs` stores one JSON relay ledger per `(task_id, run_id)`. `RecordNetworkRun` replaces only
+  that run's snapshot as newer relay ticks arrive; `NetworkRuns` reads the runs oldest first. The task foreign
+  key removes the history with the task. The complete rows survive Done, reloads and server restarts, and a
+  later run is a new key rather than a reset of the earlier ledger.
 - `applySchema` (`backend/store/schema_upgrade.go`) runs the statements in two passes with the `ALTER`s
   between them — tables, then the columns the file lacks, then the indexes. The order is the mechanism: an
   index naming a column this release adds fails on the very file being upgraded if it is created first.
@@ -187,12 +191,14 @@ no key stores.
 - A foreign key is never added to a table that predates it, because SQLite has no `ADD CONSTRAINT`. An
   upgraded file therefore keeps no `ON DELETE CASCADE` on its old tables; deleting a project removes its
   tasks through `deleteTaskTrees` before the row goes, and that is the invariant the deletion path holds.
-- Two task columns have exactly one writer each and are absent from `UpdateTask`: `memory_supervisor_paused`
-  (`SetMemorySupervisorPaused`) and the pair `sandbox_memory_peak_mb` / `sandbox_oom_kills`
-  (`RecordTaskSandboxMemory`), which the sandbox layer writes as a container is removed. A task copy read
-  before that write is alive during most runs. So `UpdateTask` returns those columns and puts them back
-  into the struct it hands to the broadcast — otherwise the write would erase a measurement, and a card
-  would lose the alert the user has not seen yet.
+- The sandbox measurement columns are absent from `UpdateTask`: `memory_supervisor_paused`
+  (`SetMemorySupervisorPaused`), the pair `sandbox_memory_peak_mb` / `sandbox_oom_kills`
+  (`RecordTaskSandboxMemory`), and the pair `sandbox_net_rx_total` / `sandbox_net_tx_total`
+  (`RecordTaskSandboxNetTotals`). The memory values are written as a container is removed; the network
+  values add each stopped run's final totals, so a quiet run adds zero and cannot erase earlier activity.
+  A task copy read before those writes is alive during most runs. So `UpdateTask` returns the columns and
+  puts them back into the struct it hands to the broadcast — otherwise the write would erase a measurement,
+  and a card would lose the alert or network history the user has not seen yet.
 - `memory_alert_acked` and its three numbers have one writer too, `DismissTaskMemoryAlert`, and the same
   read-back: a dismissal arriving while an executor holds a task copy must survive the copy's next
   `UpdateTask`. Neither writer touches `updated_at`, so neither a teardown nor a dismissal reorders the

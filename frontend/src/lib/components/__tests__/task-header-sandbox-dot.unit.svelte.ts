@@ -187,4 +187,24 @@ describe('TaskHeader sandbox network tooltip', () => {
         await vi.waitFor(() => expect(titleOf(container)).toContain(t('settings.extensions.sandbox')));
         expect(titleOf(container)).not.toContain('connection');
     });
+
+    it('uses persisted rows and totals in the tooltip after Done', async () => {
+        const { container } = renderHeader(task({ status: 'done' }));
+        sandboxNetworkStore.set('task-1', {
+            running: false,
+            closed: [{ state: 'closed', local: '10.0.2.100:5000', remote: '1.2.3.4:443', run_id: 8, rx_bytes: 30, tx_bytes: 11 }],
+            rx_total: 30,
+            tx_total: 11,
+        });
+        await vi.waitFor(() => expect(titleOf(container)).toContain('1 connection'));
+        expect(titleOf(container)).toContain('↓30 B');
+        expect(titleOf(container)).toContain('↑11 B');
+    });
+
+    it('uses the cumulative task-row fallback while the restored frame is loading', async () => {
+        const { container } = renderHeader(task({ sandbox_net_rx_total: 30, sandbox_net_tx_total: 11 }));
+        await vi.waitFor(() => expect(titleOf(container)).toContain('0 connections'));
+        expect(titleOf(container)).toContain('↓30 B');
+        expect(titleOf(container)).toContain('↑11 B');
+    });
 });

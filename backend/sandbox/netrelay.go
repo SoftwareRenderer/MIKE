@@ -8,7 +8,7 @@ package sandbox
 // path to dodge: with the socket unfilled or the child dead, runsc has no network to run, and a
 // relay that cannot run is a container that is not created. The refusals, the flows, and the
 // run's totals arrive as ledger snapshots on the child's stdout; the server stores the newest
-// snapshot and never reads a host table. docs/sandbox-runtime.md.
+// snapshot and persists run-scoped ledgers; it never reads a host table. docs/sandbox-runtime.md.
 
 import (
 	"bufio"
@@ -37,7 +37,14 @@ type netRelayProc struct {
 	cmd        *exec.Cmd
 	stderrPath string
 	done       chan struct{} // closed once the child has been waited for
-	ending     bool          // the server is stopping this relay, so its exit is the expected answer
+	readDone   chan struct{} // closed once stdout has been drained
+	runID      int64
+	ending     bool // the server is stopping this relay, so its exit is the expected answer
+	// snap belongs to this process, not just the task's current relay. It lets stopNetRelay
+	// persist the right ledger if a new run has already replaced the task's map entry.
+	snap      netrelay.Event
+	hasSnap   bool
+	finalized bool
 }
 
 // relayDir holds each container's policy file, proxy socket, and post-mortem. 0700: the sockets
@@ -59,7 +66,7 @@ func relaySocketPath(containerName string) string {
 // not podman, is what listens. Every failure is the create path's refusal: a networked task never
 // runs without its relay, with or without the enforce switch (the switch judges destinations; it
 // has never licensed *no* network).
-func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []types.SandboxNetworkRule, enforce bool, forwards []netrelay.ForwardSpec) ([]types.AssignedPort, error) {
+func (sm *SandboxManager) startNetRelay(taskID, containerName string, runID int64, rules []types.SandboxNetworkRule, enforce bool, forwards []netrelay.ForwardSpec) ([]types.AssignedPort, error) {
 	policyJSON, err := buildNetGuardPolicy(rules, enforce)
 	if err != nil {
 		return nil, err
@@ -88,15 +95,14 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 		return nil, fmt.Errorf("start relay: %w", err)
 	}
 
-	proc := &netRelayProc{cmd: cmd, stderrPath: stderrPath, done: make(chan struct{})}
+	proc := &netRelayProc{cmd: cmd, stderrPath: stderrPath, done: make(chan struct{}), readDone: make(chan struct{}), runID: runID}
 	// Create holds sm.mu across the whole start, so registering here must not take it; the Wait
 	// goroutine below takes it asynchronously, which is why it still can.
 	if sm.netRelays == nil {
 		sm.netRelays = map[string]*netRelayProc{}
 	}
 	sm.netRelays[taskID] = proc
-	// A new run replaces the last run's ledger: the panel must not show the previous container's
-	// flows while the new one boots.
+	// Keep earlier durable runs; only the live map entry belongs to this run.
 	if sm.netSnap == nil {
 		sm.netSnap = map[string]netrelay.Event{}
 	}
@@ -106,6 +112,7 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 	var readyOnce sync.Once
 	var mapped []netrelay.MappedPort
 	go func() {
+		defer close(proc.readDone)
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 1<<20), 4<<20) // a full snapshot row set is one long line
 		for sc.Scan() {
@@ -121,6 +128,7 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 				})
 			case "snapshot":
 				sm.mu.Lock()
+				proc.snap, proc.hasSnap = ev, true
 				if sm.netRelays[taskID] == proc {
 					if sm.netSnap == nil {
 						sm.netSnap = map[string]netrelay.Event{}
@@ -128,10 +136,13 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 					sm.netSnap[taskID] = ev
 				}
 				sm.mu.Unlock()
+				sm.persistNetworkSnapshot(taskID, proc.runID, ev)
 			case "dead":
 				// The child's last word carries the full ledger; it supersedes the last tick's
-				// snapshot, which is up to one interval stale.
+				// snapshot, which is up to one interval stale. Persist it here as well as at stop:
+				// an unexpected exit must not depend on a later Stop winning the race.
 				sm.mu.Lock()
+				proc.snap, proc.hasSnap = ev, true
 				if sm.netRelays[taskID] == proc {
 					if sm.netSnap == nil {
 						sm.netSnap = map[string]netrelay.Event{}
@@ -139,6 +150,7 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 					sm.netSnap[taskID] = ev
 				}
 				sm.mu.Unlock()
+				sm.persistNetworkSnapshot(taskID, proc.runID, ev)
 				logging.For(logging.Sandbox).With(logging.TaskID, taskID).Warnf("network relay reported its end: %s", ev.Reason)
 			}
 		}
@@ -169,12 +181,11 @@ func (sm *SandboxManager) startNetRelay(taskID, containerName string, rules []ty
 	go func() {
 		waitErr := <-waited
 		close(proc.done)
+		<-proc.readDone
 		sm.mu.Lock()
-		cur, stillOurs := sm.netRelays[taskID]
-		if stillOurs && cur == proc {
-			delete(sm.netRelays, taskID)
-		}
+		stillOurs := sm.netRelays[taskID] == proc
 		ending := proc.ending
+		// Leave an unexpected relay registered so Stop can persist its final snapshot.
 		sm.mu.Unlock()
 		if ending || !stillOurs {
 			return
@@ -207,21 +218,70 @@ func (sm *SandboxManager) stopNetRelay(taskID, containerName string) {
 	proc := sm.netRelays[taskID]
 	if proc != nil {
 		proc.ending = true
-		delete(sm.netRelays, taskID)
 	}
-	snap := sm.netSnap[taskID]
-	delete(sm.netSnap, taskID)
+	snap, hasSnapshot := sm.netSnap[taskID]
+	runID := sm.netRunID[taskID]
+	if proc != nil && proc.runID != 0 {
+		runID = proc.runID
+	}
 	sm.mu.Unlock()
-	if proc == nil {
-		return
-	}
-	if proc.cmd != nil && proc.cmd.Process != nil {
+
+	if proc != nil && proc.cmd != nil && proc.cmd.Process != nil {
 		_ = proc.cmd.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-proc.done:
-		case <-time.After(3 * time.Second):
-			_ = proc.cmd.Process.Kill()
+		if proc.done != nil {
+			select {
+			case <-proc.done:
+			case <-time.After(3 * time.Second):
+				_ = proc.cmd.Process.Kill()
+				<-proc.done
+			}
 		}
+	}
+	if proc != nil && proc.readDone != nil {
+		select {
+		case <-proc.readDone:
+		case <-time.After(3 * time.Second):
+		}
+	}
+
+	sm.mu.Lock()
+	alreadyFinalized := proc != nil && proc.finalized
+	if proc != nil {
+		proc.finalized = true
+	}
+	current := sm.netRelays[taskID]
+	ownsLedger := current == proc
+	if proc != nil && proc.hasSnap {
+		// Use this process's snapshot even if a new run replaced the task's map entry.
+		snap, hasSnapshot = proc.snap, true
+	} else if ownsLedger {
+		snap, hasSnapshot = sm.netSnap[taskID]
+	} else if proc != nil {
+		// Do not mistake a replacement run's snapshot for this process's final ledger.
+		snap, hasSnapshot = netrelay.Event{}, false
+	}
+	if ownsLedger {
+		delete(sm.netRelays, taskID)
+		delete(sm.netSnap, taskID)
+	}
+	totalsSink := sm.netTotalsSink
+	if alreadyFinalized {
+		hasSnapshot = false
+		totalsSink = nil
+		snap = netrelay.Event{}
+	}
+	sm.mu.Unlock()
+
+	if hasSnapshot {
+		sm.persistNetworkSnapshot(taskID, runID, snap)
+	}
+	if totalsSink != nil && (hasSnapshot || (proc != nil && proc.cmd != nil)) {
+		// Refresh after a quiet run too; zero totals preserve earlier history.
+		var rxTotal, txTotal uint64
+		if hasSnapshot {
+			rxTotal, txTotal = snap.RxTotal, snap.TxTotal
+		}
+		totalsSink(taskID, rxTotal, txTotal)
 	}
 	// The last ledger's cap counters outlive the panel: a container whose flows hit a cap left the
 	// host short of connections without any row saying so, so the stop names them.
@@ -230,19 +290,26 @@ func (sm *SandboxManager) stopNetRelay(taskID, containerName string) {
 			"relay stopped after refusing: %d flow-table overflows, %d fragment overflows, %d session overflows, %d TCP opens over the pending bound, %d malformed frames, %d inbound connections over the cap, %d frames carried",
 			snap.OverflowFlows, snap.OverflowFrag, snap.OverflowSess, snap.OpenTCP, snap.Malformed, snap.OverflowInbound, snap.Frames)
 	}
-	// The run's totals sink beside the memory peak: the ledger dies with the child, these two
-	// numbers are what the panel can still show after a server restart.
-	if snap.RxTotal|snap.TxTotal != 0 {
-		sm.mu.Lock()
-		sink := sm.netTotalsSink
-		sm.mu.Unlock()
-		if sink != nil {
-			sink(taskID, snap.RxTotal, snap.TxTotal)
-		}
-	}
 	dir := relayDir()
 	for _, ext := range []string{".sock", ".json", ".relay.err"} {
 		_ = os.Remove(filepath.Join(dir, containerName+ext))
+	}
+}
+
+// persistNetworkSnapshot writes a ledger without holding sm.mu.
+func (sm *SandboxManager) persistNetworkSnapshot(taskID string, runID int64, ev netrelay.Event) {
+	if runID == 0 {
+		return
+	}
+	stats := networkStatsFromEvent(runID, ev)
+	if networkSnapshotEmpty(stats) {
+		return
+	}
+	sm.mu.Lock()
+	sink := sm.netSnapshotSink
+	sm.mu.Unlock()
+	if sink != nil {
+		sink(taskID, stats)
 	}
 }
 
@@ -273,8 +340,7 @@ func terminateRelay(cmd *exec.Cmd, waited chan error) {
 // write must not hold the manager's goroutine forever.
 const relayWaitDelay = 5 * time.Second
 
-// SetNetworkTotalsSink registers the receiver of a relayed run's final byte totals, the sibling of
-// SetMemoryPeakSink: the child's ledger is live-only, the totals are what the store keeps.
+// SetNetworkTotalsSink registers the cumulative fallback writer for stopped runs.
 func (sm *SandboxManager) SetNetworkTotalsSink(sink func(taskID string, rxTotal, txTotal uint64)) {
 	sm.mu.Lock()
 	sm.netTotalsSink = sink
@@ -312,21 +378,6 @@ func defaultRelayStart(exe, socketPath, policyPath, runscPath string, forwards [
 	}
 	cmd := exec.Command(exe, args...)
 	return subproc.Bind(cmd, subproc.Inherit(func(name string) bool { return name == "MIKE_NETRELAY_DEBUG" }, subproc.KeepEmpty), relayWaitDelay), nil
-}
-
-// BlockedAttempts returns refused destinations and protocols from the relay ledger, newest last.
-func (sm *SandboxManager) BlockedAttempts(taskID string) []types.SandboxNetworkBlocked {
-	sm.mu.Lock()
-	ev, ok := sm.netSnap[taskID]
-	sm.mu.Unlock()
-	if !ok {
-		return nil
-	}
-	var out []types.SandboxNetworkBlocked
-	for _, b := range ev.Blocked {
-		out = append(out, types.SandboxNetworkBlocked{Proto: b.Proto, Dest: b.Dest, Host: b.Host, Time: b.TS, Count: int(b.Count)})
-	}
-	return out
 }
 
 // --- the stored allow-list's compiled form (written for the child, judged by pkg/netguard) ---

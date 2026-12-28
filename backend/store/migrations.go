@@ -85,8 +85,8 @@ CREATE TABLE IF NOT EXISTS tasks (
     -- written only by RecordTaskSandboxMemory.
     sandbox_memory_peak_mb       INTEGER NOT NULL DEFAULT 0,
     sandbox_oom_kills            INTEGER NOT NULL DEFAULT 0,
-    -- The last relayed run's byte totals. The flow ledger itself is best-effort live; these two
-    -- numbers are what outlive a server restart, written only by RecordTaskSandboxNetTotals.
+    -- The combined relayed runs' byte totals. The complete flow ledger lives in task_network_runs;
+    -- these two numbers are the fallback written only by RecordTaskSandboxNetTotals.
     sandbox_net_rx_total         INTEGER NOT NULL DEFAULT 0,
     sandbox_net_tx_total         INTEGER NOT NULL DEFAULT 0,
     -- Set by the memory supervisor when it pauses a task; cleared by any user action.
@@ -111,6 +111,16 @@ CREATE TABLE IF NOT EXISTS task_branch_renames (
     PRIMARY KEY (task_id, from_branch, to_branch),
     FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE,
     FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+
+-- One row per container run. The snapshot is replaced on each relay push; other runs for the task
+-- remain untouched, so starting again appends activity instead of resetting the panel.
+CREATE TABLE IF NOT EXISTS task_network_runs (
+    task_id  TEXT NOT NULL DEFAULT '',
+    run_id   INTEGER NOT NULL DEFAULT 0,
+    snapshot TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (task_id, run_id),
+    FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS config (
