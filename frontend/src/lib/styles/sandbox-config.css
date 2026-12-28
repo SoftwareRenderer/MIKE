@@ -644,3 +644,29 @@
         height: 44px;
     }
 }
+
+:global(.sandbox-config .mount-item) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 10px;
+}
+
+:global(.sandbox-config .mount-item .mount-info) {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+:global(.sandbox-config .mount-actions) {
+    align-self: start;
+    justify-self: end;
+}
+
+:global(.sandbox-config .mount-path),
+:global(.sandbox-config .mount-container) {
+    flex: none;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+}

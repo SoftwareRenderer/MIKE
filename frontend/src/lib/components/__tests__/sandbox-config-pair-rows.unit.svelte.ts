@@ -69,6 +69,9 @@ describe('a saved pair', () => {
         // The rw / ro chip is part of a mount row's text here and in the read-only lists, so it is part of
         // both comparisons.
         expect(visible(one(container, '.mount-item'))).toBe('/srv/datasets/mnt/datasetsrw');
+        const row = one<HTMLElement>(container, '.mount-item');
+        expect(one(row, '.mount-info').children).toHaveLength(2);
+        expect(one(row, '.mount-actions .sandbox-mode').textContent).toBe('rw');
     });
 
     it('holds a variable as its name and its value and nothing between them', () => {
@@ -88,6 +91,9 @@ describe('a saved pair', () => {
         const items = [...container.querySelectorAll('.sandbox-item')];
         expect(visible(items[0])).toBe('/srv/datasets/mnt/datasetsro');
         expect(visible(items[1])).toBe('CARGO_HOME/srv/cargo');
+        expect(items[0].classList.contains('sandbox-item-mount')).toBe(true);
+        expect(items[0].querySelectorAll('.sandbox-mount-paths > span')).toHaveLength(2);
+        expect(items[0].querySelector('.sandbox-mode')?.textContent).toBe('ro');
     });
 });
 
