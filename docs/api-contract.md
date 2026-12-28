@@ -114,7 +114,9 @@ Tests: `backend/httputil/json_defaults_test.go`, `backend/httputil/json_response
   zero-byte write carries an explicit zero.
 - `sandbox_network_stats` is one of those frames: `flows` and `closed` carry the task container's relay
   ledger (`proto`, `local`, `remote`, `state`, `rx_bytes`, `tx_bytes`). `proto` is the IP protocol number
-  (6 TCP, 17 UDP). `dns_servers` carries the operator-configured upstream resolver IPs without ports;
+  (1 ICMP, 6 TCP, 17 UDP); ICMP rows carry the bare host in `local` and `remote`, since ICMP has no ports.
+  `dns_servers` carries the operator-configured upstream resolver IPs without ports; the relay's guest
+  resolver (`169.254.1.1`), which the guest uses, is not in that list;
   `blocked` rows carry `proto` as well. The relay meters each frame at the instant it moves, and `rx_bytes`
   is what the guest received. `run_id` resets per container run. A `host` beside a flow or a refusal is the
   name the container's own resolver answered that address with — display text only, absent when no DNS

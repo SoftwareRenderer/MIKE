@@ -719,8 +719,10 @@ This section is the mechanism.
   protocol and state;
   `make test-frontend-diff` fails when the folding stops holding. Live rows, closed rows and refusals are
   one table shape — one header, one column grid — and a refusal's state and byte cells stay blank. A UDP/53
-  row wears a `DNS` pill: green when its peer is in `dns_servers`, the operator-configured upstream resolver
-  list, and orange for any other DNS peer. TCP/53 and rows without protocol information get no pill.
+  row wears a `DNS` pill: green when its peer is the relay's guest resolver (`169.254.1.1`, the nameserver
+  runsc hands the guest) or is in `dns_servers`, the operator-configured upstream resolver list, and orange
+  for any other DNS peer. TCP/53 and rows without protocol information get no pill. ICMP has no ports, so
+  its rows name the bare address with an `ICMP` pill, never `ip:0`.
   `frontend/src/lib/components/__tests__/sandbox-network-panel.unit.svelte.ts` fails when the three drift
   or the badge colors and exclusions stop holding.
 - **Phase 1 carries only traffic the container starts.** A networked task container that asks to

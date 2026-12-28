@@ -1569,6 +1569,7 @@ const catalog = {
     // The peer of every name the container resolved is the relay's own resolver, so the row is lookups,
     // not a connection the task chose.
     'sandbox.net.dns': 'DNS',
+    'sandbox.net.icmp': 'ICMP',
     'sandbox.net.closed': 'Closed ({count})',
     'sandbox.net.blocked': 'Blocked by allow-list ({count})',
     'sandbox.net.run': 'run {id}',

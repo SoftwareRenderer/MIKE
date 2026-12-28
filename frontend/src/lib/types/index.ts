@@ -54,9 +54,10 @@ export interface SandboxMemoryStats {
     oom_kills: number;
 }
 
-/** One network flow, named from the guest's side; rx is what the guest received. */
+/** One network flow, named from the guest's side; rx is what the guest received.
+ *  Addresses are host:port, or the bare host for ICMP, which has no ports. */
 export interface SandboxNetworkFlow {
-    /** IP protocol: 6 TCP, 17 UDP; absent on frames from older servers. */
+    /** IP protocol: 1 ICMP, 6 TCP, 17 UDP; absent on frames from older servers. */
     proto?: number;
     state: string;
     local: string;
