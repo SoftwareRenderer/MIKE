@@ -11,10 +11,10 @@
 
 # syntax=docker/dockerfile:1
 
-ARG GO_IMAGE=golang:1.27-alpine
-ARG NODE_IMAGE=node:22-slim
-# Debian trixie is used for podman 5.x compatibility, which is required for the `--runtime-flag ignore-cgroups=true` option.
-ARG RUNTIME_IMAGE=debian:trixie-slim
+ARG GO_IMAGE=golang:1-alpine
+ARG NODE_IMAGE=node:slim
+# Debian stable is used for podman 5.x compatibility, which is required for the `--runtime-flag ignore-cgroups=true` option.
+ARG RUNTIME_IMAGE=debian:stable-slim
 # gVisor release channel or date (e.g., 20260928). Defaults are handled in the runtime stage.
 ARG GVISOR_RELEASE
 # The release tag stamped into the binary as docker-<tag>. The build context has no .git directory, so a
