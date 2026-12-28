@@ -348,7 +348,7 @@ const catalog = {
     'settings.upToDate': 'Up to date',
     'settings.updateApplying': 'Update available — reloading',
     'settings.updateCheckFailed': 'Could not determine',
-    'settings.pwa': 'Progress Web App',
+    'settings.pwa': 'Progressive Web App',
     'settings.pwaName': 'PWA display name',
     'settings.pwaNameHelp': 'App name when installed as a Progressive Web App. Previously installed apps may need to be reinstalled for the rename to take effect.',
     'settings.pwaInstall': 'Install as PWA',
