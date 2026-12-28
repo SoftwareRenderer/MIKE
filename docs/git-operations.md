@@ -2,13 +2,14 @@
 
 The general rules that reach this subsystem are in `AGENTS.md → Security`. This is the mechanism behind each fence.
 
-## One command constructor, and repo content never executes
+## One command constructor family, and repo content never executes
 
-- `git.Command(dir, args…)` / `git.CommandContext(ctx, dir, args…)` are the only way this repo starts
-  git, and `TestNoGitSubprocessSpawnsOutsideGit` walks `backend/`, `pkg/` and `scripts/` to keep that
-  true. Both set `Dir`, `Env: Env()` and `WaitDelay` in one place, so the allowlist and the execution fence
-  cannot be forgotten at a call site. `_test.go` is exempt for a stated reason, not for churn: the
-  control-case test must be able to spawn an **unfenced** git.
+- `git.Command`, `git.CommandContext`, `git.Run`, `git.CommandWithIdentity` and `git.RunWithIdentity`
+  are the constructor and wrapper family for this repo's git processes. `TestNoGitSubprocessSpawnsOutsideGit`
+  walks `backend/`, `pkg/` and `scripts/` to keep call sites behind it. The family centralizes `Dir`,
+  the fenced environment and `WaitDelay`; identity wrappers add their identity flags and replace inherited
+  identity variables. `_test.go` is exempt for a stated reason, not for churn: the control-case test must
+  be able to spawn an **unfenced** git.
 - `git.Env()` and `envWithPinned` pin `core.hooksPath=/dev/null`, `core.fsmonitor=false`, `core.editor=true`,
   `core.pager=cat` and `core.askPass=` via `GIT_CONFIG_COUNT`/`KEY_n`/`VALUE_n`. They first remove every
   inherited or caller-supplied `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_*` and `GIT_CONFIG_VALUE_*` entry, then

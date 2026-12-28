@@ -900,6 +900,47 @@ describe('a line that is the whole transcript', () => {
         expect(onFetchTurnRows).not.toHaveBeenCalled();
     });
 
+    it('waits for the opening reads before treating an empty prompt read as final', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        const { container, rerender } = renderLive([activity(1), activity(2)], {
+            turns: [], hasEarlier: true, onFetchTurnRows, historyLoading: true,
+        });
+        await flush();
+
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(1);
+
+        await rerender({ historyLoading: false });
+        await flush();
+
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(0);
+        expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(3);
+    });
+
+    it('draws the rows themselves when the prompt read names no older prompt', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        const container = renderChain({ turns: [], onFetchTurnRows });
+        await flush();
+
+        expect(onFetchTurnRows).not.toHaveBeenCalled();
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(0);
+        expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(0);
+        expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(3);
+    });
+
+    it('draws the rows themselves when there are no older rows', async () => {
+        appStore.config = { focus_on_messages: true } as Config;
+        const onFetchTurnRows = vi.fn().mockResolvedValue(true);
+        const container = renderChain({ hasEarlier: false, turns: [], onFetchTurnRows });
+        await flush();
+
+        expect(onFetchTurnRows).not.toHaveBeenCalled();
+        expect(container.querySelectorAll('.turn-fold')).toHaveLength(0);
+        expect(container.querySelectorAll('.chat-entry.behind-line')).toHaveLength(0);
+        expect(container.querySelectorAll('.tool-call-entry')).toHaveLength(3);
+    });
+
     it('asks for nothing when no older row exists', async () => {
         appStore.config = { focus_on_messages: true } as Config;
         const onFetchTurnRows = vi.fn().mockResolvedValue(true);

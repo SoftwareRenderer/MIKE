@@ -1,6 +1,6 @@
 # Storage: transactions, schema, files
 
-The general rules that reach this subsystem are in `AGENTS.md → Code Style`. This is the list of what is inside `tx`, what is deliberately
+The general rules that reach this subsystem are in `AGENTS.md → Project Contracts`. This is the list of what is inside `tx`, what is deliberately
 outside it, how the schema is created, and how an older database is completed by it.
 
 SQLite, one connection (`SetMaxOpenConns(1)`) so the `PRAGMA`s apply everywhere; `store.Store.mu` is the

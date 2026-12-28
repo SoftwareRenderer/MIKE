@@ -198,13 +198,10 @@
 
     const lineIsTheTranscript = $derived(nothingButLines(foldedRows, runIsOpen));
 
-    /** walkSpent is true when the walk ran and did not bring its prompt down, so no message is coming. */
+    /** walkSpent is true when no older message can be revealed. */
     let walkSpent = $state(false);
 
-    /**
-     * foldViews is the fold the screen draws. A line over every row leaves nothing to read and a transcript too
-     * short to scroll, so once the walk has failed the rows draw unfolded until a message reaches the screen.
-     */
+    /** foldViews draws the rows unfolded until a message reaches the screen. */
     const foldViews = $derived(lineIsTheTranscript && walkSpent ? noFold(entries) : foldedRows);
 
     const drawnModelNames = $derived(modelNamesToDraw(entries, selectedModel, selectedProviderName));
@@ -516,10 +513,18 @@
     let contextWalking = false;
 
     function bringMessageUnderTheLine() {
-        if (!onFetchTurnRows || !hasEarlier || contextWalking) return;
+        if (!onFetchTurnRows || historyLoading || contextWalking) return;
         if (!lineIsTheTranscript) return;
+        if (!hasEarlier) {
+            walkSpent = true;
+            return;
+        }
         const promptId = promptAboveRows(entries, turns);
-        if (promptId === '' || promptId === contextAskedFor) return;
+        if (promptId === '') {
+            walkSpent = true;
+            return;
+        }
+        if (promptId === contextAskedFor) return;
         contextAskedFor = promptId;
         contextWalking = true;
         void onFetchTurnRows(promptId)

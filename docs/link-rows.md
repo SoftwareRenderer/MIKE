@@ -3,7 +3,7 @@
 Read this before modifying `App/Sidebar.svelte`, `Card.svelte`, `App/TopBar.svelte`,
 `CardDetail/TaskHeader.svelte`, `ExplorerHeader.svelte`, `$lib/utils/app-link.ts`,
 `$lib/services/url-router.svelte.ts`, or the click routing in `use-board-arrow-nav.ts` / `keyboard.ts`.
-The general rules are in `AGENTS.md → Code Style`.
+The general rules are in `AGENTS.md → Project Contracts`.
 
 Sidebar project rows, task cards, both Explorer buttons and all four Terminal buttons are real links, so
 the browser's own link actions work on them: right-click → *Open Link in New Tab/Window*, middle click,

@@ -1,6 +1,6 @@
 # HTTP and WebSocket contract
 
-The general rules that reach this subsystem are in `AGENTS.md → Code Style`. This is who owns an endpoint, the shape of the frames, the route
+The general rules that reach this subsystem are in `AGENTS.md → Project Contracts`. This is who owns an endpoint, the shape of the frames, the route
 table's exemptions, and the error vocabulary.
 
 ## Who may talk to whom

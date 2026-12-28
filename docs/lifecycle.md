@@ -1,6 +1,6 @@
 # Server Lifecycle: Construction, Shutdown, and Base Contexts
 
-The general rules are in `AGENTS.md → Code Style`.
+The general rules are in `AGENTS.md → Project Contracts`.
 
 ## Shutdown Stage List
 

@@ -1,19 +1,24 @@
 # Configuration: flags, environment, startup resolution
 
-The general rules that reach this subsystem are in `AGENTS.md → Code Style`. This is the reference for every variable, flag, and the resolution process.
+The general rules that reach this subsystem are in `AGENTS.md → Project Contracts`. This is the reference for every variable, flag, and the resolution process.
 
 ## Resolution
 
 Configuration is resolved **once** at startup. Consumers receive the final decision and do not re-read variables.
 
 - **Resolution Order:** Flag $\rightarrow$ Environment $\rightarrow$ Default. All values are resolved in `backend/startup` and injected as immutable values into consumers.
-- **Failure:** Malformed values cause startup to fail immediately, naming the variable. No side effects (e.g., creating data directories or TLS material) occur before this check.
-- **Empty Values:** Set-but-empty variables are treated as unset.
-- **Opt-in Switches:** These must be exactly `1`. Other truthy values (e.g., `true`, `yes`) are ignored and trigger a boot warning.
+- **Failure:** Values that cannot be safely defaulted stop startup and name the variable or flag.
+  `Resolve` performs no side effects; data directories and TLS material are created later.
+- **Empty Values:** Ordinary set-but-empty variables are treated as unset. A provider-key entry named by
+  a provider file is the exception: an empty value is reported by name.
+- **Opt-in Switches:** Exact-value-1 switches stay off for other values and warn for non-empty values
+  other than `1`. `MIKE_DISABLE_UPDATES` also treats `0` as a quiet off value.
 - **Sandbox Cleanup:** `MIKE_SANDBOX_SKIP_STARTUP_CLEANUP` suppresses the stale container sweep; any non-empty value disables the sweep.
-- **Access:** Only `main.go` and `backend/startup` read `MIKE_*` variables. Exceptions include the git
-  author identity, which `main.go` stamps from git's own variables, and the operator's shell environment.
-- **Warnings:** Soft refusals are printed once and stored in `startup.Config.Warnings`.
+- **Access:** Configuration resolution lives in `main.go` and `backend/startup`. `main.go` also stamps
+  git identity from `GIT_*`; subprocess filtering and the other environment reads are documented in
+  `docs/confinement.md`.
+- **Warnings:** Soft refusals use the documented fallback and are stored in `startup.Config.Warnings`;
+  `main` prints them once at boot.
 
 ## One active server per process
 
@@ -83,7 +88,7 @@ environment.
 | `MIKE_MEMORY_BUDGET_PCT` | Percentage of installed RAM (default `90`) available for all sandboxes. Invalid values (outside `1-100`) cause startup to fail. **`docs/sandbox-runtime.md`**. |
 | `MIKE_BUILD_OUTPUT_LIMIT_MB` | Disk cap of one image build's output directory, in whole megabytes (default `8192`). That directory holds the finished image as an archive beside the builder's own temp directory, so a build costs about twice the size of the image it produces. Zero, a negative and anything unparseable refuse the boot naming the variable. **`docs/sandbox-runtime.md`**. |
 | `MIKE_BUILD_MAX_CONCURRENT` | How many sandbox image builds may run at once across projects. Unset or `0` is no bound (the default): the per-image in-flight table already stops two builds of one image, and the memory budget and the disk cap are per build. A negative and anything unparseable refuse the boot naming the variable. **`docs/sandbox-runtime.md`**. |
-| `MIKE_FILE_SIZE_LIMIT_MB` | Largest file this server moves, in whole megabytes (default `20`): what a person attaches, what a diff paints as a picture, what an extension renders as bytes, and what a commit hands the archive reader. One number because those are one question. A negative flag and anything unparseable or non-positive refuse the boot naming the variable or flag. The browser reads the resolved value from `/api/config` rather than carrying its own copy. **`docs/api-contract.md → Reading one file: text, a picture, or bytes`** |
+| `MIKE_FILE_SIZE_LIMIT_MB` | Largest file this server moves, in whole megabytes (default `20`): what a person attaches, what a diff paints as a picture, what an extension renders as bytes, and what a commit hands the archive reader. One number because those are one question. A negative flag or an unparseable/non-positive environment value refuses boot naming the source; a zero flag means unspecified. The browser reads the resolved value from `/api/config` rather than carrying its own copy. **`docs/api-contract.md → Reading one file: text, a picture, or bytes`** |
 | `MIKE_GC_DRY_RUN` | Exactly `1` reports branch GC decisions without deleting data. |
 | `MIKE_PPROF` | Exactly `1` serves `net/http/pprof` on `localhost:6060`. |
 | `MIKE_FRONTEND_DIST` | **Dev only.** Serve SPA from this directory (default `./frontend/dist`) instead of the embedded copy. Refused in `-tags release` binaries. |

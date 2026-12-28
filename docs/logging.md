@@ -1,6 +1,6 @@
 # Logging
 
-Every diagnostic MIKE writes, and the shape it writes it in. The rule is in `AGENTS.md → Code Style`; this
+Every diagnostic MIKE writes, and the shape it writes it in. The rule is in `AGENTS.md → Project Contracts`; this
 file holds the vocabulary, the level policy and what a test does to read a line back.
 
 ## What this owns
@@ -10,8 +10,10 @@ or the ad-hoc probes, which `docs/testing.md` describes.
 
 ## What must stay true
 
-- **Every diagnostic goes through `pkg/logging`.** A `log.Printf` outside a test is a regression: an unstructured
+- **Runtime diagnostics go through `pkg/logging`.** A `log.Printf` outside a test is a regression: an unstructured
   line has no `component`, so it is invisible to the grep that finds everything about one subsystem.
+  Startup fatal exits in `main` use `log.Fatalf` before the serving cleanup path exists.
+- **A `Serve()` error never uses `log.Fatalf`.** Log through `pkg/logging`, run signal cleanup, and exit 1.
 - **`component` is one of the constants in `pkg/logging/logging.go`.** Copy an entry rather than inventing
   one, and name the subsystem a reader would grep for.
 - **`task_id` and `project_id` are attributes**, lifted with `With` (`logging.TaskID`, `logging.ProjectID`,
