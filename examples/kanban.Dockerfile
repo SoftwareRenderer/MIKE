@@ -6,12 +6,12 @@
 # Build:  docker build -f examples/kanban.Dockerfile -t kanban-dev .
 # Run:    docker run --rm -it -v $(pwd):/app kanban-dev
 
-FROM ubuntu:24.04
+FROM ubuntu:latest
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 # The `curl ... | bash` installers below read $HOME under `set -u`, and a build RUN carries only what the
-# base image declares -- ubuntu:24.04 declares PATH alone, and the builder adds nothing.
+# base image declares -- ubuntu:latest declares PATH alone, and the builder adds nothing.
 ENV HOME=/root
 
 # ── Basic tools ──────────────────────────────────────────────
@@ -54,8 +54,8 @@ RUN go install honnef.co/go/tools/cmd/staticcheck@latest \
     && go install golang.org/x/tools/cmd/deadcode@latest \
     && staticcheck --version
 
-# ── Node.js 22 (Robust NodeSource setup) ─────────────────────
-RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
+# ── Node.js current release (NodeSource setup) ───────────────
+RUN curl -fsSL https://deb.nodesource.com/setup_current.x | bash - \
     && apt-get install -y nodejs \
     && rm -rf /var/lib/apt/lists/*
 
